@@ -6,6 +6,7 @@ Vintage Story server dashboard: a single self-contained Rust binary (axum REST +
 
 - `crates/*` — Cargo workspace (edition 2024, `resolver = "3"`):
     - `engrenage` — the app: config, axum router, auth, SQLite state. Lib + thin bin so `run()` and `build_router` are integration-testable in-process.
+    - `downloader` — upstream I/O for Vintage Story assets: generic download `engine` (streaming, SHA-256, atomic placement) + domain submodules on top (`server` tarballs implemented; `mods` planned, reuses the engine — see docs/references.md).
     - `server`, `bridge` — scaffolded stubs for future server-domain logic (game lifecycle, versions, mods) and the stdin FIFO bridge.
 - `web/` — React 19 + Vite + TypeScript + Tailwind SPA. npm workspace.
 - `e2e/` — Playwright suite. npm workspace.
@@ -60,4 +61,5 @@ CI parity (`.github/workflows/ci.yml`): Rust side = fmt → clippy → `cargo te
 ## Code quality expectations
 
 - Small reusable components, clear separation of responsibilities, robust to errors, clear `tracing` logging on the backend.
+- Library code must not use `unwrap`/`expect`/`unwrap_or_default`: propagate typed errors instead. Tests may use them (a panicking test is the point).
 - Keep the hand-written TypeScript API client in `web/src/api/` consistent with the axum routes (no codegen).

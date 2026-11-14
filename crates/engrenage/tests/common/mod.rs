@@ -26,6 +26,8 @@ pub struct TestApp {
     pub router: Router,
     pub db: Db,
     pub data_dir: PathBuf,
+    /// The config the app was built from (downloader settings live here).
+    pub config: engrenage::config::Config,
 }
 
 impl Drop for TestApp {
@@ -38,20 +40,29 @@ impl Drop for TestApp {
 
 /// App + its DB, for tests that need to seed or inspect state directly.
 pub fn test_app() -> TestApp {
+    test_app_with_config(Config::default())
+}
+
+/// `test_app` with an explicit config (e.g. pointing the downloader's
+/// feed at a local mock).
+pub fn test_app_with_config(config: Config) -> TestApp {
     let id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
     let data_dir = std::env::temp_dir().join(format!("engrenage-test-{}-{id}", std::process::id()));
     std::fs::create_dir_all(&data_dir).expect("creating test data dir");
 
     let config = Config {
         data_dir: data_dir.clone(),
-        ..Config::default()
+        ..config
     };
     let db = Db::open(&data_dir.join("engrenage.db")).expect("opening test database");
+    let state = AppState::new(config.clone(), db.clone())
+        .expect("test config must build a valid app state");
 
     TestApp {
-        router: build_router(AppState::new(config, db.clone())),
+        router: build_router(state),
         db,
         data_dir,
+        config,
     }
 }
 

@@ -4,6 +4,7 @@ pub mod db;
 pub mod error;
 pub mod routes;
 pub mod state;
+pub mod versions;
 
 use std::path::PathBuf;
 
@@ -46,18 +47,34 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
 
     std::fs::create_dir_all(&config.data_dir)
         .with_context(|| format!("creating data dir {}", config.data_dir.display()))?;
+    std::fs::create_dir_all(versions::downloads_dir(&config)).with_context(|| {
+        format!(
+            "creating downloads dir {}",
+            versions::downloads_dir(&config).display()
+        )
+    })?;
 
     let db = db::Db::open(&config.data_dir.join("engrenage.db"))?;
     auth::bootstrap::ensure_bootstrap_admin(&db).await;
 
+    let state = AppState::new(config, db).context("building app state")?;
+
+    // Queued/running downloads can only be leftovers from a previous
+    // process; release their slots before anything can claim them.
+    versions::recover_interrupted(&state)
+        .await
+        .context("recovering interrupted downloads")?;
+
+    versions::spawn_refresh_loop(state.clone());
+
     tracing::info!(
-        listen_addr = %config.listen_addr,
-        data_dir = %config.data_dir.display(),
+        listen_addr = %state.config.listen_addr,
+        data_dir = %state.config.data_dir.display(),
         "starting engrenage"
     );
 
-    let listener = tokio::net::TcpListener::bind(&config.listen_addr).await?;
-    let app = routes::build_router(AppState::new(config, db));
+    let listener = tokio::net::TcpListener::bind(&state.config.listen_addr).await?;
+    let app = routes::build_router(state);
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())

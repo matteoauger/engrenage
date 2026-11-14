@@ -4,9 +4,10 @@
 use anyhow::Context;
 use rusqlite::Connection;
 
-const MIGRATIONS: &[(i64, &str)] = &[(
-    1,
-    r#"
+const MIGRATIONS: &[(i64, &str)] = &[
+    (
+        1,
+        r#"
         CREATE TABLE accounts (
             id INTEGER PRIMARY KEY,
             username TEXT NOT NULL UNIQUE,
@@ -33,7 +34,29 @@ const MIGRATIONS: &[(i64, &str)] = &[(
             detail TEXT
         );
         "#,
-)];
+    ),
+    (
+        2,
+        r#"
+        CREATE TABLE game_versions (
+            name TEXT PRIMARY KEY,
+            channel TEXT NOT NULL,
+            source TEXT NOT NULL,
+            discovered_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE downloads (
+            version TEXT PRIMARY KEY REFERENCES game_versions(name) ON DELETE CASCADE,
+            state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed')),
+            bytes INTEGER,
+            sha256 TEXT,
+            error TEXT,
+            started_at INTEGER,
+            finished_at INTEGER
+        );
+        "#,
+    ),
+];
 
 pub(super) fn migrate(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
