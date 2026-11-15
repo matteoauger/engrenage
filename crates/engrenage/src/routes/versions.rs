@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::db::game_versions::{self, DownloadRow, GameVersionRow};
-use crate::error::AppError;
+use crate::error::{AppError, ErrorCode};
 use crate::state::AppState;
 use crate::versions::{self, StartDownloadError};
 
@@ -107,10 +107,12 @@ pub async fn start_download(
 ) -> Result<Response, AppError> {
     match versions::start_download(&state, &version).await {
         Ok(()) => Ok((StatusCode::ACCEPTED, Json(json!({ "state": "queued" }))).into_response()),
-        Err(StartDownloadError::InvalidVersion(name)) => {
-            Err(AppError::BadRequest(format!("invalid version '{name}'")))
-        }
+        Err(StartDownloadError::InvalidVersion(name)) => Err(AppError::BadRequest(
+            ErrorCode::InvalidVersion,
+            format!("invalid version '{name}'"),
+        )),
         Err(StartDownloadError::AlreadyRunning) => Err(AppError::Conflict(
+            ErrorCode::DownloadAlreadyRunning,
             "download already queued or running".to_owned(),
         )),
         Err(StartDownloadError::Internal(err)) => Err(AppError::Internal(err)),

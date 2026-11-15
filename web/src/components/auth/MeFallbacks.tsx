@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+
 /**
  * Full-screen fallback states shared by every guard that resolves the
  * session (`/me`) before rendering: spinner while pending, and a retry
@@ -9,22 +11,26 @@
  * instead. Both guards in RequireAuth and ChangePasswordPage follow it.
  */
 export function FullScreenLoading() {
+    const { t } = useTranslation()
     return (
         <div className="flex h-svh items-center justify-center bg-bg">
-            <p className="text-sm text-text-muted">loading…</p>
+            <p className="text-sm text-text-muted">{t('common.loading')}</p>
         </div>
     )
 }
 
 export function ServerUnreachable({ onRetry }: { onRetry: () => void }) {
+    const { t } = useTranslation()
     return (
         <div className="flex h-svh flex-col items-center justify-center gap-3 bg-bg">
-            <p className="text-sm text-text-muted">couldn’t reach the server</p>
+            <p className="text-sm text-text-muted">
+                {t('fallbacks.serverUnreachable')}
+            </p>
             <button
                 onClick={onRetry}
                 className="rounded-md px-3 py-1.5 text-sm text-text hover:bg-surface-hover"
             >
-                retry
+                {t('common.retry')}
             </button>
         </div>
     )

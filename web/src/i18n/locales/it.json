@@ -1,0 +1,82 @@
+{
+    "common": {
+        "loading": "caricamento…",
+        "retry": "riprova",
+        "reload": "Ricarica",
+        "cancel": "Annulla",
+        "confirm": "Conferma",
+        "backToDashboard": "Torna al pannello",
+        "dismissNotification": "Ignora la notifica"
+    },
+    "nav": {
+        "dashboard": "Pannello",
+        "console": "Console",
+        "mods": "Mod",
+        "players": "Giocatori",
+        "configuration": "Configurazione",
+        "backups": "Backup",
+        "language": "Lingua",
+        "comingLater": "Arriverà in una milestone successiva",
+        "signOut": "Esci",
+        "signOutAria": "Esci"
+    },
+    "login": {
+        "title": "Engrenage",
+        "subtitle": "Accedi per gestire il server.",
+        "username": "Nome utente",
+        "password": "Password",
+        "submit": "Accedi",
+        "submitting": "Accesso in corso…"
+    },
+    "changePassword": {
+        "title": "Cambia la tua password",
+        "subtitle": "Devi impostare una nuova password prima di usare il pannello.",
+        "currentPassword": "Password attuale",
+        "newPassword": "Nuova password",
+        "confirmPassword": "Conferma la nuova password",
+        "mismatch": "Le password non corrispondono",
+        "submit": "Salva la nuova password",
+        "submitting": "Salvataggio…"
+    },
+    "passwordRequirements": {
+        "ariaLabel": "Requisiti della password",
+        "minLength": "Almeno 8 caratteri",
+        "maxLength": "Al massimo {{max}} caratteri",
+        "notCommon": "Non è una password comune",
+        "strengthWeak": "Password debole — valutane una più lunga",
+        "strengthFair": "Password discreta",
+        "strengthGood": "Buona password"
+    },
+    "fallbacks": {
+        "serverUnreachable": "impossibile raggiungere il server"
+    },
+    "dashboard": {
+        "title": "Pannello",
+        "subtitle": "Stato e attività del server a colpo d'occhio.",
+        "backendCard": "Backend",
+        "serverCard": "Server",
+        "playersCard": "Giocatori",
+        "checking": "verifica…",
+        "reachable": "raggiungibile",
+        "unreachable": "irraggiungibile",
+        "serverPlaceholder": "il ciclo di vita del server arriva nella v0.2.0",
+        "playersPlaceholder": "la gestione dei giocatori arriva nella v0.5.0",
+        "emptyTitle": "Nient'altro qui per ora",
+        "emptyBody": "Il pannello si riempirà man mano che arrivano le milestone — vedi la roadmap.",
+        "backendUnreachableToast": "Backend irraggiungibile",
+        "unknownError": "Errore sconosciuto"
+    },
+    "errors": {
+        "generic": "Qualcosa è andato storto",
+        "unexpected": "Errore imprevisto",
+        "request": "Errore nella richiesta",
+        "invalidCredentials": "Nome utente o password errati",
+        "authenticationRequired": "La sessione è scaduta — accedi di nuovo",
+        "passwordTooShort": "La nuova password deve avere almeno 8 caratteri",
+        "passwordTooLong": "La nuova password deve avere al massimo 128 caratteri",
+        "passwordTooCommon": "La password è troppo comune",
+        "currentPasswordIncorrect": "La password attuale non è corretta",
+        "notFoundTitle": "Pagina non trovata",
+        "notFoundBody": "La pagina cercata non esiste."
+    }
+}

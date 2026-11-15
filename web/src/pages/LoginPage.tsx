@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
-import { apiPost, ApiError } from '../api/client'
+import { apiPost } from '../api/client'
+import { localizeApiError } from '../api/errors'
+import { LanguageSwitcher } from '../components/language/LanguageSwitcher'
 import { useMe } from '../hooks/useMe'
 
 /// `from` is user-controllable via ?from=; only in-app paths may pass.
@@ -10,6 +13,7 @@ function safeFrom(raw: string | null): string {
 }
 
 export function LoginPage() {
+    const { t } = useTranslation()
     const me = useMe()
     const navigate = useNavigate()
     const [searchParams] = useSearchParams()
@@ -40,23 +44,28 @@ export function LoginPage() {
             await queryClient.invalidateQueries({ queryKey: ['me'] })
             navigate(from, { replace: true })
         } catch (err) {
-            setError(err instanceof ApiError ? err.message : 'Login failed')
+            setError(localizeApiError(t, err))
         } finally {
             setPending(false)
         }
     }
 
     return (
-        <div className="flex h-svh items-center justify-center bg-bg p-6">
+        <div className="relative flex h-svh items-center justify-center bg-bg p-6">
+            {/* Same switcher as the shell header: language is a pre-login
+                choice too (the screen it customizes is this one). */}
+            <div className="absolute right-4 top-4">
+                <LanguageSwitcher />
+            </div>
             <form
                 onSubmit={onSubmit}
                 className="w-full max-w-sm rounded-lg border bg-surface p-6 shadow-sm"
             >
                 <h1 className="text-xl font-semibold tracking-tight">
-                    Engrenage
+                    {t('login.title')}
                 </h1>
                 <p className="mt-1 text-sm text-text-muted">
-                    Sign in to manage the server.
+                    {t('login.subtitle')}
                 </p>
 
                 <div className="mt-6 flex flex-col gap-4">
@@ -65,7 +74,7 @@ export function LoginPage() {
                             htmlFor="username"
                             className="text-sm font-medium"
                         >
-                            Username
+                            {t('login.username')}
                         </label>
                         <input
                             id="username"
@@ -81,7 +90,7 @@ export function LoginPage() {
                             htmlFor="password"
                             className="text-sm font-medium"
                         >
-                            Password
+                            {t('login.password')}
                         </label>
                         <input
                             id="password"
@@ -105,7 +114,7 @@ export function LoginPage() {
                         disabled={pending}
                         className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-contrast hover:bg-accent-hover disabled:opacity-50"
                     >
-                        {pending ? 'Signing in…' : 'Sign in'}
+                        {pending ? t('login.submitting') : t('login.submit')}
                     </button>
                 </div>
             </form>

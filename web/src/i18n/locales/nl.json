@@ -1,0 +1,82 @@
+{
+    "common": {
+        "loading": "laden…",
+        "retry": "opnieuw proberen",
+        "reload": "Herladen",
+        "cancel": "Annuleren",
+        "confirm": "Bevestigen",
+        "backToDashboard": "Terug naar het dashboard",
+        "dismissNotification": "Melding sluiten"
+    },
+    "nav": {
+        "dashboard": "Dashboard",
+        "console": "Console",
+        "mods": "Mods",
+        "players": "Spelers",
+        "configuration": "Configuratie",
+        "backups": "Back-ups",
+        "language": "Taal",
+        "comingLater": "Komt in een latere mijlpaal",
+        "signOut": "Afmelden",
+        "signOutAria": "Afmelden"
+    },
+    "login": {
+        "title": "Engrenage",
+        "subtitle": "Meld je aan om de server te beheren.",
+        "username": "Gebruikersnaam",
+        "password": "Wachtwoord",
+        "submit": "Aanmelden",
+        "submitting": "Aanmelden…"
+    },
+    "changePassword": {
+        "title": "Wijzig je wachtwoord",
+        "subtitle": "Je moet een nieuw wachtwoord instellen voordat je het dashboard kunt gebruiken.",
+        "currentPassword": "Huidig wachtwoord",
+        "newPassword": "Nieuw wachtwoord",
+        "confirmPassword": "Bevestig nieuw wachtwoord",
+        "mismatch": "Wachtwoorden komen niet overeen",
+        "submit": "Nieuw wachtwoord opslaan",
+        "submitting": "Opslaan…"
+    },
+    "passwordRequirements": {
+        "ariaLabel": "Wachtwoordvereisten",
+        "minLength": "Minimaal 8 tekens",
+        "maxLength": "Maximaal {{max}} tekens",
+        "notCommon": "Geen veelgebruikt wachtwoord",
+        "strengthWeak": "Zwak wachtwoord — overweeg een langer wachtwoord",
+        "strengthFair": "Redelijk wachtwoord",
+        "strengthGood": "Goed wachtwoord"
+    },
+    "fallbacks": {
+        "serverUnreachable": "kon de server niet bereiken"
+    },
+    "dashboard": {
+        "title": "Dashboard",
+        "subtitle": "Serverstatus en activiteit in één oogopslag.",
+        "backendCard": "Backend",
+        "serverCard": "Server",
+        "playersCard": "Spelers",
+        "checking": "controleren…",
+        "reachable": "bereikbaar",
+        "unreachable": "onbereikbaar",
+        "serverPlaceholder": "serverlevenscyclus komt in v0.2.0",
+        "playersPlaceholder": "spelersbeheer komt in v0.5.0",
+        "emptyTitle": "Nog niets anders hier",
+        "emptyBody": "Het dashboard vult zich naarmate mijlpalen landen — zie de roadmap.",
+        "backendUnreachableToast": "Backend onbereikbaar",
+        "unknownError": "Onbekende fout"
+    },
+    "errors": {
+        "generic": "Er is iets misgegaan",
+        "unexpected": "Onverwachte fout",
+        "request": "Verzoekfout",
+        "invalidCredentials": "Gebruikersnaam of wachtwoord is onjuist",
+        "authenticationRequired": "Je sessie is beëindigd — meld je opnieuw aan",
+        "passwordTooShort": "Het nieuwe wachtwoord moet minimaal 8 tekens lang zijn",
+        "passwordTooLong": "Het nieuwe wachtwoord mag maximaal 128 tekens lang zijn",
+        "passwordTooCommon": "Het wachtwoord wordt te veel gebruikt",
+        "currentPasswordIncorrect": "Het huidige wachtwoord is onjuist",
+        "notFoundTitle": "Pagina niet gevonden",
+        "notFoundBody": "De pagina die je zoekt bestaat niet."
+    }
+}

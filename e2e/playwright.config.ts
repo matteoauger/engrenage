@@ -30,6 +30,10 @@ export default defineConfig({
     timeout: 30_000,
     use: {
         baseURL,
+        // The suite matches English UI strings; i18n is detected from the
+        // browser locale, so pin it explicitly instead of relying on the
+        // runner's default.
+        locale: 'en-US',
         ...(executablePath ? { launchOptions: { executablePath } } : {}),
     },
     webServer: {

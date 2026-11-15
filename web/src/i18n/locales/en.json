@@ -1,0 +1,82 @@
+{
+    "common": {
+        "loading": "loading…",
+        "retry": "retry",
+        "reload": "Reload",
+        "cancel": "Cancel",
+        "confirm": "Confirm",
+        "backToDashboard": "Back to dashboard",
+        "dismissNotification": "Dismiss notification"
+    },
+    "nav": {
+        "dashboard": "Dashboard",
+        "console": "Console",
+        "mods": "Mods",
+        "players": "Players",
+        "configuration": "Configuration",
+        "backups": "Backups",
+        "language": "Language",
+        "comingLater": "Coming in a later milestone",
+        "signOut": "Sign out",
+        "signOutAria": "Sign out"
+    },
+    "login": {
+        "title": "Engrenage",
+        "subtitle": "Sign in to manage the server.",
+        "username": "Username",
+        "password": "Password",
+        "submit": "Sign in",
+        "submitting": "Signing in…"
+    },
+    "changePassword": {
+        "title": "Change your password",
+        "subtitle": "You must set a new password before using the dashboard.",
+        "currentPassword": "Current password",
+        "newPassword": "New password",
+        "confirmPassword": "Confirm new password",
+        "mismatch": "Passwords do not match",
+        "submit": "Save new password",
+        "submitting": "Saving…"
+    },
+    "passwordRequirements": {
+        "ariaLabel": "Password requirements",
+        "minLength": "At least 8 characters",
+        "maxLength": "At most {{max}} characters",
+        "notCommon": "Not a common password",
+        "strengthWeak": "Weak password — consider a longer one",
+        "strengthFair": "Fair password",
+        "strengthGood": "Good password"
+    },
+    "fallbacks": {
+        "serverUnreachable": "couldn’t reach the server"
+    },
+    "dashboard": {
+        "title": "Dashboard",
+        "subtitle": "Server status and activity at a glance.",
+        "backendCard": "Backend",
+        "serverCard": "Server",
+        "playersCard": "Players",
+        "checking": "checking…",
+        "reachable": "reachable",
+        "unreachable": "unreachable",
+        "serverPlaceholder": "server lifecycle lands in v0.2.0",
+        "playersPlaceholder": "player management lands in v0.5.0",
+        "emptyTitle": "Nothing else here yet",
+        "emptyBody": "The dashboard fills up as milestones land — see the roadmap.",
+        "backendUnreachableToast": "Backend unreachable",
+        "unknownError": "Unknown error"
+    },
+    "errors": {
+        "generic": "Something went wrong",
+        "unexpected": "Unexpected error",
+        "request": "Request error",
+        "invalidCredentials": "Invalid username or password",
+        "authenticationRequired": "Your session has ended — sign in again",
+        "passwordTooShort": "New password must be at least 8 characters",
+        "passwordTooLong": "New password must be at most 128 characters",
+        "passwordTooCommon": "Password is too common",
+        "currentPasswordIncorrect": "Current password is incorrect",
+        "notFoundTitle": "Page not found",
+        "notFoundBody": "The page you are looking for does not exist."
+    }
+}

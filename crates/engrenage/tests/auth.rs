@@ -64,6 +64,9 @@ async fn login_with_unknown_user_is_invalid_credentials() {
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     let body = body_string(response).await;
     assert!(body.contains("invalid credentials"), "body: {body}");
+    // The client contract: a stable code rides along the English message.
+    let payload: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(payload["code"], json!("invalid_credentials"));
 }
 
 #[tokio::test]
@@ -333,7 +336,10 @@ async fn change_password_rejects_common_passwords() {
     .await;
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert!(body_string(response).await.contains("too common"));
+    let body = body_string(response).await;
+    assert!(body.contains("too common"), "body: {body}");
+    let payload: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(payload["code"], json!("password_too_common"));
 }
 
 #[tokio::test]
@@ -353,6 +359,8 @@ async fn login_rejects_oversized_username_without_audit_write() {
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     let body = body_string(response).await;
     assert!(body.contains("invalid credentials"), "body: {body}");
+    let payload: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(payload["code"], json!("invalid_credentials"));
 
     // The rejection must happen before any audit write lands.
     let audit_rows = app

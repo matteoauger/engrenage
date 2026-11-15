@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+
 import type { IdentifiedToast } from './types'
 import { faX } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -19,6 +21,7 @@ export function Toast({
     onClose: (id: number) => void
     onExited: (id: number) => void
 }) {
+    const { t } = useTranslation()
     return (
         <div
             role="status"
@@ -39,7 +42,7 @@ export function Toast({
                     type="button"
                     onClick={() => onClose(toast.id)}
                     className="flex text-text-muted w-4 h-4 hover:text-text hover:cursor-pointer"
-                    aria-label="Dismiss notification"
+                    aria-label={t('common.dismissNotification')}
                 >
                     <FontAwesomeIcon icon={faX} />
                 </button>

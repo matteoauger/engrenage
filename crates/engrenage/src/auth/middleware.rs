@@ -9,7 +9,7 @@ use axum::{
 };
 
 use crate::auth::session::{self, COOKIE_NAME};
-use crate::error::AppError;
+use crate::error::{AppError, ErrorCode};
 use crate::state::AppState;
 
 /// Everything under `/api` requires a valid session except the login
@@ -35,7 +35,11 @@ pub async fn auth_middleware(
             req.extensions_mut().insert(ctx);
             next.run(req).await
         }
-        Ok(None) => AppError::Unauthorized("authentication required".to_owned()).into_response(),
+        Ok(None) => AppError::Unauthorized(
+            ErrorCode::AuthenticationRequired,
+            "authentication required".to_owned(),
+        )
+        .into_response(),
         Err(err) => AppError::Internal(err).into_response(),
     }
 }

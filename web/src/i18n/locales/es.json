@@ -1,0 +1,82 @@
+{
+    "common": {
+        "loading": "cargando…",
+        "retry": "reintentar",
+        "reload": "Recargar",
+        "cancel": "Cancelar",
+        "confirm": "Confirmar",
+        "backToDashboard": "Volver al panel",
+        "dismissNotification": "Descartar notificación"
+    },
+    "nav": {
+        "dashboard": "Panel",
+        "console": "Consola",
+        "mods": "Mods",
+        "players": "Jugadores",
+        "configuration": "Configuración",
+        "backups": "Copias de seguridad",
+        "language": "Idioma",
+        "comingLater": "Disponible en un hito posterior",
+        "signOut": "Cerrar sesión",
+        "signOutAria": "Cerrar sesión"
+    },
+    "login": {
+        "title": "Engrenage",
+        "subtitle": "Inicia sesión para gestionar el servidor.",
+        "username": "Nombre de usuario",
+        "password": "Contraseña",
+        "submit": "Iniciar sesión",
+        "submitting": "Iniciando sesión…"
+    },
+    "changePassword": {
+        "title": "Cambia tu contraseña",
+        "subtitle": "Debes establecer una nueva contraseña antes de usar el panel.",
+        "currentPassword": "Contraseña actual",
+        "newPassword": "Nueva contraseña",
+        "confirmPassword": "Confirmar nueva contraseña",
+        "mismatch": "Las contraseñas no coinciden",
+        "submit": "Guardar nueva contraseña",
+        "submitting": "Guardando…"
+    },
+    "passwordRequirements": {
+        "ariaLabel": "Requisitos de la contraseña",
+        "minLength": "Al menos 8 caracteres",
+        "maxLength": "Como máximo {{max}} caracteres",
+        "notCommon": "No es una contraseña común",
+        "strengthWeak": "Contraseña débil — considera usar una más larga",
+        "strengthFair": "Contraseña aceptable",
+        "strengthGood": "Buena contraseña"
+    },
+    "fallbacks": {
+        "serverUnreachable": "no se pudo contactar con el servidor"
+    },
+    "dashboard": {
+        "title": "Panel",
+        "subtitle": "Estado y actividad del servidor de un vistazo.",
+        "backendCard": "Backend",
+        "serverCard": "Servidor",
+        "playersCard": "Jugadores",
+        "checking": "comprobando…",
+        "reachable": "accesible",
+        "unreachable": "inaccesible",
+        "serverPlaceholder": "el ciclo de vida del servidor llega en la v0.2.0",
+        "playersPlaceholder": "la gestión de jugadores llega en la v0.5.0",
+        "emptyTitle": "Nada más por aquí todavía",
+        "emptyBody": "El panel se irá llenando a medida que lleguen los hitos — consulta la hoja de ruta.",
+        "backendUnreachableToast": "Backend inaccesible",
+        "unknownError": "Error desconocido"
+    },
+    "errors": {
+        "generic": "Algo salió mal",
+        "unexpected": "Error inesperado",
+        "request": "Error en la solicitud",
+        "invalidCredentials": "Nombre de usuario o contraseña incorrectos",
+        "authenticationRequired": "Tu sesión ha terminado — inicia sesión de nuevo",
+        "passwordTooShort": "La nueva contraseña debe tener al menos 8 caracteres",
+        "passwordTooLong": "La nueva contraseña debe tener como máximo 128 caracteres",
+        "passwordTooCommon": "La contraseña es demasiado común",
+        "currentPasswordIncorrect": "La contraseña actual no es correcta",
+        "notFoundTitle": "Página no encontrada",
+        "notFoundBody": "La página que buscas no existe."
+    }
+}

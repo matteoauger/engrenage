@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { apiGet, ApiError } from '../api/client'
 import { useToast } from '../components/toast'
@@ -24,6 +25,7 @@ function StatusCard({
 }
 
 export function Dashboard() {
+    const { t } = useTranslation()
     const { push } = useToast()
 
     const health = useQuery({
@@ -37,10 +39,13 @@ export function Dashboard() {
         const error = health.error as ApiError
         push({
             variant: 'error',
-            title: 'Backend unreachable',
-            detail: error instanceof ApiError ? error.message : 'Unknown error',
+            title: t('dashboard.backendUnreachableToast'),
+            detail:
+                error instanceof ApiError
+                    ? error.message
+                    : t('dashboard.unknownError'),
         })
-    }, [health.isError, health.error, push])
+    }, [health.isError, health.error, push, t])
 
     const backendUp = health.isSuccess
 
@@ -48,18 +53,18 @@ export function Dashboard() {
         <div className="flex flex-col gap-6">
             <div>
                 <h1 className="text-2xl font-semibold tracking-tight">
-                    Dashboard
+                    {t('dashboard.title')}
                 </h1>
                 <p className="mt-1 text-sm text-text-muted">
-                    Server status and activity at a glance.
+                    {t('dashboard.subtitle')}
                 </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <StatusCard title="Backend">
+                <StatusCard title={t('dashboard.backendCard')}>
                     {health.isPending ? (
                         <span className="text-sm text-text-muted">
-                            checking…
+                            {t('dashboard.checking')}
                         </span>
                     ) : (
                         <span className="inline-flex items-center gap-2 text-sm">
@@ -69,28 +74,30 @@ export function Dashboard() {
                                     backendUp ? 'bg-success' : 'bg-danger'
                                 )}
                             />
-                            {backendUp ? 'reachable' : 'unreachable'}
+                            {backendUp
+                                ? t('dashboard.reachable')
+                                : t('dashboard.unreachable')}
                         </span>
                     )}
                 </StatusCard>
 
-                <StatusCard title="Server">
+                <StatusCard title={t('dashboard.serverCard')}>
                     <span className="text-sm text-text-muted">
-                        server lifecycle lands in v0.2.0
+                        {t('dashboard.serverPlaceholder')}
                     </span>
                 </StatusCard>
 
-                <StatusCard title="Players">
+                <StatusCard title={t('dashboard.playersCard')}>
                     <span className="text-sm text-text-muted">
-                        player management lands in v0.5.0
+                        {t('dashboard.playersPlaceholder')}
                     </span>
                 </StatusCard>
             </div>
 
             <div className="rounded-lg border border-dashed bg-surface/50 p-10 text-center">
-                <p className="font-medium">Nothing else here yet</p>
+                <p className="font-medium">{t('dashboard.emptyTitle')}</p>
                 <p className="mt-1 text-sm text-text-muted">
-                    The dashboard fills up as milestones land — see the roadmap.
+                    {t('dashboard.emptyBody')}
                 </p>
             </div>
         </div>

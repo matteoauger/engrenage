@@ -1,25 +1,30 @@
 import { useNavigate } from 'react-router'
 import { NavLink, Outlet } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiPost } from '../../api/client'
 import { cn } from '../../lib/cn'
 import { useMe } from '../../hooks/useMe'
+import { LanguageSwitcher } from '../language/LanguageSwitcher'
 
 /**
- * App shell: sidebar with placeholder navigation + content area.
- * Only Dashboard is real for now; the other entries stay disabled until
- * their milestones land (M1 console, M3 mods, M4 players/config, M5 backups).
+ * App shell: sidebar with placeholder navigation, a top bar (language
+ * switcher) and the content area. Only Dashboard is real for now; the other
+ * entries stay disabled until their milestones land (M1 console, M3 mods,
+ * M4 players/config, M5 backups).
  */
 const NAV_ITEMS = [
-    { label: 'Dashboard', to: '/', active: true },
-    { label: 'Console', to: '/console', active: false },
-    { label: 'Mods', to: '/mods', active: false },
-    { label: 'Players', to: '/players', active: false },
-    { label: 'Configuration', to: '/config', active: false },
-    { label: 'Backups', to: '/backups', active: false },
+    { key: 'dashboard', to: '/', active: true },
+    { key: 'console', to: '/console', active: false },
+    { key: 'mods', to: '/mods', active: false },
+    { key: 'players', to: '/players', active: false },
+    { key: 'configuration', to: '/config', active: false },
+    { key: 'backups', to: '/backups', active: false },
 ] as const
 
 export function AppLayout() {
+    const { t } = useTranslation()
+
     return (
         <div className="flex h-svh">
             <aside className="flex w-56 flex-col border-r bg-surface">
@@ -48,16 +53,16 @@ export function AppLayout() {
                                     )
                                 }
                             >
-                                {item.label}
+                                {t(`nav.${item.key}`)}
                             </NavLink>
                         ) : (
                             <span
-                                key={item.label}
+                                key={item.key}
                                 aria-disabled
-                                title="Coming in a later milestone"
+                                title={t('nav.comingLater')}
                                 className="cursor-not-allowed rounded-md px-3 py-2 text-sm text-text-muted/60"
                             >
-                                {item.label}
+                                {t(`nav.${item.key}`)}
                             </span>
                         )
                     )}
@@ -67,14 +72,20 @@ export function AppLayout() {
                     <p className="mt-2 text-xs text-text-muted">v0.1.0-dev</p>
                 </div>
             </aside>
-            <main className="flex-1 overflow-auto p-6">
-                <Outlet />
-            </main>
+            <div className="flex min-w-0 flex-1 flex-col">
+                <header className="flex items-center justify-end border-b px-4 py-2">
+                    <LanguageSwitcher />
+                </header>
+                <main className="flex-1 overflow-auto p-6">
+                    <Outlet />
+                </main>
+            </div>
         </div>
     )
 }
 
 function UserBox() {
+    const { t } = useTranslation()
     const me = useMe()
     const navigate = useNavigate()
     const queryClient = useQueryClient()
@@ -97,9 +108,9 @@ function UserBox() {
                 type="button"
                 onClick={logout}
                 className="rounded-md px-2 py-1 text-xs text-text-muted hover:bg-surface-hover hover:text-text"
-                aria-label="Sign out"
+                aria-label={t('nav.signOutAria')}
             >
-                Sign out
+                {t('nav.signOut')}
             </button>
         </div>
     )

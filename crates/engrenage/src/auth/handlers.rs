@@ -17,7 +17,7 @@ use crate::auth::{
     session::{self, COOKIE_NAME, SessionContext},
 };
 use crate::db::{accounts, audit};
-use crate::error::AppError;
+use crate::error::{AppError, ErrorCode};
 use crate::state::AppState;
 
 /// JSON returned by `me`/`login` about the authenticated account.
@@ -52,7 +52,10 @@ pub async fn login(
     let db = &state.db;
 
     if input.username.len() > MAX_USERNAME_LEN {
-        return Err(AppError::BadRequest("invalid credentials".to_owned()));
+        return Err(AppError::BadRequest(
+            ErrorCode::InvalidCredentials,
+            "invalid credentials".to_owned(),
+        ));
     }
 
     let account = accounts::find_by_username(db, &input.username).await?;
@@ -91,11 +94,17 @@ pub async fn login(
                 Some(format!("crypto failure: {err}")),
             )
             .await;
-            Err(AppError::Unauthorized("invalid credentials".to_owned()))
+            Err(AppError::Unauthorized(
+                ErrorCode::InvalidCredentials,
+                "invalid credentials".to_owned(),
+            ))
         }
         _ => {
             audit::record(db, "login_failed", &input.username, None).await;
-            Err(AppError::Unauthorized("invalid credentials".to_owned()))
+            Err(AppError::Unauthorized(
+                ErrorCode::InvalidCredentials,
+                "invalid credentials".to_owned(),
+            ))
         }
     }
 }
@@ -124,12 +133,13 @@ pub async fn change_password(
     Json(input): Json<ChangePasswordInput>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     password_policy::validate_new_password(&input.new_password)
-        .map_err(|reason| AppError::BadRequest(reason.to_string()))?;
+        .map_err(|reason| AppError::BadRequest(reason.code(), reason.to_string()))?;
 
     let current_hash = accounts::find_password_hash(&state.db, ctx.account_id).await?;
     if !blocking::verify_password(input.current_password.clone(), current_hash).await? {
         audit::record(&state.db, "password_change_failed", &ctx.username, None).await;
         return Err(AppError::BadRequest(
+            ErrorCode::CurrentPasswordIncorrect,
             "current password is incorrect".to_owned(),
         ));
     }
