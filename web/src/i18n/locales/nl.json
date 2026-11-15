@@ -19,7 +19,8 @@
         "language": "Taal",
         "comingLater": "Komt in een latere mijlpaal",
         "signOut": "Afmelden",
-        "signOutAria": "Afmelden"
+        "signOutAria": "Afmelden",
+        "menuAria": "Navigatiemenu openen"
     },
     "login": {
         "title": "Engrenage",

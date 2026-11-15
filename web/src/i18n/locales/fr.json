@@ -19,7 +19,8 @@
         "language": "Langue",
         "comingLater": "Arrive dans une étape ultérieure",
         "signOut": "Se déconnecter",
-        "signOutAria": "Se déconnecter"
+        "signOutAria": "Se déconnecter",
+        "menuAria": "Ouvrir le menu de navigation"
     },
     "login": {
         "title": "Engrenage",

@@ -47,61 +47,65 @@ export function DataTable<Row>({
 
     return (
         <div>
-            <table className="w-full text-sm">
-                <thead>
-                    <tr className="border-b text-left text-xs text-text-muted">
-                        {columns.map((column) => (
-                            <th
-                                key={column.id}
-                                scope="col"
-                                className={cn(
-                                    'px-3 py-2 font-medium',
-                                    column.className
-                                )}
-                            >
-                                {column.header}
-                            </th>
-                        ))}
-                    </tr>
-                </thead>
-                <tbody>
-                    {paginated.map((row) => (
-                        <tr
-                            key={getRowId(row)}
-                            className="border-b border-border/60 last:border-b-0"
-                        >
+            {/* Horizontal scroll for narrow screens: today's tables fit,
+                but future feature tables must not blow out the layout. */}
+            <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                    <thead>
+                        <tr className="border-b text-left text-xs text-text-muted">
                             {columns.map((column) => (
-                                <td
+                                <th
                                     key={column.id}
+                                    scope="col"
                                     className={cn(
-                                        'px-3 py-2',
+                                        'px-3 py-2 font-medium',
                                         column.className
                                     )}
                                 >
-                                    {column.cell(row)}
-                                </td>
+                                    {column.header}
+                                </th>
                             ))}
                         </tr>
-                    ))}
-                </tbody>
-                {footerCells && footerCells.length > 0 && (
-                    <tfoot>
-                        <tr className="border-t text-xs text-text-muted">
-                            {footerCells.map((cell, index) => (
-                                <td
-                                    key={index}
-                                    className={cn(
-                                        'px-3 py-2',
-                                        index > 0 && 'text-right'
-                                    )}
-                                >
-                                    {cell}
-                                </td>
-                            ))}
-                        </tr>
-                    </tfoot>
-                )}
-            </table>
+                    </thead>
+                    <tbody>
+                        {paginated.map((row) => (
+                            <tr
+                                key={getRowId(row)}
+                                className="border-b border-border/60 last:border-b-0"
+                            >
+                                {columns.map((column) => (
+                                    <td
+                                        key={column.id}
+                                        className={cn(
+                                            'px-3 py-2',
+                                            column.className
+                                        )}
+                                    >
+                                        {column.cell(row)}
+                                    </td>
+                                ))}
+                            </tr>
+                        ))}
+                    </tbody>
+                    {footerCells && footerCells.length > 0 && (
+                        <tfoot>
+                            <tr className="border-t text-xs text-text-muted">
+                                {footerCells.map((cell, index) => (
+                                    <td
+                                        key={index}
+                                        className={cn(
+                                            'px-3 py-2',
+                                            index > 0 && 'text-right'
+                                        )}
+                                    >
+                                        {cell}
+                                    </td>
+                                ))}
+                            </tr>
+                        </tfoot>
+                    )}
+                </table>
+            </div>
             {rows.length > pageSize && (
                 <div className="mt-3 flex items-center justify-end gap-2 text-xs text-text-muted">
                     <Button

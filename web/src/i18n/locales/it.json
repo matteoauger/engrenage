@@ -19,7 +19,8 @@
         "language": "Lingua",
         "comingLater": "Arriverà in una milestone successiva",
         "signOut": "Esci",
-        "signOutAria": "Esci"
+        "signOutAria": "Esci",
+        "menuAria": "Apri il menu di navigazione"
     },
     "login": {
         "title": "Engrenage",

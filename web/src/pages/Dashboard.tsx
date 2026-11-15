@@ -94,7 +94,7 @@ export function Dashboard() {
                 </StatusCard>
             </div>
 
-            <div className="rounded-lg border border-dashed bg-surface/50 p-10 text-center">
+            <div className="rounded-lg border border-dashed bg-surface/50 p-6 text-center sm:p-10">
                 <p className="font-medium">{t('dashboard.emptyTitle')}</p>
                 <p className="mt-1 text-sm text-text-muted">
                     {t('dashboard.emptyBody')}

@@ -61,5 +61,6 @@ CI parity (`.github/workflows/ci.yml`): Rust side = fmt → clippy → `cargo te
 ## Code quality expectations
 
 - Small reusable components, clear separation of responsibilities, robust to errors, clear `tracing` logging on the backend.
+- **UI work is responsive by default**: mobile-first Tailwind (base styles target phones; `sm:`/`lg:`/`xl:` scale up). Check layouts at ~375px and desktop widths before shipping — the drawer-style sidebar in `AppLayout` is the reference pattern.
 - Library code must not use `unwrap`/`expect`/`unwrap_or_default`: propagate typed errors instead. Tests may use them (a panicking test is the point).
 - Keep the hand-written TypeScript API client in `web/src/api/` consistent with the axum routes (no codegen).

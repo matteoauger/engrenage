@@ -19,7 +19,8 @@
         "language": "Idioma",
         "comingLater": "Disponible en un hito posterior",
         "signOut": "Cerrar sesión",
-        "signOutAria": "Cerrar sesión"
+        "signOutAria": "Cerrar sesión",
+        "menuAria": "Abrir el menú de navegación"
     },
     "login": {
         "title": "Engrenage",

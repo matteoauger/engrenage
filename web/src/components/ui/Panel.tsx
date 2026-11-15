@@ -13,9 +13,10 @@ export interface PanelAction {
 
 /**
  * Generic panel card: title, description, arbitrary content and a footer
- * row of action buttons (right-aligned). Buttons are declared, not
- * composed — variants map onto the shared `Button` component and
- * `className` overrides them.
+ * row of action buttons (right-aligned on desktop; stacked full-width on
+ * mobile — `col-reverse` keeps the primary button on top). Buttons are
+ * declared, not composed — variants map onto the shared `Button` component
+ * and `className` overrides them.
  */
 export function Panel({
     title,
@@ -38,7 +39,7 @@ export function Panel({
                 bottom edge when a parent context stretches the card. */}
             <div className="mt-4 flex-1">{children}</div>
             {actions.length > 0 && (
-                <div className="mt-4 flex justify-end gap-2">
+                <div className="mt-4 flex flex-col-reverse gap-2 *:w-full sm:flex-row sm:justify-end sm:*:w-auto">
                     {actions.map((action, index) => (
                         <Button
                             key={index}

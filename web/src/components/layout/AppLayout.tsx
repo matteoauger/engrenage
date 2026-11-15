@@ -1,7 +1,10 @@
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { NavLink, Outlet } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faBars } from '@fortawesome/free-solid-svg-icons'
 import { apiPost } from '../../api/client'
 import { cn } from '../../lib/cn'
 import { useMe } from '../../hooks/useMe'
@@ -13,6 +16,10 @@ import { Button } from '../ui/Button'
  * switcher) and the content area. Only Dashboard is real for now; the other
  * entries stay disabled until their milestones land (M1 console, M3 mods,
  * M4 players/config, M5 backups).
+ *
+ * Mobile-first: below `lg` the sidebar is an off-canvas drawer behind a
+ * hamburger button in the top bar; on `lg` and up it is the static
+ * `w-56` column and the hamburger disappears.
  */
 const NAV_ITEMS = [
     { key: 'dashboard', to: '/', active: true },
@@ -23,12 +30,45 @@ const NAV_ITEMS = [
     { key: 'backups', to: '/backups', active: false },
 ] as const
 
+const SIDEBAR_ID = 'app-sidebar'
+
 export function AppLayout() {
     const { t } = useTranslation()
+    const [drawerOpen, setDrawerOpen] = useState(false)
+
+    // Escape closes the drawer (matches ConfirmDialog's accessible basics).
+    useEffect(() => {
+        if (!drawerOpen) return
+        function onKeyDown(event: globalThis.KeyboardEvent) {
+            if (event.key === 'Escape') setDrawerOpen(false)
+        }
+        document.addEventListener('keydown', onKeyDown)
+        return () => document.removeEventListener('keydown', onKeyDown)
+    }, [drawerOpen])
 
     return (
         <div className="flex h-svh">
-            <aside className="flex w-56 flex-col border-r bg-surface">
+            {drawerOpen && (
+                // Scrim: click-through to close; hidden on desktop where the
+                // sidebar is a static column instead of a drawer.
+                <div
+                    className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+                    onClick={() => setDrawerOpen(false)}
+                />
+            )}
+            <aside
+                id={SIDEBAR_ID}
+                className={cn(
+                    // Off-canvas drawer below lg (invisible when closed, so
+                    // it leaves tab order and screen readers alone; the
+                    // visibility transition flips late enough to keep the
+                    // slide-out). Static column on lg and up.
+                    'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r bg-surface transition-[transform,visibility] duration-200 lg:static lg:w-56 lg:translate-x-0 lg:visible',
+                    drawerOpen
+                        ? 'translate-x-0 visible'
+                        : '-translate-x-full invisible'
+                )}
+            >
                 <div className="flex items-center gap-2 border-b p-4">
                     <span className="text-lg font-semibold tracking-tight">
                         Engrenage
@@ -41,6 +81,7 @@ export function AppLayout() {
                                 key={item.to}
                                 to={item.to}
                                 end
+                                onClick={() => setDrawerOpen(false)}
                                 className={({
                                     isActive,
                                 }: {
@@ -74,10 +115,27 @@ export function AppLayout() {
                 </div>
             </aside>
             <div className="flex min-w-0 flex-1 flex-col">
-                <header className="flex items-center justify-end border-b px-4 py-2">
+                <header className="flex items-center justify-between gap-2 border-b px-4 py-2 sm:justify-end">
+                    {/* Hamburger only owns the top bar while the sidebar is
+                        a drawer; on lg+ the static sidebar makes it noise. */}
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setDrawerOpen(true)}
+                        aria-label={t('nav.menuAria')}
+                        aria-expanded={drawerOpen}
+                        aria-controls={SIDEBAR_ID}
+                        className="lg:hidden"
+                    >
+                        <FontAwesomeIcon
+                            icon={faBars}
+                            className="size-4"
+                            aria-hidden="true"
+                        />
+                    </Button>
                     <LanguageSwitcher />
                 </header>
-                <main className="flex-1 overflow-auto p-6">
+                <main className="flex-1 overflow-auto p-4 sm:p-6">
                     <Outlet />
                 </main>
             </div>

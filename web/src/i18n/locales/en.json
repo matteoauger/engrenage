@@ -19,7 +19,8 @@
         "language": "Language",
         "comingLater": "Coming in a later milestone",
         "signOut": "Sign out",
-        "signOutAria": "Sign out"
+        "signOutAria": "Sign out",
+        "menuAria": "Open navigation menu"
     },
     "login": {
         "title": "Engrenage",
