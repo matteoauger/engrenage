@@ -69,7 +69,7 @@ export function AppLayout() {
                         : '-translate-x-full invisible'
                 )}
             >
-                <div className="flex items-center gap-2 border-b p-4">
+                <div className="flex h-16 items-center gap-2 border-b px-4">
                     <span className="text-lg font-semibold tracking-tight">
                         Engrenage
                     </span>
@@ -115,7 +115,7 @@ export function AppLayout() {
                 </div>
             </aside>
             <div className="flex min-w-0 flex-1 flex-col">
-                <header className="flex items-center justify-between gap-2 border-b px-4 py-2 sm:justify-end">
+                <header className="flex h-16 items-center justify-between gap-2 border-b px-4 sm:justify-end">
                     {/* Hamburger only owns the top bar while the sidebar is
                         a drawer; on lg+ the static sidebar makes it noise. */}
                     <Button
