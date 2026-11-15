@@ -3,6 +3,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router'
 import { RequireAuth } from './components/auth/RequireAuth'
 import { AppLayout } from './components/layout/AppLayout'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
+import { ConfigPage } from './pages/ConfigPage'
 import { Dashboard } from './pages/Dashboard'
 import { ErrorPage } from './pages/ErrorPage'
 import { LoginPage } from './pages/LoginPage'
@@ -30,6 +31,7 @@ const router = createBrowserRouter([
         errorElement: <ErrorPage />,
         children: [
             { index: true, element: <Dashboard /> },
+            { path: 'config', element: <ConfigPage /> },
             { path: '*', element: <NotFound /> },
         ],
     },

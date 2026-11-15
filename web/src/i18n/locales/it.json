@@ -3,8 +3,9 @@
         "loading": "caricamento…",
         "retry": "riprova",
         "reload": "Ricarica",
+        "previous": "Precedente",
+        "next": "Successivo",
         "cancel": "Annulla",
-        "confirm": "Conferma",
         "backToDashboard": "Torna al pannello",
         "dismissNotification": "Ignora la notifica"
     },
@@ -66,6 +67,51 @@
         "backendUnreachableToast": "Backend irraggiungibile",
         "unknownError": "Errore sconosciuto"
     },
+    "config": {
+        "title": "Configurazione",
+        "serverVersionTitle": "Versione del server",
+        "channelLabel": "Canale",
+        "versionLabel": "Versione",
+        "badgeRecommended": "Consigliata",
+        "badgeExperimental": "Sperimentale",
+        "experimentalWarning": "Le versioni sperimentali possono contenere bug e comportarsi in modo inatteso. Usale solo per provare le prossime release.",
+        "noVersions": "Nessuna versione in questo canale per ora.",
+        "notDownloaded": "non scaricata",
+        "downloadButton": "Scarica",
+        "saveButton": "Salva",
+        "downloadingProgress": "Scaricamento… {{mib}} MiB",
+        "downloadingQueued": "In coda per lo scaricamento…",
+        "assignedHint": "Versione del server installata: {{version}}",
+        "noAssignedHint": "Nessuna versione del server installata per ora.",
+        "downloadSuccessToast": "Scaricamento di {{version}} completato.",
+        "downloadErrorToast": "Scaricamento di {{version}} non riuscito.",
+        "saveSuccessToast": "Versione del server impostata su {{version}}.",
+        "saveErrorToast": "Impossibile impostare la versione del server.",
+        "updateAvailable": "Aggiornamento disponibile"
+    },
+    "downgrade": {
+        "title": "Conferma il downgrade",
+        "body": "Stai per effettuare il downgrade del server da {{current}} a {{selected}}. I downgrade non sono supportati e possono causare bug, rompere le mod o corrompere i salvataggi.",
+        "confirm": "Esegui comunque il downgrade"
+    },
+    "housekeeping": {
+        "title": "Pulizia",
+        "hint": "Versioni scaricate conservate sul disco. La versione assegnata non può essere rimossa.",
+        "inUse": "In uso",
+        "delete": "Elimina",
+        "deleteAll": "Elimina le inutilizzate",
+        "confirmTitle": "Conferma la pulizia",
+        "confirmBody": "L'archivio scaricato di {{version}} verrà rimosso definitivamente dal disco.",
+        "confirmAllBody": "{{total}} versioni scaricate (tranne quella assegnata) verranno rimosse definitivamente dal disco.",
+        "empty": "Niente da pulire — nessuna versione scaricata sul disco.",
+        "deleteSuccessToast": "{{version}} rimossa.",
+        "deleteAllSuccessToast": "{{total}} versioni rimosse.",
+        "deleteErrorToast": "Impossibile rimuovere {{version}}.",
+        "version": "Versione",
+        "size": "Dimensione",
+        "total": "Totale ({{total}} versioni)",
+        "action": "Azione"
+    },
     "errors": {
         "generic": "Qualcosa è andato storto",
         "unexpected": "Errore imprevisto",
@@ -76,7 +122,14 @@
         "passwordTooLong": "La nuova password deve avere al massimo 128 caratteri",
         "passwordTooCommon": "La password è troppo comune",
         "currentPasswordIncorrect": "La password attuale non è corretta",
+        "invalidVersion": "Nome di versione non valido",
+        "downloadAlreadyRunning": "Un download è già in coda o in corso",
+        "versionNotDownloaded": "Questa versione non è ancora stata scaricata",
+        "versionInUse": "Questa versione è in uso e non può essere rimossa",
         "notFoundTitle": "Pagina non trovata",
         "notFoundBody": "La pagina cercata non esiste."
+    },
+    "table": {
+        "pageOf": "Pagina {{current}} di {{total}}"
     }
 }

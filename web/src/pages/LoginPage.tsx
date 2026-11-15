@@ -4,8 +4,9 @@ import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiPost } from '../api/client'
 import { localizeApiError } from '../api/errors'
-import { LanguageSwitcher } from '../components/language/LanguageSwitcher'
 import { useMe } from '../hooks/useMe'
+import { LanguageSwitcher } from '../components/language/LanguageSwitcher'
+import { Button } from '../components/ui/Button'
 
 /// `from` is user-controllable via ?from=; only in-app paths may pass.
 function safeFrom(raw: string | null): string {
@@ -109,13 +110,9 @@ export function LoginPage() {
                         </p>
                     )}
 
-                    <button
-                        type="submit"
-                        disabled={pending}
-                        className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-contrast hover:bg-accent-hover disabled:opacity-50"
-                    >
+                    <Button variant="primary" type="submit" disabled={pending}>
                         {pending ? t('login.submitting') : t('login.submit')}
-                    </button>
+                    </Button>
                 </div>
             </form>
         </div>

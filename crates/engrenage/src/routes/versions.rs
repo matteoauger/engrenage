@@ -3,7 +3,7 @@
 //! SQL live in `versions` and `db::game_versions`.
 
 use axum::{
-    Json,
+    Extension, Json,
     extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
@@ -11,10 +11,13 @@ use axum::{
 use serde::Serialize;
 use serde_json::json;
 
+use crate::auth::session::SessionContext;
+use crate::db::audit;
 use crate::db::game_versions::{self, DownloadRow, GameVersionRow};
 use crate::error::{AppError, ErrorCode};
+use crate::server_state;
 use crate::state::AppState;
-use crate::versions::{self, StartDownloadError};
+use crate::versions::{self, DeleteTarballError, StartDownloadError};
 
 /// One entry of `GET /api/versions`.
 #[derive(Serialize)]
@@ -130,4 +133,59 @@ pub async fn download_status(
         .ok_or_else(|| AppError::NotFound("no download for this version".to_owned()))?;
 
     Ok(Json(DownloadInfo::from_row(&state, row)))
+}
+
+/// Housekeeping: remove a downloaded tarball from disk and reset the
+/// version to "not downloaded". 409 when the version is the assigned one
+/// (in use) or has a download in flight.
+pub async fn delete_download(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<SessionContext>,
+    Path(version): Path<String>,
+) -> Result<StatusCode, AppError> {
+    // The assignment gate lives here (not in `versions`) because
+    // `server_state` already imports `versions` — the reverse dependency
+    // would be a cycle.
+    //
+    // This gate plus `assign_version`'s tarball check is a non-atomic
+    // check-then-act on both sides: a concurrent `PUT /api/server/version`
+    // for this same version can pass its own file check and write the
+    // assignment between our `assigned_version` read here and
+    // `delete_tarball` removing the file, leaving an assigned version
+    // without a tarball. Accepted for a single-admin tool (the realistic
+    // concurrency is two browser tabs): reassigning or re-downloading
+    // recovers, and `assigned_version` tolerates the resulting stored
+    // state rather than failing on it.
+    let assigned = server_state::assigned_version(&state).await?;
+    if assigned.as_deref() == Some(version.as_str()) {
+        return Err(AppError::Conflict(
+            ErrorCode::VersionInUse,
+            format!("version '{version}' is the assigned server version"),
+        ));
+    }
+
+    match versions::delete_tarball(&state, &version).await {
+        Ok(()) => {
+            audit::record(
+                &state.db,
+                "version_delete",
+                &ctx.username,
+                Some(version.clone()),
+            )
+            .await;
+            Ok(StatusCode::NO_CONTENT)
+        }
+        Err(DeleteTarballError::InvalidVersion(name)) => Err(AppError::BadRequest(
+            ErrorCode::InvalidVersion,
+            format!("invalid version '{name}'"),
+        )),
+        Err(DeleteTarballError::NotFound) => Err(AppError::NotFound(
+            "no download for this version".to_owned(),
+        )),
+        Err(DeleteTarballError::InFlight) => Err(AppError::Conflict(
+            ErrorCode::DownloadAlreadyRunning,
+            "download already queued or running".to_owned(),
+        )),
+        Err(DeleteTarballError::Internal(err)) => Err(AppError::Internal(err)),
+    }
 }

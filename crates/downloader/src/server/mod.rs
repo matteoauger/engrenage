@@ -62,11 +62,6 @@ impl Downloader {
         })
     }
 
-    /// Download directory this instance writes tarballs into.
-    pub fn download_dir(&self) -> &std::path::Path {
-        &self.download_dir
-    }
-
     /// Fetch the version feed and replace the known-version list (newest
     /// first).
     pub async fn refresh_versions(&self) -> Result<Vec<GameVersion>> {

@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '../ui/Button'
+
 /**
  * Full-screen fallback states shared by every guard that resolves the
  * session (`/me`) before rendering: spinner while pending, and a retry
@@ -26,12 +28,9 @@ export function ServerUnreachable({ onRetry }: { onRetry: () => void }) {
             <p className="text-sm text-text-muted">
                 {t('fallbacks.serverUnreachable')}
             </p>
-            <button
-                onClick={onRetry}
-                className="rounded-md px-3 py-1.5 text-sm text-text hover:bg-surface-hover"
-            >
+            <Button variant="ghost" onClick={onRetry}>
                 {t('common.retry')}
-            </button>
+            </Button>
         </div>
     )
 }

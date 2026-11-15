@@ -28,11 +28,15 @@ const executablePath = explicitPath ?? fromPath
 export default defineConfig({
     testDir: 'tests',
     timeout: 30_000,
+    // One worker: the suites share a single admin account and DB state
+    // (fresh-DB forced password change, consumed flags), so test files must
+    // not interleave. Alphabetical order then puts m0 first.
+    workers: 1,
     use: {
         baseURL,
-        // The suite matches English UI strings; i18n is detected from the
-        // browser locale, so pin it explicitly instead of relying on the
-        // runner's default.
+        // Pin the browser locale: the suites assert English UI strings, and
+        // i18next language detection otherwise follows the system/browser
+        // locale (which varies between dev machines and CI runners).
         locale: 'en-US',
         ...(executablePath ? { launchOptions: { executablePath } } : {}),
     },

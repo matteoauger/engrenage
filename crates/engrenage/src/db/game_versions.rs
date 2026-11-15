@@ -105,6 +105,23 @@ pub async fn list_versions(db: &Db) -> Result<Vec<GameVersionRow>> {
     .await
 }
 
+/// One known version row, `None` when the name is unknown.
+pub async fn find_version(db: &Db, name: String) -> Result<Option<GameVersionRow>> {
+    db.with_conn(move |conn| {
+        let row = conn.query_row(
+            "SELECT name, channel, source, discovered_at FROM game_versions WHERE name = ?1",
+            [&name],
+            GameVersionRow::from_row,
+        );
+        Ok(match row {
+            Ok(row) => Some(row),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => return Err(e.into()),
+        })
+    })
+    .await
+}
+
 /// Atomically claim the download slot for `version`. Returns `true` when
 /// the caller owns it; `false` when a download is already queued/running
 /// (or done and still present on disk, when `reacquire` is `false`).
@@ -223,6 +240,16 @@ pub async fn find_download(db: &Db, version: String) -> Result<Option<DownloadRo
             Err(rusqlite::Error::QueryReturnedNoRows) => None,
             Err(e) => return Err(e.into()),
         })
+    })
+    .await
+}
+
+/// Remove a download's lifecycle row entirely: the version reads as "not
+/// downloaded" again afterwards. Used by tarball cleanup.
+pub async fn delete_download(db: &Db, version: String) -> Result<()> {
+    db.with_conn(move |conn| {
+        conn.execute("DELETE FROM downloads WHERE version = ?1", [&version])?;
+        Ok(())
     })
     .await
 }

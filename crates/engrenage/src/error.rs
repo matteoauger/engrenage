@@ -24,6 +24,8 @@ pub enum ErrorCode {
     CurrentPasswordIncorrect,
     InvalidVersion,
     DownloadAlreadyRunning,
+    VersionNotDownloaded,
+    VersionInUse,
     BadRequest,
     NotFound,
     Conflict,

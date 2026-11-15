@@ -11,6 +11,7 @@ import {
 import { PasswordPolicy } from '../components/auth/PasswordPolicy'
 import { useMe } from '../hooks/useMe'
 import { evaluatePassword } from '../lib/passwordPolicy'
+import { Button } from '../components/ui/Button'
 
 /**
  * Forced password-change interstitial: reachable only while
@@ -116,15 +117,15 @@ export function ChangePasswordPage() {
                         </p>
                     )}
 
-                    <button
+                    <Button
+                        variant="primary"
                         type="submit"
                         disabled={!canSubmit}
-                        className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-contrast hover:bg-accent-hover disabled:opacity-50"
                     >
                         {pending
                             ? t('changePassword.submitting')
                             : t('changePassword.submit')}
-                    </button>
+                    </Button>
                 </div>
             </form>
         </div>

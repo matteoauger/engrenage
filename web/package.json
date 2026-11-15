@@ -6,7 +6,8 @@
         "dev": "vite",
         "build": "tsc -b && vite build",
         "lint": "eslint .",
-        "preview": "vite preview"
+        "preview": "vite preview",
+        "test": "vitest run"
     },
     "dependencies": {
         "@fortawesome/fontawesome-svg-core": "^7.3.1",
@@ -42,6 +43,7 @@
         "globals": "^17.13.0",
         "typescript": "~6.0.3",
         "typescript-eslint": "^8.72.1",
-        "vite": "^8.3.6"
+        "vite": "^8.3.6",
+        "vitest": "^5.1.0"
     }
 }

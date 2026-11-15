@@ -49,7 +49,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         throw new ApiError(response.status, message, code)
     }
 
-    // The backend always speaks JSON today, but a future 204-style endpoint or
+    // 204-style responses carry no body; parsing would fail.
+    if (response.status === 204) return undefined as T
+
+    // The backend always speaks JSON today, but a future endpoint or
     // a proxy hiccup must not surface to callers as a raw SyntaxError.
     try {
         return (await response.json()) as T
@@ -62,3 +65,9 @@ export const apiGet = <T>(path: string): Promise<T> => request<T>(path)
 
 export const apiPost = <T>(path: string, body: unknown): Promise<T> =>
     request<T>(path, { method: 'POST', body: JSON.stringify(body) })
+
+export const apiPut = <T>(path: string, body: unknown): Promise<T> =>
+    request<T>(path, { method: 'PUT', body: JSON.stringify(body) })
+
+export const apiDelete = <T>(path: string): Promise<T> =>
+    request<T>(path, { method: 'DELETE' })

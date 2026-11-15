@@ -3,8 +3,9 @@
         "loading": "wird geladen…",
         "retry": "wiederholen",
         "reload": "Neu laden",
+        "previous": "Zurück",
+        "next": "Weiter",
         "cancel": "Abbrechen",
-        "confirm": "Bestätigen",
         "backToDashboard": "Zurück zum Dashboard",
         "dismissNotification": "Benachrichtigung ausblenden"
     },
@@ -66,6 +67,51 @@
         "backendUnreachableToast": "Backend nicht erreichbar",
         "unknownError": "Unbekannter Fehler"
     },
+    "config": {
+        "title": "Konfiguration",
+        "serverVersionTitle": "Server-Version",
+        "channelLabel": "Kanal",
+        "versionLabel": "Version",
+        "badgeRecommended": "Empfohlen",
+        "badgeExperimental": "Experimentell",
+        "experimentalWarning": "Experimentelle Versionen können Fehler enthalten und sich unerwartet verhalten. Nutze sie nur zum Testen kommender Veröffentlichungen.",
+        "noVersions": "Noch keine Versionen in diesem Kanal.",
+        "notDownloaded": "nicht heruntergeladen",
+        "downloadButton": "Herunterladen",
+        "saveButton": "Speichern",
+        "downloadingProgress": "Wird heruntergeladen… {{mib}} MiB",
+        "downloadingQueued": "Für Download in Warteschlange…",
+        "assignedHint": "Installierte Server-Version: {{version}}",
+        "noAssignedHint": "Noch keine Server-Version installiert.",
+        "downloadSuccessToast": "Download von {{version}} abgeschlossen.",
+        "downloadErrorToast": "Download von {{version}} fehlgeschlagen.",
+        "saveSuccessToast": "Server-Version auf {{version}} gesetzt.",
+        "saveErrorToast": "Server-Version konnte nicht gesetzt werden.",
+        "updateAvailable": "Update verfügbar"
+    },
+    "downgrade": {
+        "title": "Downgrade bestätigen",
+        "body": "Du bist dabei, den Server von {{current}} auf {{selected}} zurückzustufen. Downgrades werden nicht unterstützt und können zu Fehlern, kaputten Mods oder beschädigten Spielständen führen.",
+        "confirm": "Trotzdem downgraden"
+    },
+    "housekeeping": {
+        "title": "Aufräumen",
+        "hint": "Auf der Festplatte behaltene Versionen. Die zugewiesene Version kann nicht entfernt werden.",
+        "inUse": "In Verwendung",
+        "delete": "Löschen",
+        "deleteAll": "Alle ungenutzten löschen",
+        "confirmTitle": "Aufräumen bestätigen",
+        "confirmBody": "Dies entfernt das heruntergeladene Archiv von {{version}} endgültig von der Festplatte.",
+        "confirmAllBody": "Dies entfernt {{total}} heruntergeladene Versionen (außer der zugewiesenen) endgültig von der Festplatte.",
+        "empty": "Nichts aufzuräumen — keine heruntergeladenen Versionen auf der Festplatte.",
+        "deleteSuccessToast": "{{version}} entfernt.",
+        "deleteAllSuccessToast": "{{total}} Versionen entfernt.",
+        "deleteErrorToast": "{{version}} konnte nicht entfernt werden.",
+        "version": "Version",
+        "size": "Größe",
+        "total": "Gesamt ({{total}} Versionen)",
+        "action": "Aktion"
+    },
     "errors": {
         "generic": "Etwas ist schiefgelaufen",
         "unexpected": "Unerwarteter Fehler",
@@ -76,7 +122,14 @@
         "passwordTooLong": "Das neue Passwort darf höchstens 128 Zeichen lang sein",
         "passwordTooCommon": "Das Passwort ist zu häufig verwendet",
         "currentPasswordIncorrect": "Das aktuelle Passwort ist falsch",
+        "invalidVersion": "Kein gültiger Versionsname",
+        "downloadAlreadyRunning": "Ein Download läuft bereits oder ist in der Warteschlange",
+        "versionNotDownloaded": "Diese Version ist noch nicht heruntergeladen",
+        "versionInUse": "Diese Version wird verwendet und kann nicht entfernt werden",
         "notFoundTitle": "Seite nicht gefunden",
         "notFoundBody": "Die gesuchte Seite existiert nicht."
+    },
+    "table": {
+        "pageOf": "Seite {{current}} von {{total}}"
     }
 }

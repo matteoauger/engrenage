@@ -34,7 +34,7 @@ Focused runs:
 - One Rust crate: `cargo test -p engrenage` (or `server` / `bridge` / `downloader`)
 - One Playwright test: `npm run test:e2e -- -g "<test name>"` (from repo root) or run inside `e2e/`
 
-CI parity (`.github/workflows/ci.yml`): Rust side = fmt → clippy → `cargo test --workspace`; web side = `prettier:check` → eslint → `tsc -b && vite build`. Match all of these locally before pushing. E2E only runs on PRs to `main` and on `v*` tags (it's a merge/release gate, not a push gate).
+CI parity (`.github/workflows/ci.yml`): Rust side = fmt → clippy → `cargo test --workspace`; web side = `prettier:check` → vitest (`npm run test -w web`) → eslint → `tsc -b && vite build`. Match all of these locally before pushing. E2E only runs on PRs to `main` and on `v*` tags (it's a merge/release gate, not a push gate).
 
 ## Gotchas
 

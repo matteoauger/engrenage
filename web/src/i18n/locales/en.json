@@ -3,8 +3,9 @@
         "loading": "loading…",
         "retry": "retry",
         "reload": "Reload",
+        "previous": "Previous",
+        "next": "Next",
         "cancel": "Cancel",
-        "confirm": "Confirm",
         "backToDashboard": "Back to dashboard",
         "dismissNotification": "Dismiss notification"
     },
@@ -66,6 +67,51 @@
         "backendUnreachableToast": "Backend unreachable",
         "unknownError": "Unknown error"
     },
+    "config": {
+        "title": "Configuration",
+        "serverVersionTitle": "Server version",
+        "channelLabel": "Channel",
+        "versionLabel": "Version",
+        "badgeRecommended": "Recommended",
+        "badgeExperimental": "Experimental",
+        "experimentalWarning": "Experimental versions may contain bugs and behave unexpectedly. Use them only to test upcoming releases.",
+        "noVersions": "No versions in this channel yet.",
+        "notDownloaded": "not downloaded",
+        "downloadButton": "Download",
+        "saveButton": "Save",
+        "downloadingProgress": "Downloading… {{mib}} MiB",
+        "downloadingQueued": "Queued for download…",
+        "assignedHint": "Installed server version: {{version}}",
+        "noAssignedHint": "No server version installed yet.",
+        "downloadSuccessToast": "Download of {{version}} finished.",
+        "downloadErrorToast": "Download of {{version}} failed.",
+        "saveSuccessToast": "Server version set to {{version}}.",
+        "saveErrorToast": "Could not set the server version.",
+        "updateAvailable": "Update available"
+    },
+    "downgrade": {
+        "title": "Confirm downgrade",
+        "body": "You are about to downgrade the server from {{current}} to {{selected}}. Downgrades are not supported and may lead to bugs, mod breakage or save corruption.",
+        "confirm": "Downgrade anyway"
+    },
+    "housekeeping": {
+        "title": "Housekeeping",
+        "hint": "Downloaded versions kept on disk. The assigned version cannot be removed.",
+        "inUse": "In use",
+        "delete": "Delete",
+        "deleteAll": "Delete all unused",
+        "confirmTitle": "Confirm cleanup",
+        "confirmBody": "This will permanently remove the downloaded tarball of {{version}} from disk.",
+        "confirmAllBody": "This will permanently remove {{total}} downloaded versions (except the assigned one) from disk.",
+        "empty": "Nothing to clean up — no downloaded versions on disk.",
+        "deleteSuccessToast": "Removed {{version}}.",
+        "deleteAllSuccessToast": "Removed {{total}} versions.",
+        "deleteErrorToast": "Could not remove {{version}}.",
+        "version": "Version",
+        "size": "Size",
+        "total": "Total ({{total}} versions)",
+        "action": "Action"
+    },
     "errors": {
         "generic": "Something went wrong",
         "unexpected": "Unexpected error",
@@ -76,7 +122,14 @@
         "passwordTooLong": "New password must be at most 128 characters",
         "passwordTooCommon": "Password is too common",
         "currentPasswordIncorrect": "Current password is incorrect",
+        "invalidVersion": "Not a valid version name",
+        "downloadAlreadyRunning": "A download is already queued or running",
+        "versionNotDownloaded": "This version is not downloaded yet",
+        "versionInUse": "This version is in use and cannot be removed",
         "notFoundTitle": "Page not found",
         "notFoundBody": "The page you are looking for does not exist."
+    },
+    "table": {
+        "pageOf": "Page {{current}} of {{total}}"
     }
 }

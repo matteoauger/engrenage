@@ -349,3 +349,280 @@ async fn status_of_undownloaded_version_is_404() {
     .await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
+
+/// Download `version` and wait until the download row reaches `done`.
+async fn download_to_done(app: &TestApp, cookie: &str, version: &str) {
+    let start = send(
+        app.router.clone(),
+        "POST",
+        &format!("/api/versions/{version}/download"),
+        None,
+        Some(cookie),
+    )
+    .await;
+    assert_eq!(start.status(), StatusCode::ACCEPTED);
+    let (_status, body) = wait_for_terminal_status(app, cookie, version).await;
+    assert!(body.contains("\"state\":\"done\""), "{body}");
+}
+
+#[tokio::test]
+async fn delete_tarball_requires_auth() {
+    let (app, _cookie) = app_with_session(mock_upstream().await).await;
+    let response = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/versions/1.22.7/download",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn delete_tarball_of_never_downloaded_version_is_404() {
+    let (app, cookie) = app_with_session(mock_upstream().await).await;
+    // Known to the feed, never requested: no download row at all.
+    let refresh = send(
+        app.router.clone(),
+        "POST",
+        "/api/versions/refresh",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(refresh.status(), StatusCode::OK);
+
+    let response = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/versions/1.22.0-rc.10/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn delete_tarball_resets_version_to_not_downloaded() {
+    let (app, cookie) = app_with_session(mock_upstream().await).await;
+    download_to_done(&app, &cookie, "1.22.7").await;
+    let tarball = app
+        .data_dir
+        .join("downloads/vs_server_linux-x64_1.22.7.tar.gz");
+    assert!(tarball.exists());
+
+    let response = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert!(!tarball.exists());
+
+    // The version reads as "not downloaded" and the slot is claimable
+    // again (re-download works).
+    let listing = send(
+        app.router.clone(),
+        "GET",
+        "/api/versions",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    let body = body_string(listing).await;
+    assert!(!body.contains("\"filePresent\":true"), "{body}");
+
+    let restart = send(
+        app.router.clone(),
+        "POST",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(restart.status(), StatusCode::ACCEPTED);
+    let (_status, body) = wait_for_terminal_status(&app, &cookie, "1.22.7").await;
+    assert!(body.contains("\"state\":\"done\""), "{body}");
+}
+
+#[tokio::test]
+async fn delete_tarball_of_assigned_version_is_conflict() {
+    let (app, cookie) = app_with_session(mock_upstream().await).await;
+    download_to_done(&app, &cookie, "1.22.7").await;
+
+    let assign = send(
+        app.router.clone(),
+        "PUT",
+        "/api/server/version",
+        Some(json!({"version": "1.22.7"}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(assign.status(), StatusCode::OK);
+
+    let response = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = body_string(response).await;
+    assert!(body.contains("is the assigned server version"), "{body}");
+    assert!(body.contains("\"code\":\"version_in_use\""), "{body}");
+
+    // Nothing was deleted: the tarball is still on disk.
+    assert!(
+        app.data_dir
+            .join("downloads/vs_server_linux-x64_1.22.7.tar.gz")
+            .exists()
+    );
+}
+
+#[tokio::test]
+async fn delete_tarball_invalid_version_is_bad_request() {
+    let (app, cookie) = app_with_session(mock_upstream().await).await;
+    let response = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/versions/not-a-version/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(body_string(response).await.contains("invalid version"));
+}
+
+#[tokio::test]
+async fn delete_tarball_of_in_flight_download_is_conflict() {
+    let (app, cookie) = app_with_session(mock_upstream().await).await;
+
+    // Start a download and grab it while it is queued (or running).
+    let start = send(
+        app.router.clone(),
+        "POST",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(start.status(), StatusCode::ACCEPTED);
+
+    let mut in_flight = false;
+    for _ in 0..200 {
+        let response = send(
+            app.router.clone(),
+            "GET",
+            "/api/versions/1.22.7/download",
+            None,
+            Some(&cookie),
+        )
+        .await;
+        let body = body_string(response).await;
+        if body.contains("\"state\":\"queued\"") || body.contains("\"state\":\"running\"") {
+            in_flight = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(in_flight, "download reached a terminal state before delete");
+
+    let delete = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(delete.status(), StatusCode::CONFLICT);
+    let body = body_string(delete).await;
+    assert!(
+        body.contains("\"code\":\"download_already_running\""),
+        "{body}"
+    );
+
+    // Cleanup for later assertions: wait out the download and verify the
+    // failed-state row is deletable.
+    let (_status, body) = wait_for_terminal_status(&app, &cookie, "1.22.7").await;
+    assert!(body.contains("\"state\":\"done\""), "{body}");
+    let delete_after = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(delete_after.status(), StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn delete_tarball_with_vanished_file_succeeds() {
+    let (app, cookie) = app_with_session(mock_upstream().await).await;
+    download_to_done(&app, &cookie, "1.22.7").await;
+
+    // Out-of-band deletion leaves the `done` row behind; the delete must
+    // still succeed (the row is what needs cleaning up) and clear it.
+    let tarball = app
+        .data_dir
+        .join("downloads/vs_server_linux-x64_1.22.7.tar.gz");
+    std::fs::remove_file(&tarball).unwrap();
+
+    let delete = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(delete.status(), StatusCode::NO_CONTENT);
+
+    // The download row is gone, so a fresh status read is a 404.
+    let status = send(
+        app.router.clone(),
+        "GET",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(status.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn redownload_after_out_of_band_file_removal() {
+    let (app, cookie) = app_with_session(mock_upstream().await).await;
+    download_to_done(&app, &cookie, "1.22.7").await;
+
+    std::fs::remove_file(
+        app.data_dir
+            .join("downloads/vs_server_linux-x64_1.22.7.tar.gz"),
+    )
+    .unwrap();
+
+    // A `done` row whose file vanished is re-acquirable: the request must
+    // be accepted, not conflict on the stale row.
+    let restart = send(
+        app.router.clone(),
+        "POST",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(restart.status(), StatusCode::ACCEPTED);
+
+    let (_status, body) = wait_for_terminal_status(&app, &cookie, "1.22.7").await;
+    assert!(body.contains("\"state\":\"done\""), "{body}");
+    assert!(body.contains("\"filePresent\":true"), "{body}");
+}

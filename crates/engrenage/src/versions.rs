@@ -81,6 +81,51 @@ pub enum StartDownloadError {
     Internal(#[from] anyhow::Error),
 }
 
+/// Why a downloaded tarball could not be deleted; mapped to HTTP by the
+/// routes.
+#[derive(Debug, thiserror::Error)]
+pub enum DeleteTarballError {
+    #[error("invalid version '{0}'")]
+    InvalidVersion(String),
+    #[error("no download for this version")]
+    NotFound,
+    #[error("download already queued or running")]
+    InFlight,
+    #[error(transparent)]
+    Internal(#[from] anyhow::Error),
+}
+
+/// Remove a downloaded tarball from disk and drop the download's lifecycle
+/// row, so the version reads as "not downloaded" again. The caller (route)
+/// is responsible for refusing the assigned version.
+pub async fn delete_tarball(
+    state: &AppState,
+    version_name: &str,
+) -> Result<(), DeleteTarballError> {
+    let version = GameVersion::parse(version_name)
+        .ok_or_else(|| DeleteTarballError::InvalidVersion(version_name.to_owned()))?;
+
+    let row = game_versions::find_download(&state.db, version.name())
+        .await?
+        .ok_or(DeleteTarballError::NotFound)?;
+
+    if row.state == "queued" || row.state == "running" {
+        return Err(DeleteTarballError::InFlight);
+    }
+
+    let tarball = downloads_dir(&state.config).join(version.server_filename());
+    // A vanished file is not an error: the row is what needs cleaning up.
+    if let Err(err) = tokio::fs::remove_file(&tarball).await
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(anyhow::Error::from(err).into());
+    }
+    game_versions::delete_download(&state.db, version.name()).await?;
+
+    tracing::info!(version = %version.name(), "downloaded tarball deleted");
+    Ok(())
+}
+
 /// Claim the download slot for a version and start the background task.
 pub async fn start_download(
     state: &AppState,

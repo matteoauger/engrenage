@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
+import { buttonClasses } from '../components/ui/buttonClasses'
+
 /**
  * In-shell 404: rendered for the catch-all route, so the sidebar and
  * navigation remain usable ("this page doesn't exist", not "app exploded").
@@ -18,7 +20,10 @@ export function NotFound() {
             </p>
             <Link
                 to="/"
-                className="mt-2 rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-contrast hover:bg-accent-hover"
+                className={buttonClasses({
+                    variant: 'primary',
+                    className: 'mt-2',
+                })}
             >
                 {t('common.backToDashboard')}
             </Link>

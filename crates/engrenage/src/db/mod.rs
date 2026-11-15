@@ -15,7 +15,8 @@
 pub mod accounts;
 pub mod audit;
 pub mod game_versions;
-mod migrate;
+pub mod migrate;
+pub mod server_settings;
 pub mod sessions;
 
 use std::path::Path;

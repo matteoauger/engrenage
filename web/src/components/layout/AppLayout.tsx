@@ -6,6 +6,7 @@ import { apiPost } from '../../api/client'
 import { cn } from '../../lib/cn'
 import { useMe } from '../../hooks/useMe'
 import { LanguageSwitcher } from '../language/LanguageSwitcher'
+import { Button } from '../ui/Button'
 
 /**
  * App shell: sidebar with placeholder navigation, a top bar (language
@@ -18,7 +19,7 @@ const NAV_ITEMS = [
     { key: 'console', to: '/console', active: false },
     { key: 'mods', to: '/mods', active: false },
     { key: 'players', to: '/players', active: false },
-    { key: 'configuration', to: '/config', active: false },
+    { key: 'configuration', to: '/config', active: true },
     { key: 'backups', to: '/backups', active: false },
 ] as const
 
@@ -104,14 +105,14 @@ function UserBox() {
             <span className="truncate text-sm" title={me.data?.username ?? ''}>
                 {me.data?.username ?? '…'}
             </span>
-            <button
-                type="button"
+            <Button
+                variant="ghost"
+                size="sm"
                 onClick={logout}
-                className="rounded-md px-2 py-1 text-xs text-text-muted hover:bg-surface-hover hover:text-text"
                 aria-label={t('nav.signOutAria')}
             >
                 {t('nav.signOut')}
-            </button>
+            </Button>
         </div>
     )
 }

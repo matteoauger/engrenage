@@ -3,8 +3,9 @@
         "loading": "cargando…",
         "retry": "reintentar",
         "reload": "Recargar",
+        "previous": "Anterior",
+        "next": "Siguiente",
         "cancel": "Cancelar",
-        "confirm": "Confirmar",
         "backToDashboard": "Volver al panel",
         "dismissNotification": "Descartar notificación"
     },
@@ -66,6 +67,51 @@
         "backendUnreachableToast": "Backend inaccesible",
         "unknownError": "Error desconocido"
     },
+    "config": {
+        "title": "Configuración",
+        "serverVersionTitle": "Versión del servidor",
+        "channelLabel": "Canal",
+        "versionLabel": "Versión",
+        "badgeRecommended": "Recomendado",
+        "badgeExperimental": "Experimental",
+        "experimentalWarning": "Las versiones experimentales pueden contener errores y comportarse de forma inesperada. Úsalas solo para probar próximos lanzamientos.",
+        "noVersions": "Todavía no hay versiones en este canal.",
+        "notDownloaded": "no descargada",
+        "downloadButton": "Descargar",
+        "saveButton": "Guardar",
+        "downloadingProgress": "Descargando… {{mib}} MiB",
+        "downloadingQueued": "En cola para descarga…",
+        "assignedHint": "Versión del servidor instalada: {{version}}",
+        "noAssignedHint": "Todavía no hay ninguna versión de servidor instalada.",
+        "downloadSuccessToast": "La descarga de {{version}} ha terminado.",
+        "downloadErrorToast": "La descarga de {{version}} ha fallado.",
+        "saveSuccessToast": "Versión del servidor establecida a {{version}}.",
+        "saveErrorToast": "No se pudo establecer la versión del servidor.",
+        "updateAvailable": "Actualización disponible"
+    },
+    "downgrade": {
+        "title": "Confirmar retroceso",
+        "body": "Estás a punto de retroceder el servidor de {{current}} a {{selected}}. Los retrocesos no son compatibles y pueden provocar errores, romper mods o corromper las partidas guardadas.",
+        "confirm": "Retroceder de todos modos"
+    },
+    "housekeeping": {
+        "title": "Mantenimiento",
+        "hint": "Versiones descargadas que se conservan en el disco. La versión asignada no se puede eliminar.",
+        "inUse": "En uso",
+        "delete": "Eliminar",
+        "deleteAll": "Eliminar todas las no usadas",
+        "confirmTitle": "Confirmar limpieza",
+        "confirmBody": "Esto eliminará permanentemente del disco el archivo descargado de {{version}}.",
+        "confirmAllBody": "Esto eliminará permanentemente del disco {{total}} versiones descargadas (excepto la asignada).",
+        "empty": "Nada que limpiar — no hay versiones descargadas en el disco.",
+        "deleteSuccessToast": "Se eliminó {{version}}.",
+        "deleteAllSuccessToast": "Se eliminaron {{total}} versiones.",
+        "deleteErrorToast": "No se pudo eliminar {{version}}.",
+        "version": "Versión",
+        "size": "Tamaño",
+        "total": "Total ({{total}} versiones)",
+        "action": "Acción"
+    },
     "errors": {
         "generic": "Algo salió mal",
         "unexpected": "Error inesperado",
@@ -76,7 +122,14 @@
         "passwordTooLong": "La nueva contraseña debe tener como máximo 128 caracteres",
         "passwordTooCommon": "La contraseña es demasiado común",
         "currentPasswordIncorrect": "La contraseña actual no es correcta",
+        "invalidVersion": "Nombre de versión no válido",
+        "downloadAlreadyRunning": "Ya hay una descarga en cola o en curso",
+        "versionNotDownloaded": "Esta versión aún no está descargada",
+        "versionInUse": "Esta versión está en uso y no se puede eliminar",
         "notFoundTitle": "Página no encontrada",
         "notFoundBody": "La página que buscas no existe."
+    },
+    "table": {
+        "pageOf": "Página {{current}} de {{total}}"
     }
 }

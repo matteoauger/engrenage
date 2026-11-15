@@ -16,16 +16,34 @@ const ERROR_KEY_BY_CODE: Record<string, string> = {
     password_too_long: 'errors.passwordTooLong',
     password_too_common: 'errors.passwordTooCommon',
     current_password_incorrect: 'errors.currentPasswordIncorrect',
+    invalid_version: 'errors.invalidVersion',
+    download_already_running: 'errors.downloadAlreadyRunning',
+    version_not_downloaded: 'errors.versionNotDownloaded',
+    version_in_use: 'errors.versionInUse',
+}
+
+/**
+ * Localized message for an API failure when its code is known; `undefined`
+ * for unknown codes (e.g. a newer backend code this client build does not
+ * map yet) and non-ApiError throws. Use as the detail line of a toast or
+ * form error whose generic title already covers the unknown case — never
+ * render `ApiError.message` (raw backend English) directly.
+ */
+export function localizeKnownApiError(
+    t: TFunction,
+    err: unknown
+): string | undefined {
+    if (err instanceof ApiError && err.code && ERROR_KEY_BY_CODE[err.code]) {
+        return t(ERROR_KEY_BY_CODE[err.code])
+    }
+    return undefined
 }
 
 /**
  * User-facing message for an API failure: the localized string for a known
- * code, the generic fallback for unknown codes (e.g. a newer backend code
- * this client build does not map yet) and non-ApiError throws.
+ * code, the generic fallback otherwise. Prefer `localizeKnownApiError` in
+ * contexts that already show a generic title.
  */
 export function localizeApiError(t: TFunction, err: unknown): string {
-    if (err instanceof ApiError && err.code && ERROR_KEY_BY_CODE[err.code]) {
-        return t(ERROR_KEY_BY_CODE[err.code])
-    }
-    return t('errors.generic')
+    return localizeKnownApiError(t, err) ?? t('errors.generic')
 }
