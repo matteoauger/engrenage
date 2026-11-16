@@ -14,7 +14,30 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+
+/// Resource limits for one extraction. Private for now: the public
+/// [`extract_tar_gz`] always applies [`DEFAULT_LIMITS`]; injection
+/// exists so tests can exercise the limits with small archives.
+#[derive(Debug, Clone, Copy)]
+struct Limits {
+    max_entries: u64,
+    max_bytes: u64,
+}
+
+/// Upper bound on unpacked entries. Orders of magnitude above a server
+/// tarball (~10k entries); exists to stop a hostile or corrupt archive
+/// from spinning the extraction loop indefinitely.
+const MAX_ENTRIES: u64 = 100_000;
+/// Upper bound on total unpacked bytes. A Vintage Story server tree is
+/// a few hundred MiB; this generous cap only catches runaway extraction
+/// (e.g. a gzip bomb) before it fills the disk.
+const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+const DEFAULT_LIMITS: Limits = Limits {
+    max_entries: MAX_ENTRIES,
+    max_bytes: MAX_BYTES,
+};
 
 /// A completed extraction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,12 +60,12 @@ pub struct ExtractedArchive {
 pub async fn extract_tar_gz(archive: &Path, dest_dir: &Path) -> Result<ExtractedArchive> {
     let archive = archive.to_owned();
     let dest = dest_dir.to_owned();
-    tokio::task::spawn_blocking(move || extract_blocking(&archive, &dest))
+    tokio::task::spawn_blocking(move || extract_blocking(&archive, &dest, DEFAULT_LIMITS))
         .await
         .context("extraction worker panicked")?
 }
 
-fn extract_blocking(archive: &Path, dest: &Path) -> Result<ExtractedArchive> {
+fn extract_blocking(archive: &Path, dest: &Path, limits: Limits) -> Result<ExtractedArchive> {
     let parent = dest
         .parent()
         .context("extraction destination has no parent directory")?;
@@ -56,7 +79,7 @@ fn extract_blocking(archive: &Path, dest: &Path) -> Result<ExtractedArchive> {
         unique_suffix()
     ));
 
-    let result = extract_into(archive, dest, &temp);
+    let result = extract_into(archive, dest, &temp, limits);
     if result.is_err() {
         // The temp dir may not exist (e.g. open failure) — tolerate it.
         if let Err(err) = std::fs::remove_dir_all(&temp)
@@ -72,7 +95,12 @@ fn extract_blocking(archive: &Path, dest: &Path) -> Result<ExtractedArchive> {
     result
 }
 
-fn extract_into(archive: &Path, dest: &Path, temp: &Path) -> Result<ExtractedArchive> {
+fn extract_into(
+    archive: &Path,
+    dest: &Path,
+    temp: &Path,
+    limits: Limits,
+) -> Result<ExtractedArchive> {
     let file = std::fs::File::open(archive)
         .with_context(|| format!("opening archive {}", archive.display()))?;
     let decoder = flate2::read::GzDecoder::new(file);
@@ -97,6 +125,18 @@ fn extract_into(archive: &Path, dest: &Path, temp: &Path) -> Result<ExtractedArc
         {
             entries += 1;
             bytes += entry.size();
+            if entries > limits.max_entries {
+                bail!(
+                    "archive exceeds the {}-entry extraction limit",
+                    limits.max_entries
+                );
+            }
+            if bytes > limits.max_bytes {
+                bail!(
+                    "archive exceeds the {}-byte extraction limit",
+                    limits.max_bytes
+                );
+            }
         }
     }
 
@@ -132,9 +172,92 @@ fn unique_suffix() -> u128 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn unique_suffix_varies() {
         assert_ne!(unique_suffix(), 0);
+    }
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "engrenage-extract-{name}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Build a gzipped tar with the named entries and their byte sizes.
+    fn build_archive(dir: &Path, entries: &[(&str, usize)]) -> std::path::PathBuf {
+        let path = dir.join("test.tar.gz");
+        let file = std::fs::File::create(&path).unwrap();
+        let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::none());
+        let mut builder = tar::Builder::new(encoder);
+        for (name, size) in entries {
+            let data = vec![0u8; *size];
+            let mut header = tar::Header::new_gnu();
+            header.set_size(*size as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder
+                .append_data(&mut header, name, data.as_slice())
+                .unwrap();
+        }
+        builder.into_inner().unwrap().finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn extraction_within_limits_succeeds() {
+        let dir = temp_dir("within");
+        let archive = build_archive(&dir, &[("a.txt", 10), ("b.txt", 20)]);
+        let dest = dir.join("dest");
+        let limits = Limits {
+            max_entries: 5,
+            max_bytes: 100,
+        };
+        let result = extract_blocking(&archive, &dest, limits).unwrap();
+        assert_eq!(
+            result,
+            ExtractedArchive {
+                entries: 2,
+                bytes: 30
+            }
+        );
+        assert!(dest.join("a.txt").exists());
+    }
+
+    #[test]
+    fn entry_limit_aborts_extraction() {
+        let dir = temp_dir("entries");
+        let archive = build_archive(&dir, &[("a", 0), ("b", 0), ("c", 0), ("d", 0), ("e", 0)]);
+        let dest = dir.join("dest");
+        let limits = Limits {
+            max_entries: 2,
+            max_bytes: u64::MAX,
+        };
+        let err = extract_blocking(&archive, &dest, limits).unwrap_err();
+        assert!(err.to_string().contains("2-entry"), "{err:#}");
+        // No partial install is left behind.
+        assert!(!dest.exists());
+    }
+
+    #[test]
+    fn byte_limit_aborts_extraction() {
+        let dir = temp_dir("bytes");
+        let archive = build_archive(&dir, &[("a", 1000), ("b", 1000), ("c", 1000)]);
+        let dest = dir.join("dest");
+        let limits = Limits {
+            max_entries: u64::MAX,
+            max_bytes: 2500,
+        };
+        let err = extract_blocking(&archive, &dest, limits).unwrap_err();
+        assert!(err.to_string().contains("2500-byte"), "{err:#}");
+        assert!(!dest.exists());
     }
 }
