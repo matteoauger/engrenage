@@ -26,6 +26,15 @@ const mib = (bytes: number | null | undefined): string =>
     ((bytes ?? 0) / MIB_IN_BYTES).toFixed(1)
 
 /**
+ * Bytes actually on disk: recorded sizes only count while their file or
+ * folder is present. A completed download keeps its `download.bytes`
+ * after the tarball is consumed by extraction, so guard each summand.
+ */
+const onDiskBytes = (version: VersionInfo): number =>
+    (version.download?.filePresent ? (version.download?.bytes ?? 0) : 0) +
+    (version.install?.folderPresent ? (version.install?.bytes ?? 0) : 0)
+
+/**
  * Housekeeping: clean up versions kept on disk — the extracted runner
  * folders (and any tarball still around, e.g. mid-download). Sizes are
  * archive + folder bytes recorded at download/extraction time; the
@@ -56,10 +65,7 @@ export function HousekeepingPanel() {
     )
     const unused = onDisk.filter((version) => version.name !== assigned)
     const totalBytes = onDisk.reduce(
-        (sum, version) =>
-            sum +
-            (version.download?.bytes ?? 0) +
-            (version.install?.bytes ?? 0),
+        (sum, version) => sum + onDiskBytes(version),
         0
     )
 
@@ -166,11 +172,7 @@ export function HousekeepingPanel() {
             className: 'text-right',
             cell: (version) => (
                 <span className="text-xs text-text-muted">
-                    {mib(
-                        (version.download?.bytes ?? 0) +
-                            (version.install?.bytes ?? 0)
-                    )}{' '}
-                    MiB
+                    {mib(onDiskBytes(version))} MiB
                 </span>
             ),
         },
