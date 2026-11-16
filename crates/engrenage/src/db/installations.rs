@@ -97,8 +97,8 @@ pub async fn mark_done_without_run(db: &Db, version: String) -> Result<()> {
     db.with_conn(move |conn| {
         conn.execute(
             "UPDATE installations SET state = 'done', error = NULL,
-             finished_at = ?3 WHERE version = ?1 AND state IN ('queued', 'running')",
-            params![version, now, now],
+             finished_at = ?2 WHERE version = ?1 AND state IN ('queued', 'running')",
+            params![version, now],
         )?;
         Ok(())
     })
@@ -122,8 +122,8 @@ pub async fn mark_done(db: &Db, version: String, bytes: i64) -> Result<()> {
     db.with_conn(move |conn| {
         conn.execute(
             "UPDATE installations SET state = 'done', error = NULL, bytes = ?2,
-             finished_at = ?4 WHERE version = ?1",
-            params![version, bytes, now, now],
+             finished_at = ?3 WHERE version = ?1",
+            params![version, bytes, now],
         )?;
         Ok(())
     })
