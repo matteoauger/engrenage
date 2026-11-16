@@ -139,12 +139,13 @@ export function ServerVersionPanel() {
                 }),
             })
         } else if (wasInFlight && state === 'failed') {
+            // No detail: the backend error chain is English-only and must
+            // not be rendered untranslated (same policy as error.rs).
             push({
                 variant: 'error',
                 title: t('config.downloadErrorToast', {
                     version: selectedVersion ?? '',
                 }),
-                detail: download?.error ?? undefined,
             })
         }
     }, [download, selectedVersion, push, t])
@@ -171,7 +172,6 @@ export function ServerVersionPanel() {
                 title: t('config.extractErrorToast', {
                     version: selectedVersion ?? '',
                 }),
-                detail: install?.error ?? undefined,
             })
         }
     }, [install, selectedVersion, push, t])
