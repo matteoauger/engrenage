@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 axum.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
 tower-http.workspace = true
 rust-embed.workspace = true
 clap.workspace = true
@@ -20,7 +20,10 @@ rusqlite.workspace = true
 argon2.workspace = true
 rand.workspace = true
 sha2.workspace = true
+downloader = { path = "../downloader" }
 
 [dev-dependencies]
+flate2 = "1"
+tar = "0.4"
 tower.workspace = true
 http-body-util.workspace = true

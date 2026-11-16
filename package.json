@@ -13,7 +13,7 @@
         "dev:frontend": "npm run dev -w web",
         "dev:backend": "bacon run",
         "build": "npm run build -w web && cargo build",
-        "test": "cargo test",
+        "test": "cargo test && npm run test -w web",
         "test:e2e": "npm run test -w e2e",
         "prettier": "prettier -w .",
         "prettier:check": "prettier -c .",

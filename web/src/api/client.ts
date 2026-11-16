@@ -1,11 +1,16 @@
-/** Typed error carrying the HTTP status so callers can branch on 4xx vs 5xx. */
+/** Typed error carrying the HTTP status so callers can branch on 4xx vs 5xx.
+ *  `code` is the backend's stable machine-readable error code (see
+ *  crates/engrenage/src/error.rs ErrorCode); absent for transport-level
+ *  failures (status 0) or bodies without one. */
 export class ApiError extends Error {
     status: number
+    code?: string
 
-    constructor(status: number, message: string) {
+    constructor(status: number, message: string, code?: string) {
         super(message)
         this.name = 'ApiError'
         this.status = status
+        this.code = code
     }
 }
 
@@ -27,18 +32,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
 
     if (!response.ok) {
-        // Backend error shape: {"error": "message"} (see crates/engrenage/src/error.rs).
+        // Backend error shape: {"error": "message", "code": "..."}
+        // (see crates/engrenage/src/error.rs).
         let message = `HTTP ${response.status}`
+        let code: string | undefined
         try {
-            const body = (await response.json()) as { error?: string }
+            const body = (await response.json()) as {
+                error?: string
+                code?: string
+            }
             if (body.error) message = body.error
+            if (body.code) code = body.code
         } catch {
             // Non-JSON body (proxy, dev server...) — keep the generic message.
         }
-        throw new ApiError(response.status, message)
+        throw new ApiError(response.status, message, code)
     }
 
-    // The backend always speaks JSON today, but a future 204-style endpoint or
+    // 204-style responses carry no body; parsing would fail.
+    if (response.status === 204) return undefined as T
+
+    // The backend always speaks JSON today, but a future endpoint or
     // a proxy hiccup must not surface to callers as a raw SyntaxError.
     try {
         return (await response.json()) as T
@@ -51,3 +65,9 @@ export const apiGet = <T>(path: string): Promise<T> => request<T>(path)
 
 export const apiPost = <T>(path: string, body: unknown): Promise<T> =>
     request<T>(path, { method: 'POST', body: JSON.stringify(body) })
+
+export const apiPut = <T>(path: string, body: unknown): Promise<T> =>
+    request<T>(path, { method: 'PUT', body: JSON.stringify(body) })
+
+export const apiDelete = <T>(path: string): Promise<T> =>
+    request<T>(path, { method: 'DELETE' })

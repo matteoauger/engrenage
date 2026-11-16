@@ -12,6 +12,54 @@ pub struct Config {
     /// Root directory for manager state (SQLite db, version store, ...).
     #[serde(default = "default_data_dir")]
     pub data_dir: PathBuf,
+    /// Version discovery + download settings.
+    #[serde(default)]
+    pub downloader: DownloaderConfig,
+    /// Server-side settings (runner folders; lifecycle comes later).
+    #[serde(default)]
+    pub server: ServerConfig,
+}
+
+/// `[downloader]` settings. Paths default to locations under `data_dir`
+/// (resolved in `versions`), so they are `Option`s here.
+#[derive(Debug, Clone, Deserialize)]
+pub struct DownloaderConfig {
+    /// Public feed listing released game versions.
+    #[serde(default = "default_feed_url")]
+    pub feed_url: String,
+    /// CDN base the tarball URLs are derived from. Must be https (plain
+    /// http tolerated on loopback only); validated at boot.
+    #[serde(default = "default_cdn_base_url")]
+    pub cdn_base_url: String,
+    /// Where server tarballs are stored. Empty value (or absence) means
+    /// `data_dir/downloads`.
+    #[serde(default)]
+    pub downloads_dir: Option<PathBuf>,
+    /// Feed refresh cadence in seconds; 0 disables the periodic loop
+    /// (startup refresh always runs).
+    #[serde(default = "default_refresh_interval_secs")]
+    pub refresh_interval_secs: u64,
+}
+
+impl Default for DownloaderConfig {
+    fn default() -> Self {
+        Self {
+            feed_url: default_feed_url(),
+            cdn_base_url: default_cdn_base_url(),
+            downloads_dir: None,
+            refresh_interval_secs: default_refresh_interval_secs(),
+        }
+    }
+}
+
+/// `[server]` settings. Paths default to locations under `data_dir`
+/// (resolved in `install`), so they are `Option`s here.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ServerConfig {
+    /// Where versions are extracted for the (future) server lifecycle to
+    /// run. Empty value (or absence) means `data_dir/runners`.
+    #[serde(default)]
+    pub runners_dir: Option<PathBuf>,
 }
 
 impl Default for Config {
@@ -19,6 +67,8 @@ impl Default for Config {
         Self {
             listen_addr: default_listen_addr(),
             data_dir: default_data_dir(),
+            downloader: DownloaderConfig::default(),
+            server: ServerConfig::default(),
         }
     }
 }
@@ -29,6 +79,18 @@ fn default_listen_addr() -> String {
 
 fn default_data_dir() -> PathBuf {
     PathBuf::from("./data")
+}
+
+fn default_feed_url() -> String {
+    downloader::DEFAULT_FEED_URL.to_owned()
+}
+
+fn default_cdn_base_url() -> String {
+    downloader::DEFAULT_CDN_BASE_URL.to_owned()
+}
+
+fn default_refresh_interval_secs() -> u64 {
+    6 * 60 * 60 // every six hours
 }
 
 impl Config {
@@ -65,6 +127,33 @@ impl Config {
         }
         Ok(())
     }
+
+    /// Directory tarballs are downloaded into (`[downloader] downloads_dir`
+    /// override or `data/downloads`). An empty config value (`""`) is
+    /// treated like absence, matching the documented default.
+    pub fn downloads_dir(&self) -> PathBuf {
+        self.downloader
+            .downloads_dir
+            .clone()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| self.data_dir.join("downloads"))
+    }
+
+    /// Directory runner folders are written to (`[server] runners_dir`
+    /// override or `data/runners`). An empty config value (`""`) is
+    /// treated like absence.
+    pub fn runners_dir(&self) -> PathBuf {
+        self.server
+            .runners_dir
+            .clone()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| self.data_dir.join("runners"))
+    }
+
+    /// The folder a version is extracted into: `runners/<version>/`.
+    pub fn runner_folder(&self, version: &downloader::GameVersion) -> PathBuf {
+        self.runners_dir().join(version.name())
+    }
 }
 
 #[cfg(test)]
@@ -97,5 +186,96 @@ mod tests {
             ..Config::default()
         };
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn downloader_defaults() {
+        let config = Config::default();
+        assert_eq!(
+            config.downloader.feed_url,
+            "https://mods.vintagestory.at/api/gameversions"
+        );
+        assert_eq!(
+            config.downloader.cdn_base_url,
+            "https://cdn.vintagestory.at/"
+        );
+        assert_eq!(config.downloader.downloads_dir, None);
+        assert_eq!(config.downloader.refresh_interval_secs, 6 * 60 * 60);
+        assert_eq!(config.server.runners_dir, None);
+    }
+
+    #[test]
+    fn parses_server_section() {
+        let raw = r#"
+            [server]
+            runners_dir = "/srv/vs-runners"
+        "#;
+        let config: Config = toml::from_str(raw).expect("must parse");
+        assert_eq!(
+            config.server.runners_dir,
+            Some(PathBuf::from("/srv/vs-runners"))
+        );
+    }
+
+    #[test]
+    fn path_helpers_default_under_data_dir() {
+        let config = Config {
+            data_dir: PathBuf::from("/srv/engrenage"),
+            ..Config::default()
+        };
+        assert_eq!(
+            config.downloads_dir(),
+            PathBuf::from("/srv/engrenage/downloads")
+        );
+        assert_eq!(
+            config.runners_dir(),
+            PathBuf::from("/srv/engrenage/runners")
+        );
+        assert_eq!(
+            config.runner_folder(&downloader::GameVersion::parse("1.22.7").unwrap()),
+            PathBuf::from("/srv/engrenage/runners/1.22.7")
+        );
+    }
+
+    #[test]
+    fn path_helpers_respect_overrides_and_empty_is_absence() {
+        let mut config = Config {
+            data_dir: PathBuf::from("/srv/engrenage"),
+            ..Config::default()
+        };
+        config.downloader.downloads_dir = Some(PathBuf::from("/srv/vs-downloads"));
+        config.server.runners_dir = Some(PathBuf::from("/srv/vs-runners"));
+        assert_eq!(config.downloads_dir(), PathBuf::from("/srv/vs-downloads"));
+        assert_eq!(config.runners_dir(), PathBuf::from("/srv/vs-runners"));
+
+        config.downloader.downloads_dir = Some(PathBuf::from(""));
+        config.server.runners_dir = Some(PathBuf::from(""));
+        assert_eq!(
+            config.downloads_dir(),
+            PathBuf::from("/srv/engrenage/downloads")
+        );
+        assert_eq!(
+            config.runners_dir(),
+            PathBuf::from("/srv/engrenage/runners")
+        );
+    }
+
+    #[test]
+    fn parses_downloader_section() {
+        let raw = r#"
+            [downloader]
+            feed_url = "http://127.0.0.1:9999/feed"
+            cdn_base_url = "http://127.0.0.1:9999"
+            downloads_dir = "/srv/vs-downloads"
+            refresh_interval_secs = 60
+        "#;
+        let config: Config = toml::from_str(raw).expect("must parse");
+        assert_eq!(config.downloader.feed_url, "http://127.0.0.1:9999/feed");
+        assert_eq!(config.downloader.cdn_base_url, "http://127.0.0.1:9999");
+        assert_eq!(
+            config.downloader.downloads_dir,
+            Some(PathBuf::from("/srv/vs-downloads"))
+        );
+        assert_eq!(config.downloader.refresh_interval_secs, 60);
     }
 }

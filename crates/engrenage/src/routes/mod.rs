@@ -1,4 +1,6 @@
 pub mod assets;
+pub mod server;
+pub mod versions;
 
 use axum::{
     Json, Router,
@@ -10,6 +12,8 @@ use tower_http::trace::TraceLayer;
 use crate::auth::handlers;
 use crate::auth::middleware::auth_middleware;
 use crate::error::AppError;
+use crate::routes::server as server_handlers;
+use crate::routes::versions as versions_handlers;
 use crate::state::AppState;
 
 /// Build the whole application router: health check, auth API, protected API
@@ -27,6 +31,25 @@ pub fn build_router(state: AppState) -> Router {
                 .route("/logout", post(handlers::logout))
                 .route("/me", get(handlers::me))
                 .route("/change-password", post(handlers::change_password)),
+        )
+        .nest(
+            "/versions",
+            Router::new()
+                .route("/", get(versions_handlers::list))
+                .route("/refresh", post(versions_handlers::refresh))
+                .route(
+                    "/{version}/download",
+                    post(versions_handlers::start_download)
+                        .get(versions_handlers::download_status)
+                        .delete(versions_handlers::delete_download),
+                ),
+        )
+        .nest(
+            "/server",
+            Router::new().route(
+                "/version",
+                get(server_handlers::get_assigned_version).put(server_handlers::assign_version),
+            ),
         )
         .fallback(api_fallback)
         .layer(axum::middleware::from_fn_with_state(

@@ -1,12 +1,18 @@
 //! Ordered, hand-rolled migrations. Add a new `(version, batch)` pair at the
 //! end; every batch runs once, guarded by `schema_version`.
+//!
+//! Public only so migration integration tests can seed a pre-upgrade
+//! database from the same batches instead of duplicating their SQL.
 
 use anyhow::Context;
 use rusqlite::Connection;
 
-const MIGRATIONS: &[(i64, &str)] = &[(
-    1,
-    r#"
+/// Every migration as `(schema_version, SQL batch)`, ordered by version.
+/// The batches run verbatim inside a `BEGIN IMMEDIATE … COMMIT` wrapper.
+pub const MIGRATIONS: &[(i64, &str)] = &[
+    (
+        1,
+        r#"
         CREATE TABLE accounts (
             id INTEGER PRIMARY KEY,
             username TEXT NOT NULL UNIQUE,
@@ -33,9 +39,59 @@ const MIGRATIONS: &[(i64, &str)] = &[(
             detail TEXT
         );
         "#,
-)];
+    ),
+    (
+        2,
+        r#"
+        CREATE TABLE game_versions (
+            name TEXT PRIMARY KEY,
+            channel TEXT NOT NULL,
+            source TEXT NOT NULL,
+            discovered_at INTEGER NOT NULL
+        );
 
-pub(super) fn migrate(conn: &Connection) -> anyhow::Result<()> {
+        CREATE TABLE downloads (
+            version TEXT PRIMARY KEY REFERENCES game_versions(name) ON DELETE CASCADE,
+            state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed')),
+            bytes INTEGER,
+            sha256 TEXT,
+            error TEXT,
+            started_at INTEGER,
+            finished_at INTEGER
+        );
+        "#,
+    ),
+    (
+        3,
+        r#"
+        CREATE TABLE server_settings (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            current_version TEXT,
+            updated_at INTEGER NOT NULL
+        );
+        "#,
+    ),
+    (
+        4,
+        r#"
+        CREATE TABLE installations (
+            version TEXT PRIMARY KEY REFERENCES game_versions(name) ON DELETE CASCADE,
+            state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed')),
+            error TEXT,
+            started_at INTEGER,
+            finished_at INTEGER
+        );
+        "#,
+    ),
+    (
+        5,
+        r#"
+        ALTER TABLE installations ADD COLUMN bytes INTEGER;
+        "#,
+    ),
+];
+
+pub fn migrate(conn: &Connection) -> anyhow::Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_version (
             version INTEGER NOT NULL

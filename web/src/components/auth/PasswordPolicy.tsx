@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import {
     evaluatePassword,
     MAX_PASSWORD_LENGTH,
@@ -5,20 +6,20 @@ import {
 } from '../../lib/passwordPolicy'
 import { cn } from '../../lib/cn'
 
-const STRENGTH_HINTS: Record<
+const STRENGTH_STYLES: Record<
     PasswordStrength,
-    { text: string; className: string }
+    { key: string; className: string }
 > = {
     weak: {
-        text: 'Weak password — consider a longer one',
+        key: 'passwordRequirements.strengthWeak',
         className: 'text-danger',
     },
     fair: {
-        text: 'Fair password',
+        key: 'passwordRequirements.strengthFair',
         className: 'text-warning',
     },
     good: {
-        text: 'Good password',
+        key: 'passwordRequirements.strengthGood',
         className: 'text-success',
     },
 }
@@ -56,15 +57,16 @@ export function PasswordPolicy({
     onPasswordChange: (value: string) => void
     onConfirmationChange: (value: string) => void
 }) {
+    const { t } = useTranslation()
     const policy = evaluatePassword(password)
     const mismatch = confirmation.length > 0 && confirmation !== password
-    const strength = STRENGTH_HINTS[policy.strength]
+    const strength = STRENGTH_STYLES[policy.strength]
 
     return (
         <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
                 <label htmlFor="new-password" className="text-sm font-medium">
-                    New password
+                    {t('changePassword.newPassword')}
                 </label>
                 <input
                     id="new-password"
@@ -81,7 +83,7 @@ export function PasswordPolicy({
                     htmlFor="confirm-password"
                     className="text-sm font-medium"
                 >
-                    Confirm new password
+                    {t('changePassword.confirmPassword')}
                 </label>
                 <input
                     id="confirm-password"
@@ -97,31 +99,33 @@ export function PasswordPolicy({
                 />
                 {mismatch && (
                     <p className="text-xs text-danger">
-                        Passwords do not match
+                        {t('changePassword.mismatch')}
                     </p>
                 )}
             </div>
 
             <ul
                 className="flex flex-col gap-1"
-                aria-label="Password requirements"
+                aria-label={t('passwordRequirements.ariaLabel')}
             >
                 <CheckItem
                     met={policy.minLengthMet}
-                    label="At least 8 characters"
+                    label={t('passwordRequirements.minLength')}
                 />
                 <CheckItem
                     met={policy.maxLengthMet}
-                    label={`At most ${MAX_PASSWORD_LENGTH} characters`}
+                    label={t('passwordRequirements.maxLength', {
+                        max: MAX_PASSWORD_LENGTH,
+                    })}
                 />
                 <CheckItem
                     met={policy.notCommon}
-                    label="Not a common password"
+                    label={t('passwordRequirements.notCommon')}
                 />
             </ul>
             {password.length > 0 && (
                 <p className={cn('text-xs', strength.className)}>
-                    {strength.text}
+                    {t(strength.key)}
                 </p>
             )}
         </div>

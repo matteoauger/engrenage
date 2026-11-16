@@ -3,40 +3,98 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use serde::Serialize;
 use serde_json::json;
 
+/// Stable machine-readable error codes, serialized to the JSON body next to
+/// the English message. The client maps codes to localized strings
+/// (web/src/api/errors.ts); the message is HTTP-communication only and must
+/// not be rendered untranslated in the UI.
+///
+/// Codes are part of the client contract: never rename one — add a new
+/// variant instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    InvalidCredentials,
+    AuthenticationRequired,
+    PasswordTooShort,
+    PasswordTooLong,
+    PasswordTooCommon,
+    CurrentPasswordIncorrect,
+    InvalidVersion,
+    DownloadAlreadyRunning,
+    InstallAlreadyRunning,
+    VersionNotDownloaded,
+    VersionNotInstalled,
+    VersionInUse,
+    BadRequest,
+    NotFound,
+    Conflict,
+    Internal,
+}
+
 /// Typed application error, mapped to HTTP status codes by `IntoResponse`.
+/// The `code` argument localizes the response; `BadRequest`/`Unauthorized`/
+/// `Conflict` take the code from the caller, the other variants have one
+/// fixed code each.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error("not found: {0}")]
     NotFound(String),
 
-    #[error("bad request: {0}")]
-    BadRequest(String),
+    #[error("bad request: {1}")]
+    BadRequest(ErrorCode, String),
 
-    #[error("unauthorized: {0}")]
-    Unauthorized(String),
+    #[error("unauthorized: {1}")]
+    Unauthorized(ErrorCode, String),
+
+    #[error("conflict: {1}")]
+    Conflict(ErrorCode, String),
 
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
 
+impl AppError {
+    fn status(&self) -> StatusCode {
+        match self {
+            AppError::NotFound(_) => StatusCode::NOT_FOUND,
+            AppError::BadRequest(..) => StatusCode::BAD_REQUEST,
+            AppError::Unauthorized(..) => StatusCode::UNAUTHORIZED,
+            AppError::Conflict(..) => StatusCode::CONFLICT,
+            AppError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+
+    fn code(&self) -> ErrorCode {
+        match self {
+            AppError::NotFound(_) => ErrorCode::NotFound,
+            AppError::BadRequest(code, _) | AppError::Unauthorized(code, _) => *code,
+            AppError::Conflict(code, _) => *code,
+            AppError::Internal(_) => ErrorCode::Internal,
+        }
+    }
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let (status, message) = match &self {
-            AppError::NotFound(_) => (StatusCode::NOT_FOUND, self.to_string()),
-            AppError::BadRequest(_) => (StatusCode::BAD_REQUEST, self.to_string()),
-            AppError::Unauthorized(_) => (StatusCode::UNAUTHORIZED, self.to_string()),
-            AppError::Internal(err) => {
-                tracing::error!(error = ?err, "internal error");
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "internal error".to_owned(),
-                )
-            }
+        // Internal failures are logged here but never echoed to the client —
+        // the response carries a fixed generic message instead.
+        if let AppError::Internal(err) = &self {
+            tracing::error!(error = ?err, "internal error");
+        }
+
+        let message = match &self {
+            AppError::Internal(_) => "internal error".to_owned(),
+            _ => self.to_string(),
         };
 
-        (status, Json(json!({ "error": message }))).into_response()
+        let body = json!({
+            "error": message,
+            "code": self.code(),
+        });
+        (self.status(), Json(body)).into_response()
     }
 }
 
@@ -51,20 +109,30 @@ mod tests {
     }
 
     #[test]
+    fn conflict_maps_to_409() {
+        let response = AppError::Conflict(ErrorCode::Conflict, "busy".to_owned()).into_response();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+    }
+
+    #[test]
     fn internal_maps_to_500() {
         let response = AppError::Internal(anyhow::anyhow!("boom")).into_response();
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 
     #[tokio::test]
-    async fn body_is_json_error_object() {
-        let response = AppError::BadRequest("oops".to_owned()).into_response();
+    async fn body_is_json_error_object_with_code() {
+        let response = AppError::BadRequest(ErrorCode::CurrentPasswordIncorrect, "oops".to_owned())
+            .into_response();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
         let bytes = http_body_util::BodyExt::collect(response.into_body())
             .await
             .unwrap()
             .to_bytes();
-        assert_eq!(&bytes[..], br#"{"error":"bad request: oops"}"#);
+        assert_eq!(
+            &bytes[..],
+            br#"{"code":"current_password_incorrect","error":"bad request: oops"}"#
+        );
     }
 }

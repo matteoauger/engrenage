@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiPost, ApiError } from '../api/client'
+import { localizeApiError } from '../api/errors'
 import {
     FullScreenLoading,
     ServerUnreachable,
@@ -9,6 +11,7 @@ import {
 import { PasswordPolicy } from '../components/auth/PasswordPolicy'
 import { useMe } from '../hooks/useMe'
 import { evaluatePassword } from '../lib/passwordPolicy'
+import { Button } from '../components/ui/Button'
 
 /**
  * Forced password-change interstitial: reachable only while
@@ -17,6 +20,7 @@ import { evaluatePassword } from '../lib/passwordPolicy'
  * rendered here).
  */
 export function ChangePasswordPage() {
+    const { t } = useTranslation()
     const me = useMe()
     const navigate = useNavigate()
     const queryClient = useQueryClient()
@@ -62,9 +66,7 @@ export function ChangePasswordPage() {
             await queryClient.invalidateQueries({ queryKey: ['me'] })
             navigate('/', { replace: true })
         } catch (err) {
-            setError(
-                err instanceof ApiError ? err.message : 'Password change failed'
-            )
+            setError(localizeApiError(t, err))
         } finally {
             setPending(false)
         }
@@ -77,10 +79,10 @@ export function ChangePasswordPage() {
                 className="w-full max-w-sm rounded-lg border bg-surface p-6 shadow-sm"
             >
                 <h1 className="text-xl font-semibold tracking-tight">
-                    Change your password
+                    {t('changePassword.title')}
                 </h1>
                 <p className="mt-1 text-sm text-text-muted">
-                    You must set a new password before using the dashboard.
+                    {t('changePassword.subtitle')}
                 </p>
 
                 <div className="mt-6 flex flex-col gap-4">
@@ -89,7 +91,7 @@ export function ChangePasswordPage() {
                             htmlFor="current"
                             className="text-sm font-medium"
                         >
-                            Current password
+                            {t('changePassword.currentPassword')}
                         </label>
                         <input
                             id="current"
@@ -115,13 +117,15 @@ export function ChangePasswordPage() {
                         </p>
                     )}
 
-                    <button
+                    <Button
+                        variant="primary"
                         type="submit"
                         disabled={!canSubmit}
-                        className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-contrast hover:bg-accent-hover disabled:opacity-50"
                     >
-                        {pending ? 'Saving…' : 'Save new password'}
-                    </button>
+                        {pending
+                            ? t('changePassword.submitting')
+                            : t('changePassword.submit')}
+                    </Button>
                 </div>
             </form>
         </div>
