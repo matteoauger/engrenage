@@ -33,7 +33,8 @@ pub async fn get_assigned_version(
 }
 
 /// `PUT /api/server/version` — assign a version. 400 for an invalid name,
-/// 404 for an unknown version, 409 when its tarball is not on disk.
+/// 404 for an unknown version, 409 when its runner folder is not on disk
+/// (extraction happens when the tarball is downloaded).
 pub async fn assign_version(
     State(state): State<AppState>,
     Extension(ctx): Extension<SessionContext>,
@@ -47,9 +48,9 @@ pub async fn assign_version(
                 format!("invalid version '{name}'"),
             ),
             AssignError::Unknown(name) => AppError::NotFound(format!("unknown version '{name}'")),
-            AssignError::NotDownloaded(name) => AppError::Conflict(
-                ErrorCode::VersionNotDownloaded,
-                format!("version '{name}' is not downloaded"),
+            AssignError::NotInstalled(name) => AppError::Conflict(
+                ErrorCode::VersionNotInstalled,
+                format!("version '{name}' is not extracted"),
             ),
             AssignError::Internal(err) => AppError::Internal(err),
         })?;

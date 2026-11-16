@@ -5,24 +5,29 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleArrowUp } from '@fortawesome/free-solid-svg-icons'
 
 import { apiGet, apiPost, apiPut } from '../../api/client'
-import type {
-    AssignedVersionResponse,
-    VersionInfo,
-    VersionsResponse,
-} from '../../api/types'
+import type { AssignedVersionResponse, VersionsResponse } from '../../api/types'
 import { localizeKnownApiError } from '../../api/errors'
 import { compareVersionNames } from '../../lib/version'
 import type { Channel } from '../../lib/channels'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../toast'
 import { ChannelSelect } from './ChannelSelect'
+import { VersionSelect } from './VersionSelect'
 import { Panel } from '../ui/Panel'
 
 /**
- * Server version management: pick a channel and a version, download its
- * tarball and assign it to the (future) server lifecycle. The backend
- * refuses to assign versions whose tarball is not on disk, so Save is
- * disabled until `filePresent` — mirroring the 409 it would return.
+ * Server version management: pick a channel and a version, download it
+ * (the backend extracts the tarball into the runner folder as part of the
+ * download) and assign it to the server. Assigning is a pure switch: the
+ * backend refuses versions whose runner folder is not on disk, so Save is
+ * disabled until `install.folderPresent` — mirroring the 409 it would
+ * return. Extraction runs when the download completes; the panel reports
+ * the install lifecycle next to the download one.
+ *
+ * The download button stays usable for already-downloaded versions
+ * (labelled "Re-download"): it is the retry path for a failed download
+ * or extraction. Save waits out any download/extraction of the selected
+ * version before it can switch.
  *
  * Selection state: the assigned version is the default choice (derived
  * during render); the two override states only exist once the user picks
@@ -50,13 +55,16 @@ export function ServerVersionPanel() {
     const versionsQuery = useQuery({
         queryKey: ['versions'],
         queryFn: () => apiGet<VersionsResponse>('/api/versions'),
-        // While any download is in flight, keep progress fresh: the version
-        // panel shows progress and housekeeping shows in-flight rows.
+        // While any download or install is in flight, keep progress fresh:
+        // the version panel shows both and housekeeping refuses in-flight
+        // deletions.
         refetchInterval: (query) =>
             query.state.data?.versions.some(
                 (version) =>
                     version.download?.state === 'queued' ||
-                    version.download?.state === 'running'
+                    version.download?.state === 'running' ||
+                    version.install?.state === 'queued' ||
+                    version.install?.state === 'running'
             )
                 ? 1000
                 : false,
@@ -84,9 +92,15 @@ export function ServerVersionPanel() {
         (version) => version.name === selectedVersion
     )
     const download = selected?.download
+    const install = selected?.install
     const isDownloading =
         download?.state === 'queued' || download?.state === 'running'
-    const isDownloaded = download?.filePresent === true
+    // The tarball is consumed right after extraction, so "already
+    // downloaded" means any lifecycle row exists — not `filePresent`.
+    const alreadyDownloaded = download !== undefined || install !== undefined
+    const isInstalled = install?.folderPresent === true
+    const isExtracting =
+        install?.state === 'queued' || install?.state === 'running'
 
     const versionDiff =
         assigned && selectedVersion
@@ -135,18 +149,39 @@ export function ServerVersionPanel() {
         }
     }, [download, selectedVersion, push, t])
 
+    // Same transition pattern for the install (extraction) lifecycle.
+    const lastInstallState = useRef<string | null>(null)
+    useEffect(() => {
+        const state = install?.state ?? null
+        if (state === lastInstallState.current) return
+        const previous = lastInstallState.current
+        lastInstallState.current = state
+
+        const wasInFlight = previous === 'queued' || previous === 'running'
+        if (wasInFlight && state === 'done') {
+            push({
+                variant: 'success',
+                title: t('config.extractSuccessToast', {
+                    version: selectedVersion ?? '',
+                }),
+            })
+        } else if (wasInFlight && state === 'failed') {
+            push({
+                variant: 'error',
+                title: t('config.extractErrorToast', {
+                    version: selectedVersion ?? '',
+                }),
+                detail: install?.error ?? undefined,
+            })
+        }
+    }, [install, selectedVersion, push, t])
+
     function onChannelChange(next: Channel) {
         setChannelOverride(next)
         // Link the version dropdown to the channel: preselect its newest
         // version (the API returns versions newest-first).
         const newest = versions.find((version) => version.channel === next)
         setVersionOverride(newest?.name ?? null)
-    }
-
-    function versionOptionLabel(version: VersionInfo): string {
-        return version.download?.filePresent
-            ? version.name
-            : `${version.name} — ${t('config.notDownloaded')}`
     }
 
     async function startDownload() {
@@ -223,12 +258,16 @@ export function ServerVersionPanel() {
     }
 
     const downloadDisabled =
-        !selectedVersion || isDownloaded || isDownloading || downloadPending
+        !selectedVersion || isDownloading || isExtracting || downloadPending
 
+    // Save waits out any download/extraction of the selected version:
+    // assigning mid-job would race the runner folder into place.
     const saveDisabled =
         !selectedVersion ||
-        !isDownloaded ||
+        !isInstalled ||
         selectedVersion === assigned ||
+        isDownloading ||
+        isExtracting ||
         savePending
 
     return (
@@ -241,7 +280,9 @@ export function ServerVersionPanel() {
             }
             actions={[
                 {
-                    label: t('config.downloadButton'),
+                    label: alreadyDownloaded
+                        ? t('config.redownloadButton')
+                        : t('config.downloadButton'),
                     onClick: startDownload,
                     variant: 'secondary',
                     disabled: downloadDisabled,
@@ -277,10 +318,7 @@ export function ServerVersionPanel() {
                 </div>
 
                 <div className="flex flex-col gap-1">
-                    <label
-                        htmlFor="version"
-                        className="flex items-center gap-1.5 text-sm font-medium"
-                    >
+                    <span className="flex items-center gap-1.5 text-sm font-medium">
                         {t('config.versionLabel')}
                         {updateAvailable && (
                             <span
@@ -295,25 +333,13 @@ export function ServerVersionPanel() {
                                 />
                             </span>
                         )}
-                    </label>
-                    <select
-                        id="version"
-                        value={selectedVersion ?? ''}
-                        onChange={(event) =>
-                            setVersionOverride(event.target.value || null)
-                        }
-                        className="rounded-md border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
-                    >
-                        {channelVersions.length === 0 ? (
-                            <option value="">{t('config.noVersions')}</option>
-                        ) : (
-                            channelVersions.map((version) => (
-                                <option key={version.name} value={version.name}>
-                                    {versionOptionLabel(version)}
-                                </option>
-                            ))
-                        )}
-                    </select>
+                    </span>
+                    <VersionSelect
+                        value={selectedVersion}
+                        versions={channelVersions}
+                        onChange={setVersionOverride}
+                        ariaLabel={t('config.versionLabel')}
+                    />
                 </div>
             </div>
 
@@ -326,6 +352,14 @@ export function ServerVersionPanel() {
                                   1
                               ),
                           })}
+                </p>
+            )}
+
+            {isExtracting && (
+                <p className="mt-3 text-sm text-text-muted">
+                    {install?.state === 'queued'
+                        ? t('config.extractingQueued')
+                        : t('config.extracting')}
                 </p>
             )}
 

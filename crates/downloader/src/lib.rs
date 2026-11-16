@@ -3,7 +3,9 @@
 //! Structure, designed for two domains that share one engine:
 //!
 //! - [`engine`] — generic file download: HTTP fetch, streaming with
-//!   SHA-256 recording, atomic file placement, progress. No domain types.
+//!   SHA-256 recording, atomic file placement. No domain types.
+//! - [`extract`] — generic tar.gz extraction into a destination
+//!   directory, placed atomically. No domain types either.
 //! - [`server`] — server-tarball domain (implemented): game-version feed,
 //!   release channels, derived CDN URLs.
 //! - **mods** — planned domain: the public moddb API
@@ -16,6 +18,8 @@
 //! publish no checksums, and hosts are trusted via TLS.
 
 pub mod engine;
+pub mod extract;
 pub mod server;
 
+pub use extract::{ExtractedArchive, extract_tar_gz};
 pub use server::{Channel, DEFAULT_CDN_BASE_URL, DEFAULT_FEED_URL, Downloader, GameVersion};

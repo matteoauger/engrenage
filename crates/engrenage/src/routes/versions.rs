@@ -14,7 +14,9 @@ use serde_json::json;
 use crate::auth::session::SessionContext;
 use crate::db::audit;
 use crate::db::game_versions::{self, DownloadRow, GameVersionRow};
+use crate::db::installations::{self, InstallationRow};
 use crate::error::{AppError, ErrorCode};
+use crate::install;
 use crate::server_state;
 use crate::state::AppState;
 use crate::versions::{self, DeleteTarballError, StartDownloadError};
@@ -30,6 +32,10 @@ pub struct VersionInfo {
     /// Present once a download has been requested for this version.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub download: Option<DownloadInfo>,
+    /// Present once an installation (tarball extraction) has been
+    /// requested for this version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install: Option<InstallInfo>,
 }
 
 /// Download lifecycle details, embedded in `VersionInfo` and returned
@@ -65,9 +71,41 @@ impl DownloadInfo {
     }
 }
 
+/// Installation lifecycle details, embedded in `VersionInfo` (no
+/// standalone endpoint: the list is polled while jobs are in flight).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallInfo {
+    pub state: String,
+    pub error: Option<String>,
+    pub started_at: Option<i64>,
+    pub finished_at: Option<i64>,
+    /// Size of the extracted runner folder, recorded at extraction time.
+    pub bytes: Option<i64>,
+    /// Whether the runner folder is on disk right now.
+    pub folder_present: bool,
+}
+
+impl InstallInfo {
+    fn from_row(state: &AppState, row: InstallationRow) -> Self {
+        let folder_present = downloader::GameVersion::parse(&row.version)
+            .map(|version| install::installed_present(&state.config, &version))
+            .unwrap_or(false);
+        Self {
+            state: row.state,
+            error: row.error,
+            started_at: row.started_at,
+            finished_at: row.finished_at,
+            bytes: row.bytes,
+            folder_present,
+        }
+    }
+}
+
 pub async fn list(State(state): State<AppState>) -> Result<Json<serde_json::Value>, AppError> {
     let rows = game_versions::list_versions(&state.db).await?;
     let downloads = game_versions::list_downloads(&state.db).await?;
+    let installs = installations::list_installations(&state.db).await?;
 
     // Newest first, semver order; unparseable names (impossible via the
     // upsert paths) sink to the end rather than breaking the listing.
@@ -84,6 +122,10 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<serde_json::Valu
                 .iter()
                 .find(|download| download.version == row.name)
                 .map(|download| DownloadInfo::from_row(&state, download.clone())),
+            install: installs
+                .iter()
+                .find(|install| install.version == row.name)
+                .map(|install| InstallInfo::from_row(&state, install.clone())),
             name: row.name,
             channel: row.channel,
             source: row.source,
@@ -102,8 +144,9 @@ pub async fn refresh(State(state): State<AppState>) -> Result<Json<serde_json::V
 }
 
 /// Start a background download. 202 because the download continues after
-/// the response; 409 when a download is already queued/running (or done
-/// and still on disk — retrying those needs the file removed first).
+/// the response; 409 when a download is already queued/running for the
+/// version. Downloading an already-downloaded version is allowed: it is
+/// the retry path for failed downloads/extractions.
 pub async fn start_download(
     State(state): State<AppState>,
     Path(version): Path<String>,
@@ -135,9 +178,10 @@ pub async fn download_status(
     Ok(Json(DownloadInfo::from_row(&state, row)))
 }
 
-/// Housekeeping: remove a downloaded tarball from disk and reset the
-/// version to "not downloaded". 409 when the version is the assigned one
-/// (in use) or has a download in flight.
+/// Housekeeping: remove a downloaded tarball together with its runner
+/// folder and lifecycle rows, so the version reads as neither
+/// downloaded nor installed. 409 when the version is the assigned one
+/// (in use) or has a download/installation in flight.
 pub async fn delete_download(
     State(state): State<AppState>,
     Extension(ctx): Extension<SessionContext>,
@@ -147,15 +191,16 @@ pub async fn delete_download(
     // `server_state` already imports `versions` — the reverse dependency
     // would be a cycle.
     //
-    // This gate plus `assign_version`'s tarball check is a non-atomic
-    // check-then-act on both sides: a concurrent `PUT /api/server/version`
-    // for this same version can pass its own file check and write the
-    // assignment between our `assigned_version` read here and
-    // `delete_tarball` removing the file, leaving an assigned version
-    // without a tarball. Accepted for a single-admin tool (the realistic
-    // concurrency is two browser tabs): reassigning or re-downloading
-    // recovers, and `assigned_version` tolerates the resulting stored
-    // state rather than failing on it.
+    // This gate plus `assign_version`'s runner-folder check is a
+    // non-atomic check-then-act on both sides: a concurrent
+    // `PUT /api/server/version` for this same version can pass its own
+    // folder check and write the assignment between our
+    // `assigned_version` read here and `delete_tarball` removing the
+    // files, leaving an assigned version without a runner folder.
+    // Accepted for a single-admin tool (the realistic concurrency is two
+    // browser tabs): reassigning or re-downloading recovers, and
+    // `assigned_version` tolerates the resulting stored state rather
+    // than failing on it.
     let assigned = server_state::assigned_version(&state).await?;
     if assigned.as_deref() == Some(version.as_str()) {
         return Err(AppError::Conflict(

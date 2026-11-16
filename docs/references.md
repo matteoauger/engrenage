@@ -19,6 +19,10 @@ External documentation relevant to this project.
   - RC (`1.22.0-rc.10`): `gamefiles/unstable/vs_server_linux-x64_1.22.0-rc.10.tar.gz`
     (yes, release candidates live in the `unstable` directory)
 - **No public checksums exist.**
+- **Tarball layout (verified by listing `1.22.7`):** flat, no wrapper
+  directory — `assets/`, `Lib/`, `Mods/`, `credits.txt`, `server.sh`,
+  the .NET assemblies and the `VintagestoryServer` executable. ~10.6k
+  entries per release, so extraction must run as a background job.
 
 ### Mod database API
 

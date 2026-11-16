@@ -12,6 +12,8 @@ export interface VersionInfo {
     discoveredAt: number
     /** Present once a download was ever requested for this version. */
     download?: DownloadInfo
+    /** Present once an installation (extraction) was ever requested. */
+    install?: InstallInfo
 }
 
 /** Download lifecycle details (`GET /api/versions/{version}/download`). */
@@ -25,6 +27,22 @@ export interface DownloadInfo {
     finishedAt: number | null
     /** Whether the tarball file is on disk right now. */
     filePresent: boolean
+}
+
+/**
+ * Installation lifecycle details (extraction of the tarball into the
+ * runner folder), embedded in `VersionInfo`.
+ */
+export interface InstallInfo {
+    /** `queued` | `running` | `done` | `failed` */
+    state: string
+    error: string | null
+    startedAt: number | null
+    finishedAt: number | null
+    /** Size of the extracted runner folder, recorded at extraction time. */
+    bytes: number | null
+    /** Whether the runner folder is on disk right now. */
+    folderPresent: boolean
 }
 
 /** Response of `GET /api/versions`. */

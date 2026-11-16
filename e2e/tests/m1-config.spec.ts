@@ -139,13 +139,20 @@ test('save stays disabled until a version is downloaded', async ({ page }) => {
 
     // If the feed was reachable, versions are listed; picking one that has
     // no tarball on disk must keep Save disabled while Download stays on.
-    const versionSelect = page.getByLabel('Version')
-    const options = await versionSelect.locator('option').all()
-    if (options.length > 1) {
-        await versionSelect.selectOption({ index: 1 })
-        await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
-        await expect(
-            page.getByRole('button', { name: 'Download' })
-        ).toBeEnabled()
+    // The version picker is a custom listbox (chips need markup), so
+    // interaction is click-based, not selectOption.
+    const versionTrigger = page.getByRole('button', { name: 'Version' })
+    if (await versionTrigger.isEnabled()) {
+        await versionTrigger.click()
+        const options = page.getByRole('option')
+        if ((await options.count()) > 1) {
+            await options.nth(1).click()
+            await expect(
+                page.getByRole('button', { name: 'Save' })
+            ).toBeDisabled()
+            await expect(
+                page.getByRole('button', { name: 'Download' })
+            ).toBeEnabled()
+        }
     }
 })

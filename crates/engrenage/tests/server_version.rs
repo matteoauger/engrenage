@@ -16,9 +16,31 @@ mod common;
 
 use common::{TestApp, body_string, test_app_with_config};
 
+/// Server tarball served by the mock CDN: a small *real* tar.gz, because
+/// a finished download auto-extracts (a dummy payload would leave the
+/// version uninstalled and unassignable).
+fn tarball_bytes() -> Vec<u8> {
+    use flate2::write::GzEncoder;
+    use tar::{Builder, Header};
+
+    let contents = b"mock vintage story server tarball payload";
+    let encoder = GzEncoder::new(
+        std::io::Cursor::new(Vec::new()),
+        flate2::Compression::default(),
+    );
+    let mut tar = Builder::new(encoder);
+    let mut header = Header::new_gnu();
+    header.set_size(contents.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    tar.append_data(&mut header, "credits.txt", &contents[..])
+        .unwrap();
+    tar.into_inner().unwrap().finish().unwrap().into_inner()
+}
+
 /// Mock upstream: feed listing three versions, CDN serving the tarball for
 /// 1.22.7 only (same shape as `tests/versions.rs`, so download-based tests
-/// can reach a real `done` + `filePresent` state).
+/// can reach a real `done` + extracted state).
 async fn mock_upstream() -> String {
     let app = Router::new()
         .route(
@@ -35,7 +57,7 @@ async fn mock_upstream() -> String {
             "/gamefiles/{*path}",
             get(|AxumPath(path): AxumPath<String>| async move {
                 if path == "stable/vs_server_linux-x64_1.22.7.tar.gz" {
-                    b"mock tarball".to_vec().into_response()
+                    tarball_bytes().into_response()
                 } else {
                     (axum::http::StatusCode::NOT_FOUND, "nope".to_owned()).into_response()
                 }
@@ -150,6 +172,38 @@ async fn download_to_done(app: &TestApp, cookie: &str, version: &str) {
     panic!("download did not finish in time");
 }
 
+/// Poll `GET /api/versions` until `version`'s install reaches a terminal
+/// state (done/failed) or is absent. Assignments need the extracted
+/// folder, which follows the download in the background.
+async fn wait_for_install_terminal(app: &TestApp, cookie: &str, version: &str) {
+    for _ in 0..200 {
+        let response = send(
+            app.router.clone(),
+            "GET",
+            "/api/versions",
+            None,
+            Some(cookie),
+        )
+        .await;
+        let body: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        let install = body["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == version)
+            .and_then(|entry| entry["install"].as_object());
+        let terminal = match install {
+            None => true,
+            Some(install) => install["state"] == "done" || install["state"] == "failed",
+        };
+        if terminal {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("install of {version} did not reach a terminal state in time");
+}
+
 /// Count `version_assign` audit rows for `version`.
 async fn assign_audit_rows(app: &TestApp, version: &str) -> i64 {
     let db = app.db.clone();
@@ -166,10 +220,10 @@ async fn assign_audit_rows(app: &TestApp, version: &str) -> i64 {
     .unwrap()
 }
 
-/// Seed a feed-discovered `version` row and a dummy tarball on disk, so
-/// `assign_version` passes its file gate (the file is the gate, exactly
-/// like for a real download).
-async fn seed_downloaded_version(app: &TestApp, version: &str, channel: &str) {
+/// Seed a feed-discovered `version` row and a runner folder on disk, so
+/// `assign_version` passes its folder gate (the folder is the gate, as
+/// produced automatically by a real download).
+async fn seed_installed_version(app: &TestApp, version: &str, channel: &str) {
     engrenage::db::game_versions::insert_version_if_absent(
         &app.db,
         version.to_owned(),
@@ -179,11 +233,8 @@ async fn seed_downloaded_version(app: &TestApp, version: &str, channel: &str) {
     .await
     .unwrap();
 
-    let tarball = app
-        .data_dir
-        .join(format!("downloads/vs_server_linux-x64_{version}.tar.gz"));
-    std::fs::create_dir_all(tarball.parent().unwrap()).unwrap();
-    std::fs::write(&tarball, b"dummy").unwrap();
+    let folder = app.data_dir.join(format!("runners/{version}"));
+    std::fs::create_dir_all(&folder).unwrap();
 }
 
 #[tokio::test]
@@ -191,7 +242,8 @@ async fn assign_overwrites_previous_assignment() {
     let (app, cookie) = app_with_session(mock_upstream().await).await;
 
     download_to_done(&app, &cookie, "1.22.7").await;
-    seed_downloaded_version(&app, "1.22.0", "stable").await;
+    wait_for_install_terminal(&app, &cookie, "1.22.7").await;
+    seed_installed_version(&app, "1.22.0", "stable").await;
 
     let assign = send(
         app.router.clone(),
@@ -239,7 +291,7 @@ async fn assign_overwrites_previous_assignment() {
 async fn assign_prerelease_roundtrips_and_delete_conflicts() {
     let (app, cookie) = app_with_session(mock_upstream().await).await;
 
-    seed_downloaded_version(&app, "1.22.0-rc.10", "unstable").await;
+    seed_installed_version(&app, "1.22.0-rc.10", "unstable").await;
 
     let assign = send(
         app.router.clone(),
@@ -334,7 +386,7 @@ async fn assign_unknown_version_is_not_found() {
 }
 
 #[tokio::test]
-async fn assign_undownloaded_version_is_conflict() {
+async fn assign_uninstalled_version_is_conflict() {
     let (app, cookie) = app_with_session(mock_upstream().await).await;
 
     // Seed the feed so the version is known, but never download it.
@@ -358,9 +410,9 @@ async fn assign_undownloaded_version_is_conflict() {
     .await;
     assert_eq!(response.status(), StatusCode::CONFLICT);
     let body = body_string(response).await;
-    assert!(body.contains("is not downloaded"), "{body}");
+    assert!(body.contains("is not extracted"), "{body}");
     assert!(
-        body.contains("\"code\":\"version_not_downloaded\""),
+        body.contains("\"code\":\"version_not_installed\""),
         "{body}"
     );
 }
@@ -370,6 +422,7 @@ async fn assign_after_download_succeeds_and_persists() {
     let (app, cookie) = app_with_session(mock_upstream().await).await;
 
     download_to_done(&app, &cookie, "1.22.7").await;
+    wait_for_install_terminal(&app, &cookie, "1.22.7").await;
 
     let response = send(
         app.router.clone(),
@@ -396,17 +449,15 @@ async fn assign_after_download_succeeds_and_persists() {
 }
 
 #[tokio::test]
-async fn assign_refuses_version_whose_tarball_vanished() {
+async fn assign_refuses_version_whose_runner_folder_vanished() {
     let (app, cookie) = app_with_session(mock_upstream().await).await;
 
     download_to_done(&app, &cookie, "1.22.7").await;
+    wait_for_install_terminal(&app, &cookie, "1.22.7").await;
 
-    // Out-of-band deletion: the `done` row stays, but the file gate fails.
-    std::fs::remove_file(
-        app.data_dir
-            .join("downloads/vs_server_linux-x64_1.22.7.tar.gz"),
-    )
-    .unwrap();
+    // Out-of-band deletion of the extracted folder: the download row
+    // stays, but the folder gate fails.
+    std::fs::remove_dir_all(app.data_dir.join("runners/1.22.7")).unwrap();
 
     let response = send(
         app.router.clone(),
@@ -418,7 +469,7 @@ async fn assign_refuses_version_whose_tarball_vanished() {
     .await;
     assert_eq!(response.status(), StatusCode::CONFLICT);
     let body = body_string(response).await;
-    assert!(body.contains("is not downloaded"), "{body}");
+    assert!(body.contains("is not extracted"), "{body}");
 
     // The failed attempt must not have assigned anything.
     let get = send(

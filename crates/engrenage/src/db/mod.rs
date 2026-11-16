@@ -15,6 +15,7 @@
 pub mod accounts;
 pub mod audit;
 pub mod game_versions;
+pub mod installations;
 pub mod migrate;
 pub mod server_settings;
 pub mod sessions;

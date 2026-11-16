@@ -71,6 +71,24 @@ pub const MIGRATIONS: &[(i64, &str)] = &[
         );
         "#,
     ),
+    (
+        4,
+        r#"
+        CREATE TABLE installations (
+            version TEXT PRIMARY KEY REFERENCES game_versions(name) ON DELETE CASCADE,
+            state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed')),
+            error TEXT,
+            started_at INTEGER,
+            finished_at INTEGER
+        );
+        "#,
+    ),
+    (
+        5,
+        r#"
+        ALTER TABLE installations ADD COLUMN bytes INTEGER;
+        "#,
+    ),
 ];
 
 pub fn migrate(conn: &Connection) -> anyhow::Result<()> {

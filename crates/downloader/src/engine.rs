@@ -90,21 +90,41 @@ pub async fn download(
         .await
         .with_context(|| format!("creating {}", part.display()))?;
 
-    let mut stream = response.bytes_stream();
     let mut hasher = Sha256::new();
     let mut bytes: u64 = 0;
 
     use futures_util::StreamExt;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.context("reading download stream")?;
-        hasher.update(&chunk);
-        bytes += chunk.len() as u64;
+    let streamed = async {
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.context("reading download stream")?;
+            hasher.update(&chunk);
+            bytes += chunk.len() as u64;
 
-        file.write_all(&chunk)
-            .await
-            .context("writing download to disk")?;
+            file.write_all(&chunk)
+                .await
+                .context("writing download to disk")?;
 
-        progress(bytes, total);
+            progress(bytes, total);
+        }
+        Ok(())
+    }
+    .await;
+
+    if let Err(err) = streamed {
+        // A failed download must not leave a stray .part file behind:
+        // nothing would ever clean it up (the row stays `failed`, and
+        // housekeeping only knows the final filename).
+        if let Err(remove_err) = tokio::fs::remove_file(&part).await
+            && remove_err.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(
+                path = %part.display(),
+                error = %remove_err,
+                "could not remove partial download file"
+            );
+        }
+        return Err(err);
     }
 
     let sha256 = hex(&hasher.finalize());

@@ -26,11 +26,13 @@ const mib = (bytes: number | null | undefined): string =>
     ((bytes ?? 0) / MIB_IN_BYTES).toFixed(1)
 
 /**
- * Housekeeping: clean up downloaded server tarballs. Lists everything on
- * disk (with sizes and a computed total); the assigned version is marked
- * "in use" and cannot be removed. Deletions go through
- * `DELETE /api/versions/{version}/download`; the bulk action runs the same
- * call per version.
+ * Housekeeping: clean up versions kept on disk — the extracted runner
+ * folders (and any tarball still around, e.g. mid-download). Sizes are
+ * archive + folder bytes recorded at download/extraction time; the
+ * assigned version is marked "in use" and cannot be removed. Deletions
+ * go through `DELETE /api/versions/{version}/download`; the backend
+ * cascades to the extracted runner folder, and the bulk action runs the
+ * same call per version.
  */
 export function HousekeepingPanel() {
     const { t } = useTranslation()
@@ -48,12 +50,16 @@ export function HousekeepingPanel() {
 
     const assigned = assignedQuery.data?.version ?? null
     const versions = versionsQuery.data?.versions ?? []
-    const downloaded = versions.filter(
-        (version) => version.download?.filePresent
+    const onDisk = versions.filter(
+        (version) =>
+            version.download?.filePresent || version.install?.folderPresent
     )
-    const unused = downloaded.filter((version) => version.name !== assigned)
-    const totalBytes = downloaded.reduce(
-        (sum, version) => sum + (version.download?.bytes ?? 0),
+    const unused = onDisk.filter((version) => version.name !== assigned)
+    const totalBytes = onDisk.reduce(
+        (sum, version) =>
+            sum +
+            (version.download?.bytes ?? 0) +
+            (version.install?.bytes ?? 0),
         0
     )
 
@@ -160,7 +166,11 @@ export function HousekeepingPanel() {
             className: 'text-right',
             cell: (version) => (
                 <span className="text-xs text-text-muted">
-                    {mib(version.download?.bytes)} MiB
+                    {mib(
+                        (version.download?.bytes ?? 0) +
+                            (version.install?.bytes ?? 0)
+                    )}{' '}
+                    MiB
                 </span>
             ),
         },
@@ -174,7 +184,11 @@ export function HousekeepingPanel() {
                         variant="ghost"
                         size="sm"
                         onClick={() => setPendingDelete(version.name)}
-                        disabled={busy || isInFlight(version.download?.state)}
+                        disabled={
+                            busy ||
+                            isInFlight(version.download?.state) ||
+                            isInFlight(version.install?.state)
+                        }
                         className="text-danger hover:underline px-0 hover:bg-transparent disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
                     >
                         {t('housekeeping.delete')}
@@ -204,10 +218,10 @@ export function HousekeepingPanel() {
         >
             <DataTable
                 columns={columns}
-                rows={downloaded}
+                rows={onDisk}
                 getRowId={(version) => version.name}
                 footerCells={[
-                    t('housekeeping.total', { total: downloaded.length }),
+                    t('housekeeping.total', { total: onDisk.length }),
                     `${mib(totalBytes)} MiB`,
                     '',
                 ]}

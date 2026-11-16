@@ -18,7 +18,9 @@ const ERROR_KEY_BY_CODE: Record<string, string> = {
     current_password_incorrect: 'errors.currentPasswordIncorrect',
     invalid_version: 'errors.invalidVersion',
     download_already_running: 'errors.downloadAlreadyRunning',
+    install_already_running: 'errors.installAlreadyRunning',
     version_not_downloaded: 'errors.versionNotDownloaded',
+    version_not_installed: 'errors.versionNotInstalled',
     version_in_use: 'errors.versionInUse',
 }
 

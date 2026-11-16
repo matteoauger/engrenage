@@ -6,7 +6,8 @@ Vintage Story server dashboard: a single self-contained Rust binary (axum REST +
 
 - `crates/*` — Cargo workspace (edition 2024, `resolver = "3"`):
     - `engrenage` — the app: config, axum router, auth, SQLite state. Lib + thin bin so `run()` and `build_router` are integration-testable in-process.
-    - `downloader` — upstream I/O for Vintage Story assets: generic download `engine` (streaming, SHA-256, atomic placement) + domain submodules on top (`server` tarballs implemented; `mods` planned, reuses the engine — see docs/references.md).
+    - `downloader` — upstream I/O for Vintage Story assets: generic download `engine` (streaming, SHA-256, atomic placement), generic `extract` (tar.gz into a destination dir, placed atomically) + domain submodules on top (`server` tarballs implemented; `mods` planned, reuses the engine — see docs/references.md).
+    - `engrenage` extra: downloading a server version auto-extracts its tarball into `runners/<version>/` and consumes the archive either way — success or failure; repair is re-download (`install` module; `[server] runners_dir` config; lifecycle rows in `db::installations`, folder size recorded at extraction). Assigning a version is a pure switch, gated on the extracted folder (`version_not_installed` otherwise); the Download button re-downloads already-acquired versions (retry for failed downloads/extractions); housekeeping deletes tarball + runner folder together.
     - `server`, `bridge` — scaffolded stubs for future server-domain logic (game lifecycle, versions, mods) and the stdin FIFO bridge.
 - `web/` — React 19 + Vite + TypeScript + Tailwind SPA. npm workspace.
 - `e2e/` — Playwright suite. npm workspace.

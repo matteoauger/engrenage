@@ -1,16 +1,16 @@
-//! Assigned server game version: which downloaded tarball the (future)
-//! server lifecycle should run.
+//! Assigned server game version: which extracted runner folder the
+//! (future) server lifecycle should run.
 //!
 //! Sits between the routes and the stores: `db::server_settings` persists
 //! the choice, `db::game_versions` knows the feed-discovered versions and
-//! `versions` decides whether a tarball is actually on disk. No SQL here.
+//! `install` decides whether a runner folder actually exists. No SQL here.
 
 use anyhow::Result;
 use downloader::GameVersion;
 
 use crate::db::{game_versions, server_settings};
+use crate::install;
 use crate::state::AppState;
-use crate::versions;
 
 /// Why a version could not be assigned; mapped to HTTP by the routes.
 #[derive(Debug, thiserror::Error)]
@@ -19,8 +19,8 @@ pub enum AssignError {
     Invalid(String),
     #[error("unknown version '{0}'")]
     Unknown(String),
-    #[error("version '{0}' is not downloaded")]
-    NotDownloaded(String),
+    #[error("version '{0}' is not extracted")]
+    NotInstalled(String),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -41,9 +41,8 @@ pub async fn assigned_version(state: &AppState) -> Result<Option<String>> {
 
 /// Assign `version_name` as the server's version and return the canonical
 /// name. Refuses anything that is not a known game version with its
-/// tarball present on disk right now (a `done` download row whose file
-/// vanished does not pass — the file is the gate, matching `filePresent`
-/// in the API).
+/// runner folder on disk right now (extraction happens when the tarball
+/// is downloaded, so a version without a folder is not usable yet).
 pub async fn assign_version(state: &AppState, version_name: &str) -> Result<String, AssignError> {
     let version = GameVersion::parse(version_name)
         .ok_or_else(|| AssignError::Invalid(version_name.to_owned()))?;
@@ -53,8 +52,8 @@ pub async fn assign_version(state: &AppState, version_name: &str) -> Result<Stri
         return Err(AssignError::Unknown(version.name()));
     }
 
-    if !versions::tarball_present(&state.config, &version) {
-        return Err(AssignError::NotDownloaded(version.name()));
+    if !install::installed_present(&state.config, &version) {
+        return Err(AssignError::NotInstalled(version.name()));
     }
 
     server_settings::assign(&state.db, version.name()).await?;
@@ -116,7 +115,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn assign_rejects_known_but_undownloaded_version() {
+    async fn assign_rejects_known_but_uninstalled_version() {
         let (state, _data_dir) = test_state();
         game_versions::insert_version_if_absent(
             &state.db,
@@ -128,7 +127,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             assign_version(&state, "1.22.7").await,
-            Err(AssignError::NotDownloaded(_))
+            Err(AssignError::NotInstalled(_))
         ));
         assert_eq!(assigned_version(&state).await.unwrap(), None);
     }
@@ -154,9 +153,8 @@ mod tests {
         )
         .await
         .unwrap();
-        let tarball = _data_dir.join("downloads/vs_server_linux-x64_1.22.7.tar.gz");
-        std::fs::create_dir_all(tarball.parent().unwrap()).unwrap();
-        std::fs::write(&tarball, b"dummy").unwrap();
+        let folder = _data_dir.join("runners/1.22.7");
+        std::fs::create_dir_all(&folder).unwrap();
         assign_version(&state, "1.22.7").await.unwrap();
         assert_eq!(
             assigned_version(&state).await.unwrap(),
@@ -165,7 +163,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn assign_succeeds_once_tarball_is_on_disk() {
+    async fn assign_succeeds_once_runner_folder_exists() {
         let (state, data_dir) = test_state();
         game_versions::insert_version_if_absent(
             &state.db,
@@ -176,11 +174,9 @@ mod tests {
         .await
         .unwrap();
 
-        // A dummy file is enough: `tarball_present` only checks existence,
-        // like the API's `filePresent` does.
-        let tarball = data_dir.join("downloads/vs_server_linux-x64_1.22.7.tar.gz");
-        std::fs::create_dir_all(tarball.parent().unwrap()).unwrap();
-        std::fs::write(&tarball, b"dummy").unwrap();
+        // A bare folder is enough: `installed_present` only checks
+        // existence, like the API's `folderPresent` does.
+        std::fs::create_dir_all(data_dir.join("runners/1.22.7")).unwrap();
 
         let name = assign_version(&state, "1.22.7").await.unwrap();
         assert_eq!(name, "1.22.7");
@@ -188,5 +184,31 @@ mod tests {
             assigned_version(&state).await.unwrap(),
             Some("1.22.7".to_owned())
         );
+    }
+
+    /// A downloaded tarball alone does not pass the gate: extraction
+    /// happens at download time, so a missing runner folder means the
+    /// version is not usable yet.
+    #[tokio::test]
+    async fn assign_rejects_downloaded_but_unextracted_version() {
+        let (state, data_dir) = test_state();
+        game_versions::insert_version_if_absent(
+            &state.db,
+            "1.22.7".to_owned(),
+            "stable".to_owned(),
+            "manual".to_owned(),
+        )
+        .await
+        .unwrap();
+
+        let tarball = data_dir.join("downloads/vs_server_linux-x64_1.22.7.tar.gz");
+        std::fs::create_dir_all(tarball.parent().unwrap()).unwrap();
+        std::fs::write(&tarball, b"dummy").unwrap();
+
+        assert!(matches!(
+            assign_version(&state, "1.22.7").await,
+            Err(AssignError::NotInstalled(_))
+        ));
+        assert_eq!(assigned_version(&state).await.unwrap(), None);
     }
 }

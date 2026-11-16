@@ -2,6 +2,7 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod install;
 pub mod routes;
 pub mod server_state;
 pub mod state;
@@ -48,23 +49,29 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
 
     std::fs::create_dir_all(&config.data_dir)
         .with_context(|| format!("creating data dir {}", config.data_dir.display()))?;
-    std::fs::create_dir_all(versions::downloads_dir(&config)).with_context(|| {
+    std::fs::create_dir_all(config.downloads_dir()).with_context(|| {
         format!(
             "creating downloads dir {}",
-            versions::downloads_dir(&config).display()
+            config.downloads_dir().display()
         )
     })?;
+    std::fs::create_dir_all(config.runners_dir())
+        .with_context(|| format!("creating runners dir {}", config.runners_dir().display()))?;
 
     let db = db::Db::open(&config.data_dir.join("engrenage.db"))?;
     auth::bootstrap::ensure_bootstrap_admin(&db).await;
 
     let state = AppState::new(config, db).context("building app state")?;
 
-    // Queued/running downloads can only be leftovers from a previous
-    // process; release their slots before anything can claim them.
+    // Queued/running downloads and installations can only be leftovers
+    // from a previous process; release their slots before anything can
+    // claim them.
     versions::recover_interrupted(&state)
         .await
         .context("recovering interrupted downloads")?;
+    install::recover_interrupted(&state)
+        .await
+        .context("recovering interrupted installations")?;
 
     versions::spawn_refresh_loop(state.clone());
 

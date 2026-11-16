@@ -23,5 +23,7 @@ sha2.workspace = true
 downloader = { path = "../downloader" }
 
 [dev-dependencies]
+flate2 = "1"
+tar = "0.4"
 tower.workspace = true
 http-body-util.workspace = true
