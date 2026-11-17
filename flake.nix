@@ -58,6 +58,7 @@
               # Extra deps
               pkg-config
               clang
+              dotnet-runtime_10
             ];
           };
         }
