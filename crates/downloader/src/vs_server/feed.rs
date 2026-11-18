@@ -4,7 +4,7 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-use crate::server::version::GameVersion;
+use crate::vs_server::version::GameVersion;
 
 /// Public, unauthenticated endpoint listing all game versions.
 pub const DEFAULT_FEED_URL: &str = "https://mods.vintagestory.at/api/gameversions";
