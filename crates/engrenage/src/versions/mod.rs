@@ -59,7 +59,7 @@ pub fn tarball_present(config: &Config, version: &GameVersion) -> bool {
 /// Feed failures are fatal for the refresh; the loop logs them and retries
 /// on the next tick.
 pub async fn refresh(state: &AppState) -> Result<usize> {
-    let versions = state.downloader.refresh_versions().await?;
+    let versions = state.services.downloader.refresh_versions().await?;
 
     state::record_feed_versions(state, &versions).await?;
 
@@ -175,7 +175,7 @@ async fn run_download(state: AppState, version: GameVersion, name: String) {
         }
     };
 
-    match state.downloader.download(&version, progress).await {
+    match state.services.downloader.download(&version, progress).await {
         Ok(record) => {
             if let Err(err) =
                 state::mark_download_done(&state, &name, record.bytes as i64, record.sha256).await
