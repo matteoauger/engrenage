@@ -54,3 +54,18 @@ export interface VersionsResponse {
 export interface AssignedVersionResponse {
     version: string | null
 }
+
+/** The server process lifecycle states (lowercase in the JSON). */
+export type ServerState =
+    'stopped' | 'starting' | 'running' | 'stopping' | 'failed' | 'unknown'
+
+/** Response of `GET`/`POST` on `/api/server/status|start|stop|restart`. */
+export interface ServerStatusResponse {
+    state: ServerState
+    assignedVersion: string | null
+    pid: number | null
+    /** Milliseconds since process start; `null` when not running. */
+    uptimeMs: number | null
+    /** Short technical failure detail (e.g. an exit status), when failed. */
+    detail: string | null
+}

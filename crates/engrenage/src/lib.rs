@@ -4,9 +4,9 @@ pub mod db;
 pub mod error;
 pub mod install;
 pub mod routes;
-pub mod server_state;
 pub mod state;
 pub mod versions;
+pub mod vsserver;
 
 use std::path::PathBuf;
 

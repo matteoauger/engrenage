@@ -1,0 +1,361 @@
+//! Server lifecycle integration tests: the dashboard's server controls
+//! (`/api/server/status|start|stop|restart`) plus the running-state guards
+//! on assignment and deletion, driven through the public API against the
+//! fake Vintage Story server fixture.
+//!
+//! See docs/plans/m1/09-dashboard-controls.md (§8) for the acceptance list.
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+
+mod common;
+
+use common::{TestApp, app_with_session, body_string, send};
+
+const FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../scripts/fixtures/fake-vs-server.sh"
+);
+
+/// App wired to the fake fixture (short stop timeout so tests run fast) +
+/// a seeded admin session.
+async fn lifecycle_app() -> (TestApp, String) {
+    let server = engrenage::config::ServerConfig {
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..engrenage::config::ServerConfig::default()
+    };
+    // A throwaway upstream base: lifecycle tests never hit the network.
+    app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await
+}
+
+/// Same, with the fixture in hang mode: SIGINT is ignored, so a stop stays
+/// in its graceful window until SIGKILL escalation — the case where status
+/// reads used to block on the slot for the whole window.
+async fn hanging_app() -> (TestApp, String) {
+    let server = engrenage::config::ServerConfig {
+        stop_timeout_secs: 2,
+        child_command: Some(vec![
+            FIXTURE.to_owned(),
+            "--fake-mode".to_owned(),
+            "hang".to_owned(),
+        ]),
+        ..engrenage::config::ServerConfig::default()
+    };
+    app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await
+}
+
+/// Insert a game version row and create its (empty) runner folder, so the
+/// assignment + launch gates pass. The fixture is launched through
+/// `child_command`, so the folder does not need a real executable.
+async fn assign_version(app: &TestApp, cookie: &str, version: &str) {
+    app.db
+        .with_conn({
+            let version = version.to_owned();
+            move |conn| {
+                conn.execute(
+                    "INSERT OR IGNORE INTO game_versions (name, channel, source, discovered_at)
+                     VALUES (?1, 'stable', 'manual', 0)",
+                    [version],
+                )
+                .unwrap();
+                Ok(())
+            }
+        })
+        .await
+        .unwrap();
+    std::fs::create_dir_all(app.data_dir.join("runners").join(version)).unwrap();
+
+    let response = send(
+        app.router.clone(),
+        "PUT",
+        "/api/server/version",
+        Some(json!({ "version": version }).to_string()),
+        Some(cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+/// GET /api/server/status, parsed.
+async fn get_status(app: &TestApp, cookie: &str) -> Value {
+    let response = send(
+        app.router.clone(),
+        "GET",
+        "/api/server/status",
+        None,
+        Some(cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    serde_json::from_str(&body_string(response).await).expect("status body")
+}
+
+/// POST to a lifecycle endpoint, parsed.
+async fn lifecycle(app: &TestApp, cookie: &str, action: &str) -> (StatusCode, Value) {
+    let response = send(
+        app.router.clone(),
+        "POST",
+        &format!("/api/server/{action}"),
+        None,
+        Some(cookie),
+    )
+    .await;
+    let status = response.status();
+    let body = serde_json::from_str(&body_string(response).await).expect("action body");
+    (status, body)
+}
+
+/// Poll /api/server/status until `state` reaches `target` (bounded).
+async fn wait_for_state(app: &TestApp, cookie: &str, target: &str, iterations: usize) -> Value {
+    for _ in 0..iterations {
+        let status = get_status(app, cookie).await;
+        if status["state"] == target {
+            return status;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!(
+        "state never reached '{target}': {}",
+        get_status(app, cookie).await
+    );
+}
+
+#[tokio::test]
+async fn status_with_nothing_assigned_is_stopped_and_null() {
+    let (app, cookie) = lifecycle_app().await;
+    let status = get_status(&app, &cookie).await;
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["assignedVersion"], Value::Null);
+}
+
+#[tokio::test]
+async fn start_without_assigned_version_is_rejected() {
+    let (app, cookie) = lifecycle_app().await;
+    let (status, body) = lifecycle(&app, &cookie, "start").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "server_not_configured");
+}
+
+#[tokio::test]
+async fn start_stop_stop_cycle() {
+    let (app, cookie) = lifecycle_app().await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    let (status, body) = lifecycle(&app, &cookie, "start").await;
+    assert_eq!(status, StatusCode::OK, "start body: {body}");
+    assert_eq!(body["state"], "running");
+
+    let running = wait_for_state(&app, &cookie, "running", 40).await;
+    assert!(running["pid"].as_u64().unwrap() > 0, "{running}");
+    assert!(running["assignedVersion"] == "1.22.7", "{running}");
+
+    let (status, body) = lifecycle(&app, &cookie, "stop").await;
+    assert_eq!(status, StatusCode::OK, "stop body: {body}");
+    assert_eq!(body["state"], "stopped");
+
+    // Stopping again is a 409, not a silent no-op.
+    let (status, body) = lifecycle(&app, &cookie, "stop").await;
+    assert_eq!(status, StatusCode::CONFLICT, "second stop body: {body}");
+    assert_eq!(body["code"], "server_not_running");
+}
+
+#[tokio::test]
+async fn restart_cycles_back_to_running() {
+    let (app, cookie) = lifecycle_app().await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    lifecycle(&app, &cookie, "start").await;
+    wait_for_state(&app, &cookie, "running", 40).await;
+
+    let (status, body) = lifecycle(&app, &cookie, "restart").await;
+    assert_eq!(status, StatusCode::OK, "restart body: {body}");
+    assert_eq!(body["state"], "running");
+
+    wait_for_state(&app, &cookie, "running", 40).await;
+    lifecycle(&app, &cookie, "stop").await;
+}
+
+#[tokio::test]
+async fn start_while_running_is_rejected() {
+    let (app, cookie) = lifecycle_app().await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    lifecycle(&app, &cookie, "start").await;
+    wait_for_state(&app, &cookie, "running", 40).await;
+
+    let (status, body) = lifecycle(&app, &cookie, "start").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "server_running");
+
+    lifecycle(&app, &cookie, "stop").await;
+}
+
+#[tokio::test]
+async fn assign_while_running_is_rejected() {
+    let (app, cookie) = lifecycle_app().await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    lifecycle(&app, &cookie, "start").await;
+    wait_for_state(&app, &cookie, "running", 40).await;
+
+    app.db
+        .with_conn(|conn| {
+            conn.execute(
+                "INSERT OR IGNORE INTO game_versions (name, channel, source, discovered_at)
+                 VALUES ('1.22.0', 'stable', 'manual', 0)",
+                [],
+            )
+            .unwrap();
+            Ok(())
+        })
+        .await
+        .unwrap();
+    std::fs::create_dir_all(app.data_dir.join("runners/1.22.0")).unwrap();
+
+    let response = send(
+        app.router.clone(),
+        "PUT",
+        "/api/server/version",
+        Some(json!({ "version": "1.22.0" }).to_string()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = serde_json::from_str::<Value>(&body_string(response).await).unwrap();
+    assert_eq!(body["code"], "server_running");
+
+    lifecycle(&app, &cookie, "stop").await;
+}
+
+#[tokio::test]
+async fn delete_assigned_version_while_running_is_rejected() {
+    let (app, cookie) = lifecycle_app().await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    lifecycle(&app, &cookie, "start").await;
+    wait_for_state(&app, &cookie, "running", 40).await;
+
+    let response = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = serde_json::from_str::<Value>(&body_string(response).await).unwrap();
+    assert_eq!(body["code"], "server_running");
+
+    lifecycle(&app, &cookie, "stop").await;
+}
+
+#[tokio::test]
+async fn lifecycle_actions_are_audited() {
+    let (app, cookie) = lifecycle_app().await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    lifecycle(&app, &cookie, "start").await;
+    wait_for_state(&app, &cookie, "running", 40).await;
+    lifecycle(&app, &cookie, "stop").await;
+    lifecycle(&app, &cookie, "restart").await; // NotRunning — not audited.
+
+    let rows: Vec<(String, String)> = app
+        .db
+        .with_conn(|conn| {
+            let mut stmt =
+                conn.prepare("SELECT event, username FROM audit_log WHERE event LIKE 'server_%'")?;
+            let rows = stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .await
+        .unwrap();
+
+    let events: Vec<&str> = rows.iter().map(|(event, _)| event.as_str()).collect();
+    assert_eq!(events, ["server_start", "server_stop"]);
+    assert!(
+        rows.iter().all(|(_, username)| username == "admin"),
+        "{rows:?}"
+    );
+}
+
+/// While a stop is inside its graceful window, status reads must report
+/// `stopping` promptly instead of hanging on the slot mutex for the whole
+/// stop timeout (which used to pin async runtime workers).
+#[tokio::test]
+async fn status_reports_stopping_while_stop_is_in_flight() {
+    let (app, cookie) = hanging_app().await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    lifecycle(&app, &cookie, "start").await;
+    wait_for_state(&app, &cookie, "running", 40).await;
+
+    // The stop stays in flight for the graceful window (2s) in hang mode.
+    let stop_router = app.router.clone();
+    let stop_cookie = cookie.clone();
+    let stop_task = tokio::spawn(async move {
+        send(
+            stop_router,
+            "POST",
+            "/api/server/stop",
+            None,
+            Some(&stop_cookie),
+        )
+        .await
+    });
+
+    // Every status read must return quickly, and `stopping` must show up
+    // well before the stop completes.
+    let began = std::time::Instant::now();
+    let mut stopping = false;
+    while began.elapsed() < std::time::Duration::from_millis(1500) {
+        let call_began = std::time::Instant::now();
+        let status = get_status(&app, &cookie).await;
+        let call_elapsed = call_began.elapsed();
+        assert!(
+            call_elapsed < std::time::Duration::from_millis(500),
+            "status read blocked for {call_elapsed:?} during the stop window"
+        );
+        if status["state"] == "stopping" {
+            stopping = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(
+        stopping,
+        "state never showed 'stopping' during the stop window"
+    );
+
+    let response = stop_task.await.expect("stop task joins");
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn status_is_honest_after_external_death() {
+    let (app, cookie) = lifecycle_app().await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    lifecycle(&app, &cookie, "start").await;
+    let running = wait_for_state(&app, &cookie, "running", 40).await;
+
+    // Kill the fixture's child out-of-band, through its pid.
+    let pid = running["pid"].as_u64().unwrap();
+    nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(pid as i32),
+        nix::sys::signal::Signal::SIGKILL,
+    )
+    .ok();
+
+    // An externally killed child is a `failed` state (unexpected exit), not
+    // a graceful stop — but never a stale `running`.
+    wait_for_state(&app, &cookie, "failed", 40).await;
+
+    // The finalized session lets the manager start again cleanly.
+    let (start_status, _) = lifecycle(&app, &cookie, "start").await;
+    assert_eq!(start_status, StatusCode::OK);
+    lifecycle(&app, &cookie, "stop").await;
+}

@@ -11,19 +11,7 @@ use downloader::GameVersion;
 use crate::db::{game_versions, server_settings};
 use crate::install;
 use crate::state::AppState;
-
-/// Why a version could not be assigned; mapped to HTTP by the routes.
-#[derive(Debug, thiserror::Error)]
-pub enum AssignError {
-    #[error("invalid version '{0}'")]
-    Invalid(String),
-    #[error("unknown version '{0}'")]
-    Unknown(String),
-    #[error("version '{0}' is not extracted")]
-    NotInstalled(String),
-    #[error(transparent)]
-    Internal(#[from] anyhow::Error),
-}
+use crate::vsserver::error::AssignError;
 
 /// The currently assigned version, or `None`. A stored name that no longer
 /// parses is treated (and logged) as unassigned — the key is only written
@@ -54,6 +42,13 @@ pub async fn assign_version(state: &AppState, version_name: &str) -> Result<Stri
 
     if !install::installed_present(&state.config, &version) {
         return Err(AssignError::NotInstalled(version.name()));
+    }
+
+    // The runner folder the server would launch from is only resolved at
+    // start time; switching while it runs would leave the unit pointing at
+    // a different version than the running process.
+    if state.server.is_busy() {
+        return Err(AssignError::Running);
     }
 
     server_settings::assign(&state.db, version.name()).await?;

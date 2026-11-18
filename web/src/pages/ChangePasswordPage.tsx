@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiPost, ApiError } from '../api/client'
+import { endpoints } from '../api/endpoints'
 import { localizeApiError } from '../api/errors'
 import {
     FullScreenLoading,
@@ -59,7 +60,7 @@ export function ChangePasswordPage() {
         setPending(true)
         setError(null)
         try {
-            await apiPost('/api/auth/change-password', {
+            await apiPost(endpoints.auth.changePassword, {
                 currentPassword,
                 newPassword,
             })

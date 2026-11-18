@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiDelete, apiGet } from '../../api/client'
+import { endpoints } from '../../api/endpoints'
 import type {
     AssignedVersionResponse,
     VersionInfo,
@@ -50,11 +51,12 @@ export function HousekeepingPanel() {
 
     const versionsQuery = useQuery({
         queryKey: ['versions'],
-        queryFn: () => apiGet<VersionsResponse>('/api/versions'),
+        queryFn: () => apiGet<VersionsResponse>(endpoints.versions.list),
     })
     const assignedQuery = useQuery({
         queryKey: ['server-version'],
-        queryFn: () => apiGet<AssignedVersionResponse>('/api/server/version'),
+        queryFn: () =>
+            apiGet<AssignedVersionResponse>(endpoints.server.assignedVersion),
     })
 
     const assigned = assignedQuery.data?.version ?? null
@@ -83,9 +85,7 @@ export function HousekeepingPanel() {
     async function deleteOne(name: string) {
         setBusy(true)
         try {
-            await apiDelete(
-                `/api/versions/${encodeURIComponent(name)}/download`
-            )
+            await apiDelete(endpoints.versions.download(name))
             push({
                 variant: 'success',
                 title: t('housekeeping.deleteSuccessToast', { version: name }),
@@ -110,9 +110,7 @@ export function HousekeepingPanel() {
             let firstFailure: string | null = null
             for (const version of targets) {
                 try {
-                    await apiDelete(
-                        `/api/versions/${encodeURIComponent(version.name)}/download`
-                    )
+                    await apiDelete(endpoints.versions.download(version.name))
                     removed++
                 } catch {
                     firstFailure ??= version.name

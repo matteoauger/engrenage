@@ -17,6 +17,10 @@ use crate::db::{game_versions, installations};
 use crate::install;
 use crate::state::AppState;
 
+use self::error::{DeleteTarballError, StartDownloadError};
+
+pub mod error;
+
 /// Progress rows are persisted at most once per this many bytes.
 const PROGRESS_CHUNK: u64 = 1_000_000;
 
@@ -68,32 +72,6 @@ pub async fn refresh(state: &AppState) -> Result<usize> {
 
     tracing::info!(count = versions.len(), "version feed refreshed");
     Ok(versions.len())
-}
-
-/// Why a download could not be started; mapped to HTTP status by the
-/// routes.
-#[derive(Debug, thiserror::Error)]
-pub enum StartDownloadError {
-    #[error("invalid version '{0}'")]
-    InvalidVersion(String),
-    #[error("download already queued or running")]
-    AlreadyRunning,
-    #[error(transparent)]
-    Internal(#[from] anyhow::Error),
-}
-
-/// Why a downloaded tarball could not be deleted; mapped to HTTP by the
-/// routes.
-#[derive(Debug, thiserror::Error)]
-pub enum DeleteTarballError {
-    #[error("invalid version '{0}'")]
-    InvalidVersion(String),
-    #[error("no download for this version")]
-    NotFound,
-    #[error("download already queued or running")]
-    InFlight,
-    #[error(transparent)]
-    Internal(#[from] anyhow::Error),
 }
 
 /// Remove a downloaded tarball *together with* its runner folder and
@@ -231,7 +209,7 @@ async fn run_download(state: AppState, version: GameVersion, name: String) {
             // the install lifecycle reports progress independently.
             if let Err(err) = install::start_install(&state, &name).await {
                 match err {
-                    install::StartInstallError::AlreadyRunning => {
+                    install::error::StartInstallError::AlreadyRunning => {
                         tracing::debug!(version = %name, "installation already in flight");
                     }
                     err => {

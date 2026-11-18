@@ -5,6 +5,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleArrowUp } from '@fortawesome/free-solid-svg-icons'
 
 import { apiGet, apiPost, apiPut } from '../../api/client'
+import { endpoints } from '../../api/endpoints'
 import type { AssignedVersionResponse, VersionsResponse } from '../../api/types'
 import { localizeKnownApiError } from '../../api/errors'
 import { compareVersionNames } from '../../lib/version'
@@ -47,14 +48,15 @@ export function ServerVersionPanel() {
 
     const assignedQuery = useQuery({
         queryKey: ['server-version'],
-        queryFn: () => apiGet<AssignedVersionResponse>('/api/server/version'),
+        queryFn: () =>
+            apiGet<AssignedVersionResponse>(endpoints.server.assignedVersion),
     })
 
     const assigned = assignedQuery.data?.version ?? null
 
     const versionsQuery = useQuery({
         queryKey: ['versions'],
-        queryFn: () => apiGet<VersionsResponse>('/api/versions'),
+        queryFn: () => apiGet<VersionsResponse>(endpoints.versions.list),
         // While any download or install is in flight, keep progress fresh:
         // the version panel shows both and housekeeping refuses in-flight
         // deletions.
@@ -188,10 +190,7 @@ export function ServerVersionPanel() {
         if (!selectedVersion) return
         setDownloadPending(true)
         try {
-            await apiPost(
-                `/api/versions/${encodeURIComponent(selectedVersion)}/download`,
-                {}
-            )
+            await apiPost(endpoints.versions.download(selectedVersion), {})
             // The download row is inserted synchronously server-side; a
             // refetch picks it up so the button locks on `queued` at once.
             await queryClient.invalidateQueries({ queryKey: ['versions'] })
@@ -235,7 +234,9 @@ export function ServerVersionPanel() {
         setConfirmDowngrade(false)
         setSavePending(true)
         try {
-            await apiPut('/api/server/version', { version: selectedVersion })
+            await apiPut(endpoints.server.assignedVersion, {
+                version: selectedVersion,
+            })
             push({
                 variant: 'success',
                 title: t('config.saveSuccessToast', {

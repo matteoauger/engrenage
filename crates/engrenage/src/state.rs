@@ -4,6 +4,7 @@ use anyhow::Context;
 
 use crate::config::Config;
 use crate::db::Db;
+use crate::vsserver::ServerManager;
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -12,6 +13,8 @@ pub struct AppState {
     pub db: Arc<Db>,
     /// Version discovery + tarball downloads (see `versions`).
     pub downloader: Arc<downloader::Downloader>,
+    /// The running game server process (see `vsserver::server_manager`).
+    pub server: Arc<ServerManager>,
 }
 
 impl AppState {
@@ -22,6 +25,7 @@ impl AppState {
             config: Arc::new(config),
             db: Arc::new(db),
             downloader: Arc::new(downloader),
+            server: Arc::new(ServerManager::new()),
         })
     }
 }

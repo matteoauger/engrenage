@@ -45,8 +45,10 @@ export default defineConfig({
         // workspace root first. The data dir goes through a throwaway config
         // file (no --data-dir flag; config file discovery is a real code path).
         // ENGRENAGE_BOOTSTRAP_PASSWORD gives the suite a known admin account
-        // (default flow stays random).
-        command: `cd .. && rm -rf ${dataDir} && printf 'data_dir = "%s"\\n' ${dataDir} > /tmp/engrenage-e2e.toml && npm run build -w web && cargo build --bin engrenage && ENGRENAGE_BOOTSTRAP_PASSWORD=engrenage-e2e-password ./target/debug/engrenage --config /tmp/engrenage-e2e.toml --listen 127.0.0.1:${PORT}`,
+        // (default flow stays random). The `[server]` section points the
+        // lifecycle at the fake fixture, so the server controls are
+        // exercised without the real game binary or a .NET runtime.
+        command: `cd .. && rm -rf ${dataDir} && printf 'data_dir = "%s"\\n\\n[server]\\nstop_timeout_secs = 2\\nchild_command = ["scripts/fixtures/fake-vs-server.sh"]\\n' ${dataDir} > /tmp/engrenage-e2e.toml && npm run build -w web && cargo build --bin engrenage && ENGRENAGE_BOOTSTRAP_PASSWORD=engrenage-e2e-password ./target/debug/engrenage --config /tmp/engrenage-e2e.toml --listen 127.0.0.1:${PORT}`,
         url: `${baseURL}/health`,
         reuseExistingServer: !process.env.CI,
         // Generous ceiling for cold CI caches: the command chains the Vite

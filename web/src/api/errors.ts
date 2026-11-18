@@ -22,6 +22,9 @@ const ERROR_KEY_BY_CODE: Record<string, string> = {
     version_not_downloaded: 'errors.versionNotDownloaded',
     version_not_installed: 'errors.versionNotInstalled',
     version_in_use: 'errors.versionInUse',
+    server_running: 'errors.serverRunning',
+    server_not_running: 'errors.serverNotRunning',
+    server_not_configured: 'errors.serverNotConfigured',
 }
 
 /**

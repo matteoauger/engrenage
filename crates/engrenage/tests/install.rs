@@ -6,19 +6,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::{
-    Router,
-    body::Body,
-    extract::Path as AxumPath,
-    http::{Request, StatusCode, header},
-    response::IntoResponse,
-    routing::get,
+    Router, extract::Path as AxumPath, http::StatusCode, response::IntoResponse, routing::get,
 };
 use serde_json::json;
-use tower::ServiceExt;
 
 mod common;
 
-use common::{TestApp, body_string, test_app_with_config};
+use common::{TestApp, body_string};
 
 /// Build a small real tar.gz whose single entry is `credits.txt` with
 /// `marker` as content — distinct markers let tests verify which archive
@@ -97,56 +91,9 @@ async fn mock_upstream(corrupt_first: Option<Arc<AtomicBool>>) -> String {
 async fn app_with_session(base: String, runners_dir: Option<String>) -> (TestApp, String) {
     let server = engrenage::config::ServerConfig {
         runners_dir: runners_dir.map(std::path::PathBuf::from),
+        ..engrenage::config::ServerConfig::default()
     };
-    let config = engrenage::config::Config {
-        downloader: engrenage::config::DownloaderConfig {
-            feed_url: format!("{base}/feed"),
-            cdn_base_url: base.clone(),
-            ..engrenage::config::DownloaderConfig::default()
-        },
-        server,
-        ..engrenage::config::Config::default()
-    };
-    let app = test_app_with_config(config);
-
-    let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
-    let db = app.db.clone();
-    db.with_conn(move |conn| {
-        conn.execute(
-            "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
-             VALUES ('admin', ?1, 0, 0)",
-            [&hash],
-        )
-        .unwrap();
-        Ok(())
-    })
-    .await
-    .unwrap();
-
-    let login = send(
-        app.router.clone(),
-        "POST",
-        "/api/auth/login",
-        Some(json!({"username": "admin", "password": "correct-horse"}).to_string()),
-        None,
-    )
-    .await;
-    assert_eq!(login.status(), StatusCode::OK);
-    let cookie = login
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .find_map(|value| {
-            let value = value.to_str().ok()?;
-            let rest = value.strip_prefix("engrenage_session=")?;
-            Some(format!(
-                "engrenage_session={}",
-                rest.split(';').next().unwrap_or_default()
-            ))
-        })
-        .expect("session cookie");
-
-    (app, cookie)
+    common::app_with_session(base, Some(server)).await
 }
 
 async fn send(
@@ -156,15 +103,7 @@ async fn send(
     body: Option<String>,
     cookie: Option<&str>,
 ) -> axum::response::Response {
-    let mut builder = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(header::CONTENT_TYPE, "application/json");
-    if let Some(cookie) = cookie {
-        builder = builder.header(header::COOKIE, cookie);
-    }
-    let body = Body::from(body.unwrap_or_default());
-    router.oneshot(builder.body(body).unwrap()).await.unwrap()
+    common::send(router, method, uri, body, cookie).await
 }
 
 /// Download `version` and wait until the download row reaches `done`.

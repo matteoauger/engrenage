@@ -2,7 +2,9 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { apiGet, ApiError } from '../api/client'
+import { endpoints } from '../api/endpoints'
 import { useToast } from '../components/toast'
+import { ServerStatusCard } from '../components/dashboard/ServerStatusCard'
 import { cn } from '../lib/cn'
 
 interface HealthResponse {
@@ -30,7 +32,7 @@ export function Dashboard() {
 
     const health = useQuery({
         queryKey: ['health'],
-        queryFn: () => apiGet<HealthResponse>('/health'),
+        queryFn: () => apiGet<HealthResponse>(endpoints.health),
         retry: 1,
     })
 
@@ -81,11 +83,7 @@ export function Dashboard() {
                     )}
                 </StatusCard>
 
-                <StatusCard title={t('dashboard.serverCard')}>
-                    <span className="text-sm text-text-muted">
-                        {t('dashboard.serverPlaceholder')}
-                    </span>
-                </StatusCard>
+                <ServerStatusCard title={t('dashboard.serverCard')} />
 
                 <StatusCard title={t('dashboard.playersCard')}>
                     <span className="text-sm text-text-muted">

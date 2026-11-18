@@ -14,21 +14,13 @@ use crate::config::Config;
 use crate::db::installations;
 use crate::state::AppState;
 
+use self::error::StartInstallError;
+
+pub mod error;
+
 /// Whether `version` is extracted into its runner folder right now.
 pub fn installed_present(config: &Config, version: &GameVersion) -> bool {
     config.runner_folder(version).is_dir()
-}
-
-/// Why an installation could not be started; mapped to HTTP status by
-/// the routes.
-#[derive(Debug, thiserror::Error)]
-pub enum StartInstallError {
-    #[error("invalid version '{0}'")]
-    InvalidVersion(String),
-    #[error("installation already queued or running")]
-    AlreadyRunning,
-    #[error(transparent)]
-    Internal(#[from] anyhow::Error),
 }
 
 /// Claim the installation slot for a version and start the background

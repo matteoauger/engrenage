@@ -46,10 +46,15 @@ pub fn build_router(state: AppState) -> Router {
         )
         .nest(
             "/server",
-            Router::new().route(
-                "/version",
-                get(server_handlers::get_assigned_version).put(server_handlers::assign_version),
-            ),
+            Router::new()
+                .route("/status", get(server_handlers::status))
+                .route("/start", post(server_handlers::start))
+                .route("/stop", post(server_handlers::stop))
+                .route("/restart", post(server_handlers::restart))
+                .route(
+                    "/version",
+                    get(server_handlers::get_assigned_version).put(server_handlers::assign_version),
+                ),
         )
         .fallback(api_fallback)
         .layer(axum::middleware::from_fn_with_state(

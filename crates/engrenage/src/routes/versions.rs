@@ -17,9 +17,10 @@ use crate::db::game_versions::{self, DownloadRow, GameVersionRow};
 use crate::db::installations::{self, InstallationRow};
 use crate::error::{AppError, ErrorCode};
 use crate::install;
-use crate::server_state;
 use crate::state::AppState;
-use crate::versions::{self, DeleteTarballError, StartDownloadError};
+use crate::versions;
+use crate::versions::error::{DeleteTarballError, StartDownloadError};
+use crate::vsserver::server_state;
 
 /// One entry of `GET /api/versions`.
 #[derive(Serialize)]
@@ -203,6 +204,14 @@ pub async fn delete_download(
     // than failing on it.
     let assigned = server_state::assigned_version(&state).await?;
     if assigned.as_deref() == Some(version.as_str()) {
+        // Deleting the assigned version is doubly refused while the server
+        // is running: the error names the action to take first.
+        if state.server.is_busy() {
+            return Err(AppError::Conflict(
+                ErrorCode::ServerRunning,
+                format!("stop the server before deleting version '{version}'"),
+            ));
+        }
         return Err(AppError::Conflict(
             ErrorCode::VersionInUse,
             format!("version '{version}' is the assigned server version"),

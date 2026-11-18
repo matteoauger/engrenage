@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiPost } from '../api/client'
+import { endpoints } from '../api/endpoints'
 import { localizeApiError } from '../api/errors'
 import { useMe } from '../hooks/useMe'
 import { LanguageSwitcher } from '../components/language/LanguageSwitcher'
@@ -41,7 +42,7 @@ export function LoginPage() {
         setPending(true)
         setError(null)
         try {
-            await apiPost('/api/auth/login', { username, password })
+            await apiPost(endpoints.auth.login, { username, password })
             await queryClient.invalidateQueries({ queryKey: ['me'] })
             navigate(from, { replace: true })
         } catch (err) {

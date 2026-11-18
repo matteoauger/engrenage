@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBars } from '@fortawesome/free-solid-svg-icons'
 import { apiPost } from '../../api/client'
+import { endpoints } from '../../api/endpoints'
 import { cn } from '../../lib/cn'
 import { useMe } from '../../hooks/useMe'
 import { LanguageSwitcher } from '../language/LanguageSwitcher'
@@ -151,7 +152,7 @@ function UserBox() {
 
     async function logout() {
         try {
-            await apiPost('/api/auth/logout', {})
+            await apiPost(endpoints.auth.logout, {})
         } finally {
             await queryClient.invalidateQueries({ queryKey: ['me'] })
             navigate('/login', { replace: true })

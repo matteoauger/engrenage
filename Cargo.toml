@@ -32,6 +32,9 @@ argon2 = "0.6"
 rand = "0.10"
 sha2 = "0.11"
 
+# system
+nix = { version = "0.32.0", features = ["process", "signal"] }
+
 # test-only, shared
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
