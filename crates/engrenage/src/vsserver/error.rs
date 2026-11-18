@@ -1,7 +1,7 @@
 //! Errors of the server lifecycle and assignment features, mapped to HTTP
 //! status by the routes.
 
-use server::error::ServerError;
+use gameserver::error::ServerError;
 
 /// Why a lifecycle operation failed; mapped to HTTP by the routes.
 #[derive(Debug, thiserror::Error)]

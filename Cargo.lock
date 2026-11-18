@@ -458,13 +458,13 @@ dependencies = [
  "db",
  "downloader",
  "flate2",
+ "gameserver",
  "http-body-util",
  "nix",
  "rand 0.10.3",
  "rust-embed",
  "serde",
  "serde_json",
- "server",
  "sha2",
  "tar",
  "thiserror",
@@ -610,6 +610,15 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "gameserver"
+version = "0.1.0"
+dependencies = [
+ "nix",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]
@@ -1590,15 +1599,6 @@ dependencies = [
  "itoa",
  "ryu",
  "serde",
-]
-
-[[package]]
-name = "server"
-version = "0.1.0"
-dependencies = [
- "nix",
- "tempfile",
- "thiserror",
 ]
 
 [[package]]

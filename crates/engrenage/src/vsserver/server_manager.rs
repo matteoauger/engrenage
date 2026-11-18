@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use anyhow::Context;
 use downloader::GameVersion;
-use server::config::ServerConfig as LaunchConfig;
-use server::process::{ChildServerProcess, ServerProcess, ServerStatus};
+use gameserver::config::ServerConfig as LaunchConfig;
+use gameserver::process::{ChildServerProcess, ServerProcess, ServerStatus};
 use tokio::task::spawn_blocking;
 
 use crate::install;

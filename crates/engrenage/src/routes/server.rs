@@ -18,7 +18,7 @@ use crate::state::AppState;
 use crate::vsserver::error::{AssignError, ManagerError};
 use crate::vsserver::server_state;
 use db::audit;
-use server::process::ServerStatus;
+use gameserver::process::ServerStatus;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

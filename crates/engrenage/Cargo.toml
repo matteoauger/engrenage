@@ -21,7 +21,7 @@ rand.workspace = true
 sha2.workspace = true
 db = { path = "../db" }
 downloader = { path = "../downloader" }
-server = { path = "../server" }
+gameserver = { path = "../gameserver" }
 
 [dev-dependencies]
 flate2 = "1"

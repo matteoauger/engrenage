@@ -1,6 +1,6 @@
-/// Represents the configuration of the VintageStory server
+/// Represents the configuration of the game server
 pub struct ServerConfig {
-    /// (VintageStory Server) Port override, defaults to 42420
+    /// Port override, defaults to 42420
     pub port: Option<u16>,
 
     /// Directory of the runner (ie. server executable)
@@ -8,7 +8,7 @@ pub struct ServerConfig {
     /// executable.
     pub runner_dir: String,
 
-    /// Data directory of the server (not engrenage).
+    /// Data directory of the server.
     pub data_dir: String,
 
     /// Launch argv override (program + arguments). When set, the manager

@@ -4,9 +4,9 @@
 //! These implement the ST1 acceptance list from docs/plans/m1/02-serverprocess.md:
 //! the real game binary is never needed.
 
-use server::config::ServerConfig;
-use server::error::ServerError;
-use server::process::{ChildServerProcess, ServerProcess, ServerStatus};
+use gameserver::config::ServerConfig;
+use gameserver::error::ServerError;
+use gameserver::process::{ChildServerProcess, ServerProcess, ServerStatus};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
