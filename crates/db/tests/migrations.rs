@@ -3,8 +3,8 @@
 //! `db::migrate::MIGRATIONS` batches verbatim, so no schema SQL is
 //! duplicated here.
 
-use engrenage::db::migrate::MIGRATIONS;
-use engrenage::db::{Db, game_versions, server_settings};
+use db::migrate::MIGRATIONS;
+use db::{Db, game_versions, server_settings};
 
 fn temp_db_path(label: &str) -> std::path::PathBuf {
     let nanos = std::time::SystemTime::now()

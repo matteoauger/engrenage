@@ -4,7 +4,7 @@
 use anyhow::Context;
 use rusqlite::params;
 
-use crate::db::{Db, unix_now};
+use crate::{Db, unix_now};
 
 pub async fn record(db: &Db, event: &str, username: &str, detail: Option<String>) {
     let at = unix_now();

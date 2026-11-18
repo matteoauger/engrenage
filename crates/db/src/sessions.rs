@@ -1,10 +1,11 @@
 //! Session table repository: the only module containing session SQL, plus
 //! the session-lifetime policy it enforces (sliding 72h window, hard 7d cap).
+//! The policy re-exports live in the consuming crates' state façades.
 
 use anyhow::{Context, Result};
 use rusqlite::params;
 
-use crate::db::{Db, unix_now};
+use crate::{Db, unix_now};
 
 /// Session lifetime policy: activity keeps a session alive for up to 72h
 /// (sliding), but never beyond 7 days after creation (hard cap).

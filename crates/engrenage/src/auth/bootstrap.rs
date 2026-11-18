@@ -3,7 +3,8 @@
 use rand::distr::{Alphanumeric, SampleString};
 
 use crate::auth::blocking;
-use crate::db::{self, Db, accounts, audit};
+use crate::auth::state;
+use db::{Db, unix_now};
 
 /// Create the default admin account when none exists (first boot).
 ///
@@ -13,7 +14,7 @@ use crate::db::{self, Db, accounts, audit};
 /// way. Crypto failures degrade gracefully: the server boots without an
 /// admin account instead of crashing.
 pub async fn ensure_bootstrap_admin(db: &Db) {
-    let account_count = match accounts::count(db).await {
+    let account_count = match state::count_accounts(db).await {
         Ok(count) => count,
         Err(err) => {
             tracing::error!(error = ?err, "could not count accounts, skipping admin bootstrap");
@@ -47,10 +48,10 @@ pub async fn ensure_bootstrap_admin(db: &Db) {
 
     match blocking::hash_password(password).await {
         Ok(hash) => {
-            let now = db::unix_now();
-            match accounts::insert_admin(db, hash, now).await {
+            let now = unix_now();
+            match state::insert_bootstrap_admin(db, hash, now).await {
                 Ok(()) => {
-                    audit::record(db, "bootstrap", "admin", None).await;
+                    state::record_event(db, "bootstrap", "admin", None).await;
                     tracing::info!(
                         "default admin account created (password change forced at first login)"
                     );

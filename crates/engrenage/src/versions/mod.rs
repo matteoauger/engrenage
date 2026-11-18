@@ -1,10 +1,14 @@
 //! Version discovery + server-tarball download orchestration.
 //!
 //! Sits between the routes and the stores: the `downloader` crate does
-//! the HTTP work, `db::game_versions` persists the download lifecycle.
-//! A finished download hands the tarball to `install` for extraction
-//! into the runner folder; housekeeping deletes both sides together.
+//! the HTTP work, `state` owns every db interaction (the `db` crate
+//! persists the download lifecycle) and `install` extracts the tarball
+//! into the runner folder. A finished download hands the tarball to
+//! `install` for extraction; housekeeping deletes both sides together.
 //! No SQL here.
+
+pub mod error;
+pub mod state;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,13 +17,10 @@ use anyhow::Result;
 use downloader::{Downloader, GameVersion};
 
 use crate::config::Config;
-use crate::db::{game_versions, installations};
 use crate::install;
 use crate::state::AppState;
 
 use self::error::{DeleteTarballError, StartDownloadError};
-
-pub mod error;
 
 /// Progress rows are persisted at most once per this many bytes.
 const PROGRESS_CHUNK: u64 = 1_000_000;
@@ -60,15 +61,7 @@ pub fn tarball_present(config: &Config, version: &GameVersion) -> bool {
 pub async fn refresh(state: &AppState) -> Result<usize> {
     let versions = state.downloader.refresh_versions().await?;
 
-    for version in &versions {
-        game_versions::upsert_version(
-            &state.db,
-            version.name(),
-            version.channel().as_str().to_owned(),
-            "feed".to_owned(),
-        )
-        .await?;
-    }
+    state::record_feed_versions(state, &versions).await?;
 
     tracing::info!(count = versions.len(), "version feed refreshed");
     Ok(versions.len())
@@ -85,7 +78,7 @@ pub async fn delete_tarball(
     let version = GameVersion::parse(version_name)
         .ok_or_else(|| DeleteTarballError::InvalidVersion(version_name.to_owned()))?;
 
-    let row = game_versions::find_download(&state.db, version.name())
+    let row = state::find_download(state, &version.name())
         .await?
         .ok_or(DeleteTarballError::NotFound)?;
 
@@ -95,7 +88,7 @@ pub async fn delete_tarball(
 
     // Refuse while an extraction of this version is in flight too: it
     // would recreate the runner folder after the cascade removed it.
-    if let Some(install_row) = installations::find_installation(&state.db, version.name()).await?
+    if let Some(install_row) = install::state::find_installation(state, &version.name()).await?
         && (install_row.state == "queued" || install_row.state == "running")
     {
         return Err(DeleteTarballError::InFlight);
@@ -108,11 +101,11 @@ pub async fn delete_tarball(
     {
         return Err(anyhow::Error::from(err).into());
     }
-    game_versions::delete_download(&state.db, version.name()).await?;
+    state::delete_download_row(state, &version.name()).await?;
 
     // Cascade to the runner side. Both halves tolerate absence: the row
     // and the folder are deleted state, not sources of truth.
-    installations::delete_installation(&state.db, version.name()).await?;
+    install::state::delete_installation(state, &version.name()).await?;
     let folder = state.config.runner_folder(&version);
     if let Err(err) = tokio::fs::remove_dir_all(&folder).await
         && err.kind() != std::io::ErrorKind::NotFound
@@ -134,19 +127,13 @@ pub async fn start_download(
 
     // The FK on `downloads` needs the version row; manual requests keep
     // their own source and never overwrite a known version's source.
-    game_versions::insert_version_if_absent(
-        &state.db,
-        version.name(),
-        version.channel().as_str().to_owned(),
-        "manual".to_owned(),
-    )
-    .await?;
+    state::record_manual_version(state, &version).await?;
 
     // Re-download is always allowed (the Download button doubles as the
     // retry path for failed downloads/extractions): a `done` row is
     // re-claimable whether its tarball is on disk or not. Only a download
     // already queued/running for this version conflicts.
-    if !game_versions::acquire_download(&state.db, version.name(), true).await? {
+    if !state::acquire_download(state, &version.name(), true).await? {
         return Err(StartDownloadError::AlreadyRunning);
     }
 
@@ -163,15 +150,14 @@ pub async fn start_download(
 /// The background half of a download: mark running, stream with throttled
 /// progress updates, record the outcome. Runs as its own task.
 async fn run_download(state: AppState, version: GameVersion, name: String) {
-    if let Err(err) = game_versions::mark_running(&state.db, name.clone()).await {
+    if let Err(err) = state::mark_download_running(&state, &name).await {
         tracing::warn!(error = ?err, version = %name, "could not mark download running");
     }
 
-    let db = state.db.clone();
     let last_reported = Arc::new(AtomicU64::new(0));
     let progress = {
-        let db = db.clone();
-        let name = name.clone();
+        let task_state = state.clone();
+        let task_name = name.clone();
         let last_reported = Arc::clone(&last_reported);
         move |bytes: u64, _total: Option<u64>| {
             // Throttled through `should_report_progress` to keep the
@@ -181,23 +167,18 @@ async fn run_download(state: AppState, version: GameVersion, name: String) {
                 return;
             }
             last_reported.store(bytes, Ordering::Relaxed);
-            let db = db.clone();
-            let name = name.clone();
+            let task_state = task_state.clone();
+            let task_name = task_name.clone();
             tokio::spawn(async move {
-                game_versions::set_progress(&db, name, bytes as i64).await;
+                state::record_download_progress(&task_state, task_name, bytes as i64).await;
             });
         }
     };
 
     match state.downloader.download(&version, progress).await {
         Ok(record) => {
-            if let Err(err) = game_versions::mark_done(
-                &state.db,
-                name.clone(),
-                record.bytes as i64,
-                record.sha256,
-            )
-            .await
+            if let Err(err) =
+                state::mark_download_done(&state, &name, record.bytes as i64, record.sha256).await
             {
                 tracing::warn!(error = ?err, version = %name, "could not mark download done");
             }
@@ -220,8 +201,7 @@ async fn run_download(state: AppState, version: GameVersion, name: String) {
         }
         Err(err) => {
             let message = format!("{err:#}");
-            if let Err(mark_err) =
-                game_versions::mark_failed(&state.db, name.clone(), message.clone()).await
+            if let Err(mark_err) = state::mark_download_failed(&state, &name, message.clone()).await
             {
                 tracing::warn!(error = ?mark_err, version = %name, "could not mark download failed");
             }
@@ -233,7 +213,7 @@ async fn run_download(state: AppState, version: GameVersion, name: String) {
 /// Startup recovery: downloads can only be leftovers from a previous
 /// process, so mark them failed (and therefore re-claimable).
 pub async fn recover_interrupted(state: &AppState) -> Result<u64> {
-    let reset = game_versions::reset_stale(&state.db).await?;
+    let reset = state::reset_stale_downloads(state).await?;
     if reset > 0 {
         tracing::warn!(count = reset, "marked interrupted downloads as failed");
     }

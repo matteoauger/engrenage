@@ -5,12 +5,13 @@
 //! The lifecycle mirrors `game_versions`'s download rows: a version is
 //! claimed (`queued`), runs, and ends in `done` or `failed`. The
 //! runner folder on disk is the real product; the row exists so callers
-//! can observe progress, refuse conflicting operations and retry.
+//! can observe progress, refuse conflicting operations and retry (see
+//! `lib.rs` for the layout rules).
 
 use anyhow::Result;
 use rusqlite::params;
 
-use crate::db::{Db, unix_now};
+use crate::{Db, unix_now};
 
 /// An installation's lifecycle row.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,7 +219,7 @@ mod tests {
 
     /// The FK on `installations` needs a known version row.
     async fn seed_version(db: &Db, name: &str) {
-        crate::db::game_versions::insert_version_if_absent(
+        crate::game_versions::insert_version_if_absent(
             db,
             name.to_owned(),
             "stable".to_owned(),

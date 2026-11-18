@@ -1,6 +1,8 @@
 //! `/api/versions` endpoints: version listing, feed refresh, download
 //! lifecycle. Handlers only extract input and shape responses; logic and
-//! SQL live in `versions` and `db::game_versions`.
+//! persistence live in `versions` (whose `state` module owns every db
+//! interaction). The audit trail is written here because only the handler
+//! knows the acting user.
 
 use axum::{
     Extension, Json,
@@ -11,15 +13,14 @@ use axum::{
 use serde::Serialize;
 use serde_json::json;
 
+use db::audit;
+
 use crate::auth::session::SessionContext;
-use crate::db::audit;
-use crate::db::game_versions::{self, DownloadRow, GameVersionRow};
-use crate::db::installations::{self, InstallationRow};
 use crate::error::{AppError, ErrorCode};
-use crate::install;
 use crate::state::AppState;
 use crate::versions;
 use crate::versions::error::{DeleteTarballError, StartDownloadError};
+use crate::versions::state::{self, VersionEntry};
 use crate::vsserver::server_state;
 
 /// One entry of `GET /api/versions`.
@@ -55,23 +56,6 @@ pub struct DownloadInfo {
     pub file_present: bool,
 }
 
-impl DownloadInfo {
-    fn from_row(state: &AppState, row: DownloadRow) -> Self {
-        let file_present = downloader::GameVersion::parse(&row.version)
-            .map(|version| versions::tarball_present(&state.config, &version))
-            .unwrap_or(false);
-        Self {
-            state: row.state,
-            bytes: row.bytes,
-            sha256: row.sha256,
-            error: row.error,
-            started_at: row.started_at,
-            finished_at: row.finished_at,
-            file_present,
-        }
-    }
-}
-
 /// Installation lifecycle details, embedded in `VersionInfo` (no
 /// standalone endpoint: the list is polled while jobs are in flight).
 #[derive(Serialize)]
@@ -87,50 +71,42 @@ pub struct InstallInfo {
     pub folder_present: bool,
 }
 
-impl InstallInfo {
-    fn from_row(state: &AppState, row: InstallationRow) -> Self {
-        let folder_present = downloader::GameVersion::parse(&row.version)
-            .map(|version| install::installed_present(&state.config, &version))
-            .unwrap_or(false);
-        Self {
-            state: row.state,
-            error: row.error,
-            started_at: row.started_at,
-            finished_at: row.finished_at,
-            bytes: row.bytes,
-            folder_present,
-        }
-    }
-}
-
 pub async fn list(State(state): State<AppState>) -> Result<Json<serde_json::Value>, AppError> {
-    let rows = game_versions::list_versions(&state.db).await?;
-    let downloads = game_versions::list_downloads(&state.db).await?;
-    let installs = installations::list_installations(&state.db).await?;
+    let entries = state::list(&state).await?;
 
-    // Newest first, semver order; unparseable names (impossible via the
-    // upsert paths) sink to the end rather than breaking the listing.
-    let mut rows: Vec<(Option<downloader::GameVersion>, GameVersionRow)> = rows
+    let items: Vec<VersionInfo> = entries
         .into_iter()
-        .map(|row| (downloader::GameVersion::parse(&row.name), row))
-        .collect();
-    rows.sort_by(|(a, _), (b, _)| b.cmp(a));
-
-    let items: Vec<VersionInfo> = rows
-        .into_iter()
-        .map(|(_, row)| VersionInfo {
-            download: downloads
-                .iter()
-                .find(|download| download.version == row.name)
-                .map(|download| DownloadInfo::from_row(&state, download.clone())),
-            install: installs
-                .iter()
-                .find(|install| install.version == row.name)
-                .map(|install| InstallInfo::from_row(&state, install.clone())),
-            name: row.name,
-            channel: row.channel,
-            source: row.source,
-            discovered_at: row.discovered_at,
+        .map(|entry| {
+            let VersionEntry {
+                version,
+                download,
+                install,
+                tarball_present,
+                folder_present,
+            } = entry;
+            VersionInfo {
+                name: version.name,
+                channel: version.channel,
+                source: version.source,
+                discovered_at: version.discovered_at,
+                download: download.map(|row| DownloadInfo {
+                    state: row.state,
+                    bytes: row.bytes,
+                    sha256: row.sha256,
+                    error: row.error,
+                    started_at: row.started_at,
+                    finished_at: row.finished_at,
+                    file_present: tarball_present,
+                }),
+                install: install.map(|row| InstallInfo {
+                    state: row.state,
+                    error: row.error,
+                    started_at: row.started_at,
+                    finished_at: row.finished_at,
+                    bytes: row.bytes,
+                    folder_present,
+                }),
+            }
         })
         .collect();
 
@@ -172,11 +148,23 @@ pub async fn download_status(
     State(state): State<AppState>,
     Path(version): Path<String>,
 ) -> Result<Json<DownloadInfo>, AppError> {
-    let row = game_versions::find_download(&state.db, version)
+    let row = state::find_download(&state, &version)
         .await?
         .ok_or_else(|| AppError::NotFound("no download for this version".to_owned()))?;
 
-    Ok(Json(DownloadInfo::from_row(&state, row)))
+    let file_present = downloader::GameVersion::parse(&version)
+        .map(|parsed| versions::tarball_present(&state.config, &parsed))
+        .unwrap_or(false);
+
+    Ok(Json(DownloadInfo {
+        state: row.state,
+        bytes: row.bytes,
+        sha256: row.sha256,
+        error: row.error,
+        started_at: row.started_at,
+        finished_at: row.finished_at,
+        file_present,
+    }))
 }
 
 /// Housekeeping: remove a downloaded tarball together with its runner

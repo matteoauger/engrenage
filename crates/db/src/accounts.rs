@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use rusqlite::params;
 
-use crate::db::Db;
+use crate::Db;
 
 /// An account row. Named fields over positional tuples for clarity.
 #[derive(Debug, Clone)]

@@ -1,9 +1,9 @@
-//! SQLite handle shared across requests, plus the typed repository modules
-//! that own all SQL in the codebase.
+//! SQLite persistence for engrenage: the single crate holding SQL, plus
+//! the typed repository modules that own it per table domain.
 //!
-//! Feature modules (`auth`, and later the server domain) contain no SQL:
-//! they call typed functions on the table modules here, which map rows into
-//! structs (ORM-style) behind private query functions.
+//! Feature crates (`engrenage`) contain no SQL: their per-domain state
+//! modules call typed functions on the table modules here, which map rows
+//! into structs (ORM-style) behind private query functions.
 //!
 //! `rusqlite::Connection` is `Send` but not `Sync`, so concurrent access is
 //! serialized through a std mutex. Queries are short and never held across

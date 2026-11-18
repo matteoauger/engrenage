@@ -1,12 +1,16 @@
 pub mod auth;
 pub mod config;
-pub mod db;
 pub mod error;
 pub mod install;
 pub mod routes;
 pub mod state;
 pub mod versions;
 pub mod vsserver;
+
+/// Re-export of the persistence crate so integration tests can seed and
+/// inspect state directly (`engrenage::db::…`) without bypassing the
+/// application layer in production code.
+pub use db;
 
 use std::path::PathBuf;
 

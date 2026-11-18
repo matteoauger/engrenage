@@ -3,8 +3,8 @@ use std::sync::Arc;
 use anyhow::Context;
 
 use crate::config::Config;
-use crate::db::Db;
 use crate::vsserver::ServerManager;
+use db::Db;
 
 /// Shared state handed to every handler.
 #[derive(Clone)]

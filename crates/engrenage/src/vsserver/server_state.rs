@@ -2,13 +2,13 @@
 //! (future) server lifecycle should run.
 //!
 //! Sits between the routes and the stores: `db::server_settings` persists
-//! the choice, `db::game_versions` knows the feed-discovered versions and
+//! the choice, `versions::state` knows the feed-discovered versions and
 //! `install` decides whether a runner folder actually exists. No SQL here.
 
 use anyhow::Result;
 use downloader::GameVersion;
 
-use crate::db::{game_versions, server_settings};
+use crate::db::server_settings;
 use crate::install;
 use crate::state::AppState;
 use crate::vsserver::error::AssignError;
@@ -35,7 +35,7 @@ pub async fn assign_version(state: &AppState, version_name: &str) -> Result<Stri
     let version = GameVersion::parse(version_name)
         .ok_or_else(|| AssignError::Invalid(version_name.to_owned()))?;
 
-    let known = game_versions::find_version(&state.db, version.name()).await?;
+    let known = crate::versions::state::find_version(state, &version.name()).await?;
     if known.is_none() {
         return Err(AssignError::Unknown(version.name()));
     }
@@ -59,6 +59,7 @@ pub async fn assign_version(state: &AppState, version_name: &str) -> Result<Stri
 mod tests {
     use super::*;
     use crate::config::Config;
+    use db::game_versions;
     use std::path::PathBuf;
 
     fn test_state() -> (AppState, PathBuf) {

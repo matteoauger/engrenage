@@ -1,6 +1,6 @@
 //! Server settings repository: the single-row table holding which game
 //! version the (future) server lifecycle should run. The only module
-//! containing SQL for the settings domain (see `db/mod.rs` for the layout
+//! containing SQL for the settings domain (see `lib.rs` for the layout
 //! rules).
 //!
 //! The row is keyed `id = 1` and always exists in spirit: reads return
@@ -9,7 +9,7 @@
 use anyhow::Result;
 use rusqlite::params;
 
-use crate::db::{Db, unix_now};
+use crate::{Db, unix_now};
 
 /// The currently assigned server version, `None` while unassigned.
 pub async fn current_version(db: &Db) -> Result<Option<String>> {

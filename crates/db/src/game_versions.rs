@@ -4,7 +4,7 @@
 use anyhow::Result;
 use rusqlite::params;
 
-use crate::db::{Db, unix_now};
+use crate::{Db, unix_now};
 
 /// A known game version (feed or manually requested).
 #[derive(Debug, Clone, PartialEq, Eq)]
