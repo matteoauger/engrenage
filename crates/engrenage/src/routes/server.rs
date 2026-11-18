@@ -1,6 +1,6 @@
 //! `/api/server` endpoints: the assigned game version and the server
 //! process lifecycle (start / stop / restart / status). Handlers only
-//! extract input, delegate to `vsserver` and shape responses; the audit
+//! extract input, delegate to `lifecycle` and shape responses; the audit
 //! trail is written here because only the handler knows the acting user.
 
 use axum::{
@@ -14,9 +14,9 @@ use serde_json::json;
 
 use crate::auth::session::SessionContext;
 use crate::error::{AppError, ErrorCode};
+use crate::lifecycle::error::{AssignError, ManagerError};
+use crate::lifecycle::server_state;
 use crate::state::AppState;
-use crate::vsserver::error::{AssignError, ManagerError};
-use crate::vsserver::server_state;
 use db::audit;
 use gameserver::process::ServerStatus;
 
@@ -63,7 +63,7 @@ pub struct ServerStatusResponse {
 
 impl ServerStatusResponse {
     fn build(state: &AppState, assigned_version: Option<String>) -> Result<Self, ManagerError> {
-        let status = state.server.status()?;
+        let status = state.services.server.status()?;
         let (pid, uptime_ms, detail) = match &status {
             ServerStatus::Running { pid, uptime } => (
                 Some(*pid),
@@ -119,6 +119,7 @@ pub async fn start(
     Extension(ctx): Extension<SessionContext>,
 ) -> Result<Json<ServerStatusResponse>, AppError> {
     state
+        .services
         .server
         .clone()
         .start(&state)
@@ -136,7 +137,13 @@ pub async fn stop(
     State(state): State<AppState>,
     Extension(ctx): Extension<SessionContext>,
 ) -> Result<Json<ServerStatusResponse>, AppError> {
-    state.server.clone().stop().await.map_err(manager_error)?;
+    state
+        .services
+        .server
+        .clone()
+        .stop()
+        .await
+        .map_err(manager_error)?;
 
     audit::record(&state.db, "server_stop", &ctx.username, None).await;
     let assigned_version = server_state::assigned_version(&state).await?;
@@ -151,6 +158,7 @@ pub async fn restart(
     Extension(ctx): Extension<SessionContext>,
 ) -> Result<Json<ServerStatusResponse>, AppError> {
     state
+        .services
         .server
         .clone()
         .restart(&state)

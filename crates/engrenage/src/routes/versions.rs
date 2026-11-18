@@ -17,11 +17,11 @@ use db::audit;
 
 use crate::auth::session::SessionContext;
 use crate::error::{AppError, ErrorCode};
+use crate::lifecycle::server_state;
 use crate::state::AppState;
 use crate::versions;
 use crate::versions::error::{DeleteTarballError, StartDownloadError};
 use crate::versions::state::{self, VersionEntry};
-use crate::vsserver::server_state;
 
 /// One entry of `GET /api/versions`.
 #[derive(Serialize)]
@@ -194,7 +194,7 @@ pub async fn delete_download(
     if assigned.as_deref() == Some(version.as_str()) {
         // Deleting the assigned version is doubly refused while the server
         // is running: the error names the action to take first.
-        if state.server.is_busy() {
+        if state.services.server.is_busy() {
             return Err(AppError::Conflict(
                 ErrorCode::ServerRunning,
                 format!("stop the server before deleting version '{version}'"),
