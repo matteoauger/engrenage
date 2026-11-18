@@ -1,17 +1,9 @@
 pub use child::ChildServerProcess;
-pub use systemd::SystemdServerProcess;
 
 use crate::error::ServerError;
 use std::time::Duration;
 
 pub mod child;
-pub mod systemd;
-
-/// Represents a VintageStory Server process
-pub enum Process {
-    SystemdUnit(SystemdServerProcess),
-    ChildProcess(ChildServerProcess),
-}
 
 pub trait ServerProcess {
     /// Starts the server process
