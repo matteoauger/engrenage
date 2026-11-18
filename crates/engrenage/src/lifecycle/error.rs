@@ -1,9 +1,11 @@
-//! Errors of the server lifecycle and assignment features, mapped to HTTP
-//! status by the routes.
+//! Errors of the server lifecycle and assignment features. The mapping
+//! to HTTP status lives in the `From<…> for AppError` implementations
+//! here, so the routes stay free of error-mapping boilerplate.
 
+use crate::error::{AppError, ErrorCode};
 use gameserver::error::ServerError;
 
-/// Why a lifecycle operation failed; mapped to HTTP by the routes.
+/// Why a lifecycle operation failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ManagerError {
     #[error("no server version is assigned")]
@@ -14,6 +16,21 @@ pub enum ManagerError {
     Running,
     #[error("the server is not running")]
     NotRunning,
+    /// The runner executable was not found at launch. Not reachable
+    /// through the manager today: it resolves the runner folder before
+    /// handing the launch config over.
+    #[error("runner executable not found")]
+    RunnerNotFound,
+    /// The process failed at runtime.
+    #[error("runtime error: {0}")]
+    Runtime(String),
+    /// The process failed during shutdown or kill.
+    #[error("shutdown error: {0}")]
+    Shutdown(String),
+    /// Untyped plumbing failure (persistence context chains, task joins,
+    /// mutex poisoning, command machinery used outside its lifecycle
+    /// window). Fully removing this variant requires typed errors in the
+    /// db crate.
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -23,14 +40,11 @@ impl From<ServerError> for ManagerError {
         match err {
             ServerError::NotRunning => Self::NotRunning,
             ServerError::AlreadyRunning => Self::Running,
-            // Not reachable through the manager: it resolves the runner
-            // folder before handing the launch config over.
-            ServerError::RunnerNotFound => {
-                Self::Internal(anyhow::anyhow!("runner executable missing"))
-            }
-            ServerError::RuntimeError(_) | ServerError::ShutdownError(_) => {
-                Self::Internal(anyhow::anyhow!("{err}"))
-            }
+            ServerError::RunnerNotFound => Self::RunnerNotFound,
+            ServerError::RuntimeError(message) => Self::Runtime(message),
+            ServerError::ShutdownError(message) => Self::Shutdown(message),
+            // Command machinery is only driven through `send_command`,
+            // never by the manager's lifecycle operations.
             ServerError::CommandError(_) | ServerError::CommandWhileStopping => Self::Internal(
                 anyhow::anyhow!("unexpected command error in a lifecycle operation"),
             ),
@@ -38,7 +52,41 @@ impl From<ServerError> for ManagerError {
     }
 }
 
-/// Why a version could not be assigned; mapped to HTTP by the routes.
+impl From<ManagerError> for AppError {
+    fn from(err: ManagerError) -> Self {
+        match err {
+            ManagerError::NotConfigured => AppError::Conflict(
+                ErrorCode::ServerNotConfigured,
+                "no server version is assigned".to_owned(),
+            ),
+            ManagerError::NotInstalled(name) => AppError::Conflict(
+                ErrorCode::VersionNotInstalled,
+                format!("version '{name}' is not extracted"),
+            ),
+            ManagerError::Running => AppError::Conflict(
+                ErrorCode::ServerRunning,
+                "the server is running or starting".to_owned(),
+            ),
+            ManagerError::NotRunning => AppError::Conflict(
+                ErrorCode::ServerNotRunning,
+                "the server is not running".to_owned(),
+            ),
+            ManagerError::RunnerNotFound => AppError::Conflict(
+                ErrorCode::VersionNotInstalled,
+                "runner executable missing".to_owned(),
+            ),
+            ManagerError::Runtime(message) => {
+                AppError::Internal(anyhow::anyhow!("runtime error: {message}"))
+            }
+            ManagerError::Shutdown(message) => {
+                AppError::Internal(anyhow::anyhow!("shutdown error: {message}"))
+            }
+            ManagerError::Internal(err) => AppError::Internal(err),
+        }
+    }
+}
+
+/// Why a version could not be assigned.
 #[derive(Debug, thiserror::Error)]
 pub enum AssignError {
     #[error("invalid version '{0}'")]
@@ -49,6 +97,29 @@ pub enum AssignError {
     NotInstalled(String),
     #[error("the server is running; changing versions requires a stop first")]
     Running,
+    /// Untyped plumbing failure (persistence context chains). Fully
+    /// removing this variant requires typed errors in the db crate.
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
+}
+
+impl From<AssignError> for AppError {
+    fn from(err: AssignError) -> Self {
+        match err {
+            AssignError::Invalid(name) => AppError::BadRequest(
+                ErrorCode::InvalidVersion,
+                format!("invalid version '{name}'"),
+            ),
+            AssignError::Unknown(name) => AppError::NotFound(format!("unknown version '{name}'")),
+            AssignError::NotInstalled(name) => AppError::Conflict(
+                ErrorCode::VersionNotInstalled,
+                format!("version '{name}' is not extracted"),
+            ),
+            AssignError::Running => AppError::Conflict(
+                ErrorCode::ServerRunning,
+                "stop the server before changing versions".to_owned(),
+            ),
+            AssignError::Internal(err) => AppError::Internal(err),
+        }
+    }
 }

@@ -20,7 +20,6 @@ use crate::error::{AppError, ErrorCode};
 use crate::lifecycle::server_state;
 use crate::state::AppState;
 use crate::versions;
-use crate::versions::error::{DeleteTarballError, StartDownloadError};
 use crate::versions::state::{self, VersionEntry};
 
 /// One entry of `GET /api/versions`.
@@ -128,18 +127,8 @@ pub async fn start_download(
     State(state): State<AppState>,
     Path(version): Path<String>,
 ) -> Result<Response, AppError> {
-    match versions::start_download(&state, &version).await {
-        Ok(()) => Ok((StatusCode::ACCEPTED, Json(json!({ "state": "queued" }))).into_response()),
-        Err(StartDownloadError::InvalidVersion(name)) => Err(AppError::BadRequest(
-            ErrorCode::InvalidVersion,
-            format!("invalid version '{name}'"),
-        )),
-        Err(StartDownloadError::AlreadyRunning) => Err(AppError::Conflict(
-            ErrorCode::DownloadAlreadyRunning,
-            "download already queued or running".to_owned(),
-        )),
-        Err(StartDownloadError::Internal(err)) => Err(AppError::Internal(err)),
-    }
+    versions::start_download(&state, &version).await?;
+    Ok((StatusCode::ACCEPTED, Json(json!({ "state": "queued" }))).into_response())
 }
 
 /// Poll a download's status. 404 when no download was ever requested for
@@ -206,28 +195,13 @@ pub async fn delete_download(
         ));
     }
 
-    match versions::delete_tarball(&state, &version).await {
-        Ok(()) => {
-            audit::record(
-                &state.db,
-                "version_delete",
-                &ctx.username,
-                Some(version.clone()),
-            )
-            .await;
-            Ok(StatusCode::NO_CONTENT)
-        }
-        Err(DeleteTarballError::InvalidVersion(name)) => Err(AppError::BadRequest(
-            ErrorCode::InvalidVersion,
-            format!("invalid version '{name}'"),
-        )),
-        Err(DeleteTarballError::NotFound) => Err(AppError::NotFound(
-            "no download for this version".to_owned(),
-        )),
-        Err(DeleteTarballError::InFlight) => Err(AppError::Conflict(
-            ErrorCode::DownloadAlreadyRunning,
-            "download already queued or running".to_owned(),
-        )),
-        Err(DeleteTarballError::Internal(err)) => Err(AppError::Internal(err)),
-    }
+    versions::delete_tarball(&state, &version).await?;
+    audit::record(
+        &state.db,
+        "version_delete",
+        &ctx.username,
+        Some(version.clone()),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }

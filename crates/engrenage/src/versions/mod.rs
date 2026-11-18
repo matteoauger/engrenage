@@ -18,9 +18,10 @@ use downloader::{Downloader, GameVersion};
 
 use crate::config::Config;
 use crate::install;
+use crate::install::error::{JobKind, StartJobError};
 use crate::state::AppState;
 
-use self::error::{DeleteTarballError, StartDownloadError};
+use self::error::DeleteTarballError;
 
 /// Progress rows are persisted at most once per this many bytes.
 const PROGRESS_CHUNK: u64 = 1_000_000;
@@ -99,7 +100,7 @@ pub async fn delete_tarball(
     if let Err(err) = tokio::fs::remove_file(&tarball).await
         && err.kind() != std::io::ErrorKind::NotFound
     {
-        return Err(anyhow::Error::from(err).into());
+        return Err(err.into());
     }
     state::delete_download_row(state, &version.name()).await?;
 
@@ -110,7 +111,7 @@ pub async fn delete_tarball(
     if let Err(err) = tokio::fs::remove_dir_all(&folder).await
         && err.kind() != std::io::ErrorKind::NotFound
     {
-        return Err(anyhow::Error::from(err).into());
+        return Err(err.into());
     }
 
     tracing::info!(version = %version.name(), "downloaded tarball and runner folder deleted");
@@ -118,12 +119,9 @@ pub async fn delete_tarball(
 }
 
 /// Claim the download slot for a version and start the background task.
-pub async fn start_download(
-    state: &AppState,
-    version_name: &str,
-) -> Result<(), StartDownloadError> {
+pub async fn start_download(state: &AppState, version_name: &str) -> Result<(), StartJobError> {
     let version = GameVersion::parse(version_name)
-        .ok_or_else(|| StartDownloadError::InvalidVersion(version_name.to_owned()))?;
+        .ok_or_else(|| StartJobError::InvalidVersion(version_name.to_owned()))?;
 
     // The FK on `downloads` needs the version row; manual requests keep
     // their own source and never overwrite a known version's source.
@@ -134,7 +132,7 @@ pub async fn start_download(
     // re-claimable whether its tarball is on disk or not. Only a download
     // already queued/running for this version conflicts.
     if !state::acquire_download(state, &version.name(), true).await? {
-        return Err(StartDownloadError::AlreadyRunning);
+        return Err(StartJobError::AlreadyRunning(JobKind::Download));
     }
 
     let task_state = state.clone();
@@ -190,7 +188,7 @@ async fn run_download(state: AppState, version: GameVersion, name: String) {
             // the install lifecycle reports progress independently.
             if let Err(err) = install::start_install(&state, &name).await {
                 match err {
-                    install::error::StartInstallError::AlreadyRunning => {
+                    StartJobError::AlreadyRunning(JobKind::Install) => {
                         tracing::debug!(version = %name, "installation already in flight");
                     }
                     err => {

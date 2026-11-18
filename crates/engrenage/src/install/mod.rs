@@ -17,7 +17,7 @@ use downloader::GameVersion;
 use crate::config::Config;
 use crate::state::AppState;
 
-use self::error::StartInstallError;
+use self::error::{JobKind, StartJobError};
 
 /// Whether `version` is extracted into its runner folder right now.
 pub fn installed_present(config: &Config, version: &GameVersion) -> bool {
@@ -29,9 +29,9 @@ pub fn installed_present(config: &Config, version: &GameVersion) -> bool {
 /// reads as installed without running again (the row is reconciled to
 /// `done`), and the freshly downloaded tarball is consumed right away —
 /// the folder is the product, the archive is never double-stored.
-pub async fn start_install(state: &AppState, version_name: &str) -> Result<(), StartInstallError> {
+pub async fn start_install(state: &AppState, version_name: &str) -> Result<(), StartJobError> {
     let version = GameVersion::parse(version_name)
-        .ok_or_else(|| StartInstallError::InvalidVersion(version_name.to_owned()))?;
+        .ok_or_else(|| StartJobError::InvalidVersion(version_name.to_owned()))?;
 
     if installed_present(&state.config, &version) {
         state::mark_done_without_run(state, &version.name()).await?;
@@ -45,7 +45,7 @@ pub async fn start_install(state: &AppState, version_name: &str) -> Result<(), S
         None => false,
     };
     if !state::acquire_install(state, &version.name(), reacquire).await? {
-        return Err(StartInstallError::AlreadyRunning);
+        return Err(StartJobError::AlreadyRunning(JobKind::Install));
     }
 
     let task_state = state.clone();

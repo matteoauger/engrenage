@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::auth::session::SessionContext;
-use crate::error::{AppError, ErrorCode};
-use crate::lifecycle::error::{AssignError, ManagerError};
+use crate::error::AppError;
+use crate::lifecycle::error::ManagerError;
 use crate::lifecycle::server_state;
 use crate::state::AppState;
 use db::audit;
@@ -83,32 +83,10 @@ impl ServerStatusResponse {
     }
 }
 
-fn manager_error(err: ManagerError) -> AppError {
-    match err {
-        ManagerError::NotConfigured => AppError::Conflict(
-            ErrorCode::ServerNotConfigured,
-            "no server version is assigned".to_owned(),
-        ),
-        ManagerError::NotInstalled(name) => AppError::Conflict(
-            ErrorCode::VersionNotInstalled,
-            format!("version '{name}' is not extracted"),
-        ),
-        ManagerError::Running => AppError::Conflict(
-            ErrorCode::ServerRunning,
-            "the server is running or starting".to_owned(),
-        ),
-        ManagerError::NotRunning => AppError::Conflict(
-            ErrorCode::ServerNotRunning,
-            "the server is not running".to_owned(),
-        ),
-        ManagerError::Internal(err) => AppError::Internal(err),
-    }
-}
-
 /// `GET /api/server/status` - lifecycle state, assignment, pid and uptime.
 pub async fn status(State(state): State<AppState>) -> Result<Json<ServerStatusResponse>, AppError> {
     let assigned_version = server_state::assigned_version(&state).await?;
-    let response = ServerStatusResponse::build(&state, assigned_version).map_err(manager_error)?;
+    let response = ServerStatusResponse::build(&state, assigned_version)?;
     Ok(Json(response))
 }
 
@@ -118,17 +96,11 @@ pub async fn start(
     State(state): State<AppState>,
     Extension(ctx): Extension<SessionContext>,
 ) -> Result<Json<ServerStatusResponse>, AppError> {
-    state
-        .services
-        .server
-        .clone()
-        .start(&state)
-        .await
-        .map_err(manager_error)?;
+    state.services.server.clone().start(&state).await?;
 
     audit::record(&state.db, "server_start", &ctx.username, None).await;
     let assigned_version = server_state::assigned_version(&state).await?;
-    let response = ServerStatusResponse::build(&state, assigned_version).map_err(manager_error)?;
+    let response = ServerStatusResponse::build(&state, assigned_version)?;
     Ok(Json(response))
 }
 
@@ -137,17 +109,11 @@ pub async fn stop(
     State(state): State<AppState>,
     Extension(ctx): Extension<SessionContext>,
 ) -> Result<Json<ServerStatusResponse>, AppError> {
-    state
-        .services
-        .server
-        .clone()
-        .stop()
-        .await
-        .map_err(manager_error)?;
+    state.services.server.clone().stop().await?;
 
     audit::record(&state.db, "server_stop", &ctx.username, None).await;
     let assigned_version = server_state::assigned_version(&state).await?;
-    let response = ServerStatusResponse::build(&state, assigned_version).map_err(manager_error)?;
+    let response = ServerStatusResponse::build(&state, assigned_version)?;
     Ok(Json(response))
 }
 
@@ -157,17 +123,11 @@ pub async fn restart(
     State(state): State<AppState>,
     Extension(ctx): Extension<SessionContext>,
 ) -> Result<Json<ServerStatusResponse>, AppError> {
-    state
-        .services
-        .server
-        .clone()
-        .restart(&state)
-        .await
-        .map_err(manager_error)?;
+    state.services.server.clone().restart(&state).await?;
 
     audit::record(&state.db, "server_restart", &ctx.username, None).await;
     let assigned_version = server_state::assigned_version(&state).await?;
-    let response = ServerStatusResponse::build(&state, assigned_version).map_err(manager_error)?;
+    let response = ServerStatusResponse::build(&state, assigned_version)?;
     Ok(Json(response))
 }
 
@@ -188,24 +148,7 @@ pub async fn assign_version(
     Extension(ctx): Extension<SessionContext>,
     Json(input): Json<AssignInput>,
 ) -> Result<Response, AppError> {
-    let name = server_state::assign_version(&state, &input.version)
-        .await
-        .map_err(|err| match err {
-            AssignError::Invalid(name) => AppError::BadRequest(
-                ErrorCode::InvalidVersion,
-                format!("invalid version '{name}'"),
-            ),
-            AssignError::Unknown(name) => AppError::NotFound(format!("unknown version '{name}'")),
-            AssignError::NotInstalled(name) => AppError::Conflict(
-                ErrorCode::VersionNotInstalled,
-                format!("version '{name}' is not extracted"),
-            ),
-            AssignError::Running => AppError::Conflict(
-                ErrorCode::ServerRunning,
-                "stop the server before changing versions".to_owned(),
-            ),
-            AssignError::Internal(err) => AppError::Internal(err),
-        })?;
+    let name = server_state::assign_version(&state, &input.version).await?;
 
     audit::record(
         &state.db,
