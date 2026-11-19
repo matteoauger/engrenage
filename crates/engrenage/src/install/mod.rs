@@ -21,7 +21,7 @@ use self::error::{JobKind, StartJobError};
 
 /// Whether `version` is extracted into its runner folder right now.
 pub fn installed_present(config: &Config, version: &GameVersion) -> bool {
-    config.runner_folder(version).is_dir()
+    config.runner_folder(&version.name()).is_dir()
 }
 
 /// Claim the installation slot for a version and start the background
@@ -32,10 +32,11 @@ pub fn installed_present(config: &Config, version: &GameVersion) -> bool {
 pub async fn start_install(state: &AppState, version_name: &str) -> Result<(), StartJobError> {
     let version = GameVersion::parse(version_name)
         .ok_or_else(|| StartJobError::InvalidVersion(version_name.to_owned()))?;
+    let config = state.config.get();
 
-    if installed_present(&state.config, &version) {
+    if installed_present(&config, &version) {
         state::mark_done_without_run(state, &version.name()).await?;
-        consume_tarball(&state.config, &version).await;
+        consume_tarball(&config, &version).await;
         return Ok(());
     }
 
@@ -67,9 +68,9 @@ async fn run_install(state: AppState, version: GameVersion, name: String) {
         tracing::warn!(error = ?err, version = %name, "could not mark installation running");
     }
 
-    let tarball = state.config.downloads_dir().join(version.server_filename());
-    let dest = state.config.runner_folder(&version);
-
+    let config = state.config.get();
+    let tarball = config.downloads_dir().join(version.server_filename());
+    let dest = config.runner_folder(&version.name());
     match downloader::extract_tar_gz(&tarball, &dest).await {
         Ok(extracted) => {
             if let Err(err) = state::mark_done(&state, &name, extracted.bytes as i64).await {
@@ -91,7 +92,7 @@ async fn run_install(state: AppState, version: GameVersion, name: String) {
         }
     }
 
-    consume_tarball(&state.config, &version).await;
+    consume_tarball(&state.config.get(), &version).await;
 }
 
 /// Remove a version's downloaded tarball after its extraction reached a
@@ -120,7 +121,7 @@ pub async fn recover_interrupted(state: &AppState) -> Result<u64> {
     if reset > 0 {
         tracing::warn!(count = reset, "marked interrupted installations as failed");
     }
-    sweep_temp_dirs(&state.config).await?;
+    sweep_temp_dirs(&state.config.get()).await?;
     Ok(reset)
 }
 

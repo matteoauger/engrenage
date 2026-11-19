@@ -35,15 +35,14 @@ fn should_report_progress(previous: u64, bytes: u64) -> bool {
     is_first || bytes - previous >= PROGRESS_CHUNK
 }
 
-/// Build the downloader from config. One instance is shared via `AppState`;
-/// an invalid `cdn_base_url` fails fast here so bad configuration can never
-/// boot.
-pub fn build_downloader(config: &Config) -> anyhow::Result<Downloader> {
-    Downloader::new(
-        config.downloader.feed_url.clone(),
-        config.downloader.cdn_base_url.clone(),
-        config.downloads_dir(),
-    )
+/// Build the downloader from the runtime settings. One instance is shared
+/// via `AppState`; an invalid `cdn_base_url` fails fast here so a broken
+/// setting can never boot.
+pub fn build_downloader(
+    settings: &downloader::Settings,
+    downloads_dir: &std::path::Path,
+) -> anyhow::Result<Downloader> {
+    Downloader::new(settings.clone(), downloads_dir.to_path_buf())
 }
 
 /// Whether the tarball for `version` is already on disk.
@@ -95,7 +94,11 @@ pub async fn delete_tarball(
         return Err(DeleteTarballError::InFlight);
     }
 
-    let tarball = state.config.downloads_dir().join(version.server_filename());
+    let tarball = state
+        .config
+        .get()
+        .downloads_dir()
+        .join(version.server_filename());
     // A vanished file is not an error: the row is what needs cleaning up.
     if let Err(err) = tokio::fs::remove_file(&tarball).await
         && err.kind() != std::io::ErrorKind::NotFound
@@ -107,7 +110,7 @@ pub async fn delete_tarball(
     // Cascade to the runner side. Both halves tolerate absence: the row
     // and the folder are deleted state, not sources of truth.
     install::state::delete_installation(state, &version.name()).await?;
-    let folder = state.config.runner_folder(&version);
+    let folder = state.config.get().runner_folder(&version.name());
     if let Err(err) = tokio::fs::remove_dir_all(&folder).await
         && err.kind() != std::io::ErrorKind::NotFound
     {
@@ -221,7 +224,7 @@ pub async fn recover_interrupted(state: &AppState) -> Result<u64> {
 /// Periodic feed refresh loop; `refresh_interval_secs == 0` disables the
 /// ticker (the startup refresh still runs).
 pub fn spawn_refresh_loop(state: AppState) {
-    let interval = state.config.downloader.refresh_interval_secs;
+    let interval = state.downloader_settings.refresh_interval_secs;
     tokio::spawn(async move {
         let _ = refresh(&state).await.inspect_err(|err| {
             tracing::warn!(error = ?err, "initial version feed refresh failed");

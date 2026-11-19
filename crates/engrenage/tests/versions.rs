@@ -218,7 +218,7 @@ async fn refresh_lists_feed_versions_sorted() {
 async fn download_lifecycle_via_derived_cdn_url() {
     let (app, cookie) = app_with_session(mock_upstream().await).await;
 
-    // The app's cdn_base_url points at the mock, whose /gamefiles section
+    // The app's CDN base points at the mock, whose /gamefiles section
     // serves the derived tarball path for 1.22.7 (like the real CDN
     // layout).
     let start = send(
@@ -768,15 +768,13 @@ async fn refresh_with_unreachable_feed_is_internal_error() {
     // handler surfaces the upstream failure as a 500.
     let base = mock_upstream().await;
     let (app, cookie) = {
-        let config = engrenage::config::Config {
-            downloader: engrenage::config::DownloaderConfig {
-                feed_url: format!("{base}/definitely-missing"),
-                cdn_base_url: base.clone(),
-                ..engrenage::config::DownloaderConfig::default()
-            },
-            ..engrenage::config::Config::default()
+        let config = engrenage::config::Config::default();
+        let downloader = downloader::Settings {
+            feed_url: format!("{base}/definitely-missing"),
+            cdn_base_url: base.clone(),
+            ..downloader::Settings::default()
         };
-        let app = test_app_with_config(config);
+        let app = test_app_with_config(config, downloader);
         let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
         let db = app.db.clone();
         db.with_conn(move |conn| {

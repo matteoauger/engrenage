@@ -1,11 +1,14 @@
 pub mod auth;
-pub mod config;
 pub mod error;
 pub mod install;
 pub mod lifecycle;
 pub mod routes;
 pub mod state;
 pub mod versions;
+
+/// Re-export of the `config` crate as a module so `engrenage::config::…`
+/// paths (crate code and integration tests) keep resolving unchanged.
+pub use config;
 
 /// Re-export of the persistence crate so integration tests can seed and
 /// inspect state directly (`engrenage::db::…`) without bypassing the
@@ -27,7 +30,8 @@ use crate::state::AppState;
 #[derive(Parser, Debug)]
 #[command(version, about)]
 pub struct Args {
-    /// Path to the config file (default: ./engrenage.toml if present, else built-in defaults)
+    /// Path to the config file (default: `./engrenage.toml`, created from
+    /// defaults when missing)
     #[arg(long)]
     pub config: Option<PathBuf>,
 
@@ -43,11 +47,15 @@ pub struct Args {
 pub async fn run(args: Args) -> anyhow::Result<()> {
     init_tracing();
 
-    let mut config = config::Config::load(args.config.as_deref()).context("loading config")?;
+    // The config store owns the file from here on: missing file is
+    // created from defaults, later dashboard edits persist back into it.
+    let store = config::ConfigStore::load(args.config.as_deref()).context("loading config")?;
     if let Some(listen) = args.listen {
+        let mut config = store.get();
         config.override_listen_addr(listen);
+        store.set(config).context("invalid configuration")?;
     }
-    config.validate().context("invalid configuration")?;
+    let config = store.get();
 
     if !routes::assets::has_index() {
         tracing::warn!(
@@ -69,7 +77,8 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     let db = db::Db::open(&config.data_dir.join("engrenage.db"))?;
     auth::bootstrap::ensure_bootstrap_admin(&db).await;
 
-    let state = AppState::new(config, db).context("building app state")?;
+    let state =
+        AppState::new(store, db, downloader::Settings::default()).context("building app state")?;
 
     // Queued/running downloads and installations can only be leftovers
     // from a previous process; release their slots before anything can
@@ -83,13 +92,14 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
 
     versions::spawn_refresh_loop(state.clone());
 
+    let config = state.config.get();
     tracing::info!(
-        listen_addr = %state.config.listen_addr,
-        data_dir = %state.config.data_dir.display(),
+        listen_addr = %config.listen_addr,
+        data_dir = %config.data_dir.display(),
         "starting engrenage"
     );
 
-    let listener = tokio::net::TcpListener::bind(&state.config.listen_addr).await?;
+    let listener = tokio::net::TcpListener::bind(&config.listen_addr).await?;
     let server = Arc::clone(&state.services.server);
     let app = routes::build_router(state);
 

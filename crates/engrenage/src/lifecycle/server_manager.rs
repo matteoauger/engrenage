@@ -283,17 +283,18 @@ async fn resolve_launch_config(state: &AppState) -> Result<LaunchConfig, Manager
         .ok_or(ManagerError::NotConfigured)?;
     let version = GameVersion::parse(&version_name).ok_or(ManagerError::NotConfigured)?;
 
-    if !install::installed_present(&state.config, &version) {
+    let config = state.config.get();
+    if !install::installed_present(&config, &version) {
         return Err(ManagerError::NotInstalled(version_name));
     }
 
-    Ok(build_launch_config(&state.config, &version))
+    Ok(build_launch_config(&config, &version))
 }
 
 fn build_launch_config(config: &crate::config::Config, version: &GameVersion) -> LaunchConfig {
     LaunchConfig {
         port: Some(config.server.port),
-        runner_dir: config.runner_folder(version).display().to_string(),
+        runner_dir: config.runner_folder(&version.name()).display().to_string(),
         data_dir: config.server_data_dir().display().to_string(),
         child_command: config.server.child_command.clone(),
         stop_timeout: Duration::from_secs(config.server.stop_timeout_secs),

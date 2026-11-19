@@ -40,7 +40,7 @@ pub async fn assign_version(state: &AppState, version_name: &str) -> Result<Stri
         return Err(AssignError::Unknown(version.name()));
     }
 
-    if !install::installed_present(&state.config, &version) {
+    if !install::installed_present(&state.config.get(), &version) {
         return Err(AssignError::NotInstalled(version.name()));
     }
 
@@ -77,7 +77,12 @@ mod tests {
             data_dir: data_dir.clone(),
             ..Config::default()
         };
-        let state = AppState::new(config, db).unwrap();
+        let state = AppState::new(
+            config::ConfigStore::from_config(config),
+            db,
+            downloader::Settings::default(),
+        )
+        .unwrap();
         (state, data_dir)
     }
 

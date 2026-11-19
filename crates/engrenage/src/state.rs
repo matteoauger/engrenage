@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use anyhow::Context;
 
-use crate::config::Config;
 use crate::lifecycle::ServerManager;
 use db::Db;
 
@@ -21,18 +20,31 @@ pub struct Services {
 /// Shared state handed to every handler.
 #[derive(Clone)]
 pub struct AppState {
-    pub config: Arc<Config>,
+    /// The configuration store: in-memory truth plus the file-backed
+    /// write path (see `config::ConfigStore`). Reads are cheap clones.
+    pub config: Arc<config::ConfigStore>,
     pub db: Arc<Db>,
+    /// Downloader runtime settings (feed/CDN URLs, refresh cadence). Not
+    /// user-editable and outside the TOML model; tests inject a local mock.
+    pub downloader_settings: downloader::Settings,
     pub services: Arc<Services>,
 }
 
 impl AppState {
-    pub fn new(config: Config, db: Db) -> anyhow::Result<Self> {
-        let downloader = crate::versions::build_downloader(&config)
-            .context("invalid downloader configuration")?;
+    pub fn new(
+        config_store: config::ConfigStore,
+        db: Db,
+        downloader_settings: downloader::Settings,
+    ) -> anyhow::Result<Self> {
+        let downloader = crate::versions::build_downloader(
+            &downloader_settings,
+            &config_store.get().downloads_dir(),
+        )
+        .context("invalid downloader configuration")?;
         Ok(Self {
-            config: Arc::new(config),
+            config: Arc::new(config_store),
             db: Arc::new(db),
+            downloader_settings,
             services: Arc::new(Services {
                 downloader: Arc::new(downloader),
                 server: Arc::new(ServerManager::new()),

@@ -22,4 +22,6 @@ pub mod extract;
 pub mod vs_server;
 
 pub use extract::{ExtractedArchive, extract_tar_gz};
-pub use vs_server::{Channel, DEFAULT_CDN_BASE_URL, DEFAULT_FEED_URL, Downloader, GameVersion};
+pub use vs_server::{
+    Channel, DEFAULT_CDN_BASE_URL, DEFAULT_FEED_URL, Downloader, GameVersion, Settings,
+};

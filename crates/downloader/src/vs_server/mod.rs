@@ -17,6 +17,32 @@ pub use version::{Channel, GameVersion};
 /// request against upstream).
 pub const DEFAULT_CDN_BASE_URL: &str = "https://cdn.vintagestory.at/";
 
+/// Runtime settings for version discovery and tarball downloads. Not
+/// user-editable: the URLs are upstream facts and the cadence an internal
+/// default, so a broken TOML edit can never break downloads. Tests build
+/// their own value pointing at a local mock.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    /// Public feed listing released game versions.
+    pub feed_url: String,
+    /// CDN base the tarball URLs are derived from. Must be https (plain
+    /// http tolerated on loopback only); validated by `Downloader::new`.
+    pub cdn_base_url: String,
+    /// Feed refresh cadence in seconds; 0 disables the periodic loop
+    /// (the startup refresh always runs).
+    pub refresh_interval_secs: u64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            feed_url: DEFAULT_FEED_URL.to_owned(),
+            cdn_base_url: DEFAULT_CDN_BASE_URL.to_owned(),
+            refresh_interval_secs: 6 * 60 * 60, // every six hours
+        }
+    }
+}
+
 /// Everything needed to discover versions and download their server
 /// tarballs. Cheap to clone (reqwest client + paths behind a lock).
 #[derive(Clone)]
@@ -30,10 +56,16 @@ pub struct Downloader {
 }
 
 impl Downloader {
-    /// Build a server-tarball downloader. `cdn_base_url` must be a valid
-    /// https URL (plain http is tolerated for loopback hosts only — local
-    /// mocks and dev servers)
-    pub fn new(feed_url: String, cdn_base_url: String, download_dir: PathBuf) -> Result<Self> {
+    /// Build a server-tarball downloader from `settings`, placing tarballs
+    /// in `download_dir`. The `cdn_base_url` must be a valid https URL
+    /// (plain http is tolerated for loopback hosts only — local mocks and
+    /// dev servers)
+    pub fn new(settings: Settings, download_dir: PathBuf) -> Result<Self> {
+        let Settings {
+            feed_url,
+            cdn_base_url,
+            refresh_interval_secs: _,
+        } = settings;
         let base = reqwest::Url::parse(&cdn_base_url)
             .with_context(|| format!("invalid cdn_base_url '{cdn_base_url}'"))?;
         let https_ok = match (base.scheme(), base.host_str()) {

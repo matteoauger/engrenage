@@ -25,7 +25,8 @@ pub struct TestApp {
     pub router: Router,
     pub db: Db,
     pub data_dir: PathBuf,
-    /// The config the app was built from (downloader settings live here).
+    /// The config the app was built from (all paths derive from its
+    /// `data_dir`).
     pub config: engrenage::config::Config,
 }
 
@@ -39,23 +40,21 @@ impl Drop for TestApp {
 
 /// App + its DB, for tests that need to seed or inspect state directly.
 pub fn test_app() -> TestApp {
-    test_app_with_config(Config::default())
+    test_app_with_config(Config::default(), downloader::Settings::default())
 }
 
-/// `test_app` with an explicit config (e.g. pointing the downloader's
-/// feed at a local mock).
-pub fn test_app_with_config(config: Config) -> TestApp {
-    let id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
-    let data_dir = std::env::temp_dir().join(format!("engrenage-test-{}-{id}", std::process::id()));
-    std::fs::create_dir_all(&data_dir).expect("creating test data dir");
-
-    let config = Config {
-        data_dir: data_dir.clone(),
-        ..config
-    };
+/// `test_app` with an explicit config + downloader settings (tests point
+/// the feed at a local mock through the settings). Memory-only config
+/// store; nothing here touches a TOML file.
+pub fn test_app_with_config(config: Config, downloader: downloader::Settings) -> TestApp {
+    let (data_dir, config) = throwaway_data_dir_with_config(config);
     let db = Db::open(&data_dir.join("engrenage.db")).expect("opening test database");
-    let state = AppState::new(config.clone(), db.clone())
-        .expect("test config must build a valid app state");
+    let state = AppState::new(
+        engrenage::config::ConfigStore::from_config(config.clone()),
+        db.clone(),
+        downloader,
+    )
+    .expect("test config must build a valid app state");
 
     TestApp {
         router: build_router(state),
@@ -63,6 +62,21 @@ pub fn test_app_with_config(config: Config) -> TestApp {
         data_dir,
         config,
     }
+}
+
+// File-backed apps (e.g. for settings persistence tests) must be built
+// directly: a throwaway `data_dir` redirect and a backing config file
+// cannot be kept consistent through this helper without writing through
+// the store. `tests/settings.rs` builds its own app around a
+// `ConfigStore::load` and a hand-written fixture file.
+
+/// A fresh throwaway data dir with `config` pointed at it.
+fn throwaway_data_dir_with_config(mut config: Config) -> (PathBuf, Config) {
+    let id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
+    let data_dir = std::env::temp_dir().join(format!("engrenage-test-{}-{id}", std::process::id()));
+    std::fs::create_dir_all(&data_dir).expect("creating test data dir");
+    config.data_dir = data_dir.clone();
+    (data_dir, config)
 }
 
 /// Whether the SPA bundle was built (branching helper, mirrors runtime).
@@ -76,23 +90,31 @@ pub async fn body_string(response: Response) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// App wired to the mock feed at `base` + a seeded admin session cookie.
-/// `server` overrides the whole `[server]` config section when given.
+/// App wired to the mock feed/CDN at `base` + a seeded admin session
+/// cookie. `server` overrides the whole `[server]` config section when
+/// given.
 pub async fn app_with_session(
     base: String,
     server: Option<engrenage::config::ServerConfig>,
 ) -> (TestApp, String) {
     let config = engrenage::config::Config {
-        downloader: engrenage::config::DownloaderConfig {
-            feed_url: format!("{base}/feed"),
-            cdn_base_url: base.clone(),
-            ..engrenage::config::DownloaderConfig::default()
-        },
         server: server.unwrap_or_default(),
         ..engrenage::config::Config::default()
     };
-    let app = test_app_with_config(config);
+    let downloader_settings = downloader::Settings {
+        feed_url: format!("{base}/feed"),
+        cdn_base_url: base.clone(),
+        ..downloader::Settings::default()
+    };
+    let app = test_app_with_config(config, downloader_settings);
+    let cookie = seed_admin_and_login(&app).await;
+    (app, cookie)
+}
 
+/// Seed the bootstrap admin account against `app`'s db and log in through
+/// the router, returning the session cookie. Reusable for apps built
+/// outside `test_app_with_config` (e.g. file-backed config stores).
+pub async fn seed_admin_and_login(app: &TestApp) -> String {
     let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
     let db = app.db.clone();
     db.with_conn(move |conn| {
@@ -116,7 +138,7 @@ pub async fn app_with_session(
     )
     .await;
     assert_eq!(login.status(), axum::http::StatusCode::OK);
-    let cookie = login
+    login
         .headers()
         .get_all(axum::http::header::SET_COOKIE)
         .iter()
@@ -128,9 +150,7 @@ pub async fn app_with_session(
                 rest.split(';').next().unwrap_or_default()
             ))
         })
-        .expect("session cookie");
-
-    (app, cookie)
+        .expect("session cookie")
 }
 
 /// Fire one request against the router, JSON content-type, optional cookie.

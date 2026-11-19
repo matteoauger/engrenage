@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use axum::{Router, extract::Path as AxumPath, response::IntoResponse, routing::get};
 use sha2::{Digest, Sha256};
 
-use downloader::{Downloader, GameVersion};
+use downloader::{Downloader, GameVersion, Settings};
 
 /// Test payload served by the mock CDN.
 const TARBALL: &[u8] = b"vintage story server tarball bytes 0123456789";
@@ -62,12 +62,12 @@ async fn mock_upstream() -> (String, PathBuf) {
 }
 
 fn downloader_for(base: &str, dir: &std::path::Path) -> Downloader {
-    Downloader::new(
-        format!("{base}/feed"),
-        base.to_owned(),
-        dir.join("downloads"),
-    )
-    .expect("mock base is loopback http")
+    let settings = Settings {
+        feed_url: format!("{base}/feed"),
+        cdn_base_url: base.to_owned(),
+        ..Settings::default()
+    };
+    Downloader::new(settings, dir.join("downloads")).expect("mock base is loopback http")
 }
 
 #[tokio::test]

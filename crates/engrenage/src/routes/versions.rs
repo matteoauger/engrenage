@@ -142,7 +142,7 @@ pub async fn download_status(
         .ok_or_else(|| AppError::NotFound("no download for this version".to_owned()))?;
 
     let file_present = downloader::GameVersion::parse(&version)
-        .map(|parsed| versions::tarball_present(&state.config, &parsed))
+        .map(|parsed| versions::tarball_present(&state.config.get(), &parsed))
         .unwrap_or(false);
 
     Ok(Json(DownloadInfo {

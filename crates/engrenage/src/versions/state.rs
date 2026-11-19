@@ -41,6 +41,7 @@ pub async fn list(state: &AppState) -> Result<Vec<VersionEntry>> {
         .collect();
     rows.sort_by(|(a, _), (b, _)| b.cmp(a));
 
+    let config = state.config.get();
     Ok(rows
         .into_iter()
         .map(|(parsed, row)| {
@@ -54,8 +55,8 @@ pub async fn list(state: &AppState) -> Result<Vec<VersionEntry>> {
                 .cloned();
             let (tarball_present, folder_present) = match &parsed {
                 Some(version) => (
-                    super::tarball_present(&state.config, version),
-                    install::installed_present(&state.config, version),
+                    super::tarball_present(&config, version),
+                    install::installed_present(&config, version),
                 ),
                 None => (false, false),
             };
