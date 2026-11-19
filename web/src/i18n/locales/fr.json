@@ -120,6 +120,23 @@
         "saveErrorToast": "Impossible de définir la version du serveur.",
         "updateAvailable": "Mise à jour disponible"
     },
+    "serverSettings": {
+        "title": "Paramètres du serveur",
+        "hint": "Paramètres appliqués par le serveur de jeu.",
+        "autostart": {
+            "label": "Démarrage automatique du serveur",
+            "description": "Lance automatiquement le serveur de jeu de Vintage Story au démarrage d'engrenage.",
+            "saveErrorToast": "Impossible d'enregistrer le paramètre de démarrage automatique."
+        },
+        "port": {
+            "label": "Port du serveur Vintage Story",
+            "description": "Port sur lequel le serveur de jeu écoute.",
+            "invalid": "Le port doit être un nombre compris entre 1 et 65535.",
+            "saveSuccessToast": "Port du serveur enregistré.",
+            "saveErrorToast": "Impossible d'enregistrer le port du serveur."
+        },
+        "restartToast": "Le serveur redémarre pour appliquer le nouveau port."
+    },
     "downgrade": {
         "title": "Confirmer le retour arrière",
         "body": "Vous êtes sur le point de rétrograder le serveur de {{current}} vers {{selected}}. Les retours arrière ne sont pas pris en charge et peuvent entraîner des bugs, casser des mods ou corrompre les sauvegardes.",

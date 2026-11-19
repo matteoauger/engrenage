@@ -126,7 +126,7 @@ export function AppLayout() {
                         aria-label={t('nav.menuAria')}
                         aria-expanded={drawerOpen}
                         aria-controls={SIDEBAR_ID}
-                        className="lg:hidden"
+                        className="sm:mr-auto lg:hidden"
                     >
                         <FontAwesomeIcon
                             icon={faBars}

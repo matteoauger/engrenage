@@ -120,6 +120,23 @@
         "saveErrorToast": "Server-Version konnte nicht gesetzt werden.",
         "updateAvailable": "Update verfügbar"
     },
+    "serverSettings": {
+        "title": "Servereinstellungen",
+        "hint": "Einstellungen, die vom Gameserver verwendet werden.",
+        "autostart": {
+            "label": "Gameserver automatisch starten",
+            "description": "Startet den Vintage-Story-Gameserver automatisch beim Start von engrenage.",
+            "saveErrorToast": "Die Autostart-Einstellung konnte nicht gespeichert werden."
+        },
+        "port": {
+            "label": "Vintage-Story-Server-Port",
+            "description": "Port, auf dem der Gameserver lauscht.",
+            "invalid": "Der Port muss eine Zahl zwischen 1 und 65535 sein.",
+            "saveSuccessToast": "Gameserver-Port gespeichert.",
+            "saveErrorToast": "Der Gameserver-Port konnte nicht gespeichert werden."
+        },
+        "restartToast": "Der Server startet neu, um den neuen Port zu übernehmen."
+    },
     "downgrade": {
         "title": "Downgrade bestätigen",
         "body": "Du bist dabei, den Server von {{current}} auf {{selected}} zurückzustufen. Downgrades werden nicht unterstützt und können zu Fehlern, kaputten Mods oder beschädigten Spielständen führen.",

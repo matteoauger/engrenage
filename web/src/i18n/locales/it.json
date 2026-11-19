@@ -120,6 +120,23 @@
         "saveErrorToast": "Impossibile impostare la versione del server.",
         "updateAvailable": "Aggiornamento disponibile"
     },
+    "serverSettings": {
+        "title": "Impostazioni del server",
+        "hint": "Impostazioni applicate dal server di gioco.",
+        "autostart": {
+            "label": "Avvio automatico del server",
+            "description": "Avvia automaticamente il server di gioco di Vintage Story all'avvio di engrenage.",
+            "saveErrorToast": "Impossibile salvare l'impostazione di avvio automatico."
+        },
+        "port": {
+            "label": "Porta del server di Vintage Story",
+            "description": "Porta su cui il server di gioco è in ascolto.",
+            "invalid": "La porta deve essere un numero compreso tra 1 e 65535.",
+            "saveSuccessToast": "Porta del server salvata.",
+            "saveErrorToast": "Impossibile salvare la porta del server."
+        },
+        "restartToast": "Il server si sta riavviando per applicare la nuova porta."
+    },
     "downgrade": {
         "title": "Conferma il downgrade",
         "body": "Stai per effettuare il downgrade del server da {{current}} a {{selected}}. I downgrade non sono supportati e possono causare bug, rompere le mod o corrompere i salvataggi.",

@@ -69,3 +69,11 @@ export interface ServerStatusResponse {
     /** Short technical failure detail (e.g. an exit status), when failed. */
     detail: string | null
 }
+
+/** Response of `GET`/`PATCH /api/settings`. `serverPort` is present once
+ *  the backend exposes the editable server port; until then the field is
+ *  absent and the UI treats port editing as unsupported. */
+export interface SettingsResponse {
+    autostartGameserver: boolean
+    serverPort?: number
+}

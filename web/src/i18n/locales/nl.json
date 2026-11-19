@@ -120,6 +120,23 @@
         "saveErrorToast": "Kon de serverversie niet instellen.",
         "updateAvailable": "Update beschikbaar"
     },
+    "serverSettings": {
+        "title": "Serverinstellingen",
+        "hint": "Instellingen die door de gameserver worden toegepast.",
+        "autostart": {
+            "label": "Gameserver automatisch starten",
+            "description": "Start de gameserver van Vintage Story automatisch op wanneer engrenage opstart.",
+            "saveErrorToast": "De autostart-instelling kon niet worden opgeslagen."
+        },
+        "port": {
+            "label": "Poort van de Vintage Story-server",
+            "description": "Poort waarop de gameserver luistert.",
+            "invalid": "De poort moet een getal tussen 1 en 65535 zijn.",
+            "saveSuccessToast": "Gameserverpoort opgeslagen.",
+            "saveErrorToast": "De gameserverpoort kon niet worden opgeslagen."
+        },
+        "restartToast": "De server wordt opnieuw gestart om de nieuwe poort toe te passen."
+    },
     "downgrade": {
         "title": "Downgrade bevestigen",
         "body": "Je staat op het punt de server te degraderen van {{current}} naar {{selected}}. Downgrades worden niet ondersteund en kunnen leiden tot fouten, kapotte mods of corrupte opslagbestanden.",

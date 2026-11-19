@@ -24,4 +24,5 @@ export const endpoints = {
         download: (version: string) =>
             `/api/versions/${encodeURIComponent(version)}/download`,
     },
+    settings: '/api/settings',
 } as const

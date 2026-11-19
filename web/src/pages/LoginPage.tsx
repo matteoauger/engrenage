@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
@@ -7,7 +7,10 @@ import { endpoints } from '../api/endpoints'
 import { localizeApiError } from '../api/errors'
 import { useMe } from '../hooks/useMe'
 import { LanguageSwitcher } from '../components/language/LanguageSwitcher'
+import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
+import { Form } from '../components/ui/form/Form'
+import { TextField } from '../components/ui/form/TextField'
 
 /// `from` is user-controllable via ?from=; only in-app paths may pass.
 function safeFrom(raw: string | null): string {
@@ -37,8 +40,7 @@ export function LoginPage() {
         )
     }
 
-    async function onSubmit(event: FormEvent) {
-        event.preventDefault()
+    async function onSubmit() {
         setPending(true)
         setError(null)
         try {
@@ -59,10 +61,7 @@ export function LoginPage() {
             <div className="absolute right-4 top-4">
                 <LanguageSwitcher />
             </div>
-            <form
-                onSubmit={onSubmit}
-                className="w-full max-w-sm rounded-lg border bg-surface p-6 shadow-sm"
-            >
+            <div className="w-full max-w-sm rounded-lg border bg-surface p-6 shadow-sm">
                 <h1 className="text-xl font-semibold tracking-tight">
                     {t('login.title')}
                 </h1>
@@ -70,52 +69,30 @@ export function LoginPage() {
                     {t('login.subtitle')}
                 </p>
 
-                <div className="mt-6 flex flex-col gap-4">
-                    <div className="flex flex-col gap-1">
-                        <label
-                            htmlFor="username"
-                            className="text-sm font-medium"
-                        >
-                            {t('login.username')}
-                        </label>
-                        <input
-                            id="username"
-                            autoComplete="username"
-                            required
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            className="rounded-md border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
-                        />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                        <label
-                            htmlFor="password"
-                            className="text-sm font-medium"
-                        >
-                            {t('login.password')}
-                        </label>
-                        <input
-                            id="password"
-                            type="password"
-                            autoComplete="current-password"
-                            required
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            className="rounded-md border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
-                        />
-                    </div>
+                <Form onSubmit={onSubmit} pending={pending} className="mt-6">
+                    <TextField
+                        label={t('login.username')}
+                        autoComplete="username"
+                        required
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                    />
+                    <TextField
+                        label={t('login.password')}
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                    />
 
-                    {error && (
-                        <p className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
-                            {error}
-                        </p>
-                    )}
+                    {error && <Alert tone="danger">{error}</Alert>}
 
                     <Button variant="primary" type="submit" disabled={pending}>
                         {pending ? t('login.submitting') : t('login.submit')}
                     </Button>
-                </div>
-            </form>
+                </Form>
+            </div>
         </div>
     )
 }

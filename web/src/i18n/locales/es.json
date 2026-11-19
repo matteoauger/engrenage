@@ -120,6 +120,23 @@
         "saveErrorToast": "No se pudo establecer la versión del servidor.",
         "updateAvailable": "Actualización disponible"
     },
+    "serverSettings": {
+        "title": "Ajustes del servidor",
+        "hint": "Ajustes que aplica el servidor de juego.",
+        "autostart": {
+            "label": "Iniciar el servidor automáticamente",
+            "description": "Inicia automáticamente el servidor de juego de Vintage Story al arrancar engrenage.",
+            "saveErrorToast": "No se pudo guardar el ajuste de inicio automático."
+        },
+        "port": {
+            "label": "Puerto del servidor de Vintage Story",
+            "description": "Puerto en el que escucha el servidor de juego.",
+            "invalid": "El puerto debe ser un número entre 1 y 65535.",
+            "saveSuccessToast": "Puerto del servidor guardado.",
+            "saveErrorToast": "No se pudo guardar el puerto del servidor."
+        },
+        "restartToast": "El servidor se está reiniciando para aplicar el nuevo puerto."
+    },
     "downgrade": {
         "title": "Confirmar retroceso",
         "body": "Estás a punto de retroceder el servidor de {{current}} a {{selected}}. Los retrocesos no son compatibles y pueden provocar errores, romper mods o corromper las partidas guardadas.",

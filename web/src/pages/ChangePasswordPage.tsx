@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
@@ -12,7 +12,10 @@ import {
 import { PasswordPolicy } from '../components/auth/PasswordPolicy'
 import { useMe } from '../hooks/useMe'
 import { evaluatePassword } from '../lib/passwordPolicy'
+import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
+import { Form } from '../components/ui/form/Form'
+import { TextField } from '../components/ui/form/TextField'
 
 /**
  * Forced password-change interstitial: reachable only while
@@ -55,8 +58,7 @@ export function ChangePasswordPage() {
         return <Navigate to="/" replace />
     }
 
-    async function onSubmit(event: FormEvent) {
-        event.preventDefault()
+    async function onSubmit() {
         setPending(true)
         setError(null)
         try {
@@ -75,10 +77,7 @@ export function ChangePasswordPage() {
 
     return (
         <div className="flex h-svh items-center justify-center bg-bg p-6">
-            <form
-                onSubmit={onSubmit}
-                className="w-full max-w-sm rounded-lg border bg-surface p-6 shadow-sm"
-            >
+            <div className="w-full max-w-sm rounded-lg border bg-surface p-6 shadow-sm">
                 <h1 className="text-xl font-semibold tracking-tight">
                     {t('changePassword.title')}
                 </h1>
@@ -86,24 +85,15 @@ export function ChangePasswordPage() {
                     {t('changePassword.subtitle')}
                 </p>
 
-                <div className="mt-6 flex flex-col gap-4">
-                    <div className="flex flex-col gap-1">
-                        <label
-                            htmlFor="current"
-                            className="text-sm font-medium"
-                        >
-                            {t('changePassword.currentPassword')}
-                        </label>
-                        <input
-                            id="current"
-                            type="password"
-                            autoComplete="current-password"
-                            required
-                            value={currentPassword}
-                            onChange={(e) => setCurrentPassword(e.target.value)}
-                            className="rounded-md border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
-                        />
-                    </div>
+                <Form onSubmit={onSubmit} pending={pending} className="mt-6">
+                    <TextField
+                        label={t('changePassword.currentPassword')}
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                    />
 
                     <PasswordPolicy
                         password={newPassword}
@@ -112,11 +102,7 @@ export function ChangePasswordPage() {
                         onConfirmationChange={setConfirmation}
                     />
 
-                    {error && (
-                        <p className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
-                            {error}
-                        </p>
-                    )}
+                    {error && <Alert tone="danger">{error}</Alert>}
 
                     <Button
                         variant="primary"
@@ -127,8 +113,8 @@ export function ChangePasswordPage() {
                             ? t('changePassword.submitting')
                             : t('changePassword.submit')}
                     </Button>
-                </div>
-            </form>
+                </Form>
+            </div>
         </div>
     )
 }
