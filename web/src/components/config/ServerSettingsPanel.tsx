@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiGet, apiPatch, apiPost } from '../../api/client'
 import { endpoints } from '../../api/endpoints'
@@ -18,13 +18,13 @@ import { ToggleField } from '../ui/form/ToggleField'
  * configuration, persisted through `PATCH /api/settings` into the TOML
  * file (the backend owns validation and the atomic write).
  *
- * - Autostart toggle saves immediately: optimistic cache update, rollback
- *   plus error toast on failure — the switch state is the confirmation.
- * - Port is an explicit edit + Save flow. The backend exposes the port
- *   only once it has grown support (`serverPort` in the GET response);
- *   until then the field renders inert with a hint. Saving while the
- *   gameserver is running offers a restart (confirm dialog), since the
- *   new port only takes effect on a fresh process.
+ * Every field is a local draft and one Save button applies them
+ * together. The drafts are seeded once from the loaded settings;
+ * refetches never clobber an in-progress edit. A failed save keeps the
+ * drafts so the user can fix and retry. Saving a *changed* port while
+ * the gameserver is running offers a restart (confirm dialog), since
+ * the new port only takes effect on a fresh process; an autostart-only
+ * save never does.
  */
 export function ServerSettingsPanel() {
     const { t } = useTranslation()
@@ -35,99 +35,81 @@ export function ServerSettingsPanel() {
         queryKey: ['settings'],
         queryFn: () => apiGet<SettingsResponse>(endpoints.settings),
     })
-    // Shared key with the dashboard's status card: one cache entry feeds
-    // both, and the settings panel does not duplicate polling config.
-    const statusQuery = useQuery({
-        queryKey: ['server-status'],
-        queryFn: () => apiGet<ServerStatusResponse>(endpoints.server.status),
-        refetchInterval: 3000,
-    })
 
     const settings = settingsQuery.data
-    const portSupported = settings?.serverPort !== undefined
 
+    const [autostartDraft, setAutostartDraft] = useState<boolean | null>(null)
     const [portDraft, setPortDraft] = useState<string>('')
     const [savePending, setSavePending] = useState(false)
     const [restartPending, setRestartPending] = useState(false)
     const [confirmRestart, setConfirmRestart] = useState(false)
 
-    // Seed the draft once the backend reports the current port. The ref
-    // supplies the seeding edge so refetches never clobber the user's
-    // in-progress edit.
+    // Seed both drafts once the settings arrive. The ref supplies the
+    // seeding edge so refetches never clobber the user's in-progress
+    // edits. A layout effect runs before the browser paints, so a cached
+    // query seeds the drafts before the first frame and the toggle never
+    // renders an intermediate value (which would animate as a blink).
     const seededRef = useRef(false)
-    useEffect(() => {
-        if (!seededRef.current && settings?.serverPort !== undefined) {
+    useLayoutEffect(() => {
+        if (!seededRef.current && settings) {
             seededRef.current = true
+            setAutostartDraft(settings.autostartGameserver)
             setPortDraft(String(settings.serverPort))
         }
-    }, [settings?.serverPort])
-
-    const autostartMutation = useMutation({
-        mutationFn: (checked: boolean) =>
-            apiPatch<SettingsResponse>(endpoints.settings, {
-                autostartGameserver: checked,
-            }),
-        onMutate: async (checked) => {
-            await queryClient.cancelQueries({ queryKey: ['settings'] })
-            const previous = queryClient.getQueryData<SettingsResponse>([
-                'settings',
-            ])
-            queryClient.setQueryData<SettingsResponse>(['settings'], (old) =>
-                old ? { ...old, autostartGameserver: checked } : old
-            )
-            return { previous }
-        },
-        onError: (err, _checked, context) => {
-            if (context) {
-                queryClient.setQueryData(['settings'], context.previous)
-            }
-            push({
-                variant: 'error',
-                title: t('serverSettings.autostart.saveErrorToast'),
-                detail: localizeKnownApiError(t, err),
-            })
-        },
-        onSettled: () => {
-            void queryClient.invalidateQueries({ queryKey: ['settings'] })
-        },
-    })
+    }, [settings])
 
     const parsedPort = parsePort(portDraft)
     const invalidPort = portDraft.trim() !== '' && parsedPort === null
     const portChanged =
-        portSupported &&
-        parsedPort !== null &&
-        parsedPort !== settings?.serverPort
-    const savePortDisabled =
-        !portSupported ||
-        !portChanged ||
+        parsedPort !== null && parsedPort !== settings?.serverPort
+    const autostartChanged =
+        autostartDraft !== null &&
+        autostartDraft !== settings?.autostartGameserver
+    const saveDisabled =
+        !(autostartChanged || portChanged) ||
         invalidPort ||
         savePending ||
         restartPending
 
-    async function savePort() {
-        if (savePortDisabled || settings === undefined) return
+    async function saveSettings() {
+        if (saveDisabled || settings === undefined || autostartDraft === null) {
+            return
+        }
+        const autostart = autostartDraft
         const port = parsedPort
+        const portDidChange = portChanged
         setSavePending(true)
         try {
+            // The port is only sent when it actually changed: the
+            // backend treats an absent `serverPort` as "leave
+            // unchanged", which also keeps the restart offer below
+            // meaningful.
             await apiPatch<SettingsResponse>(endpoints.settings, {
-                autostartGameserver: settings.autostartGameserver,
-                serverPort: port,
+                autostartGameserver: autostart,
+                ...(portDidChange ? { serverPort: port } : {}),
             })
             push({
                 variant: 'success',
-                title: t('serverSettings.port.saveSuccessToast'),
+                title: t('serverSettings.saveSuccessToast'),
             })
             await queryClient.invalidateQueries({ queryKey: ['settings'] })
             // A running gameserver still listens on the old port: offer
             // the restart instead of leaving the change silently latent.
-            if (statusQuery.data?.state === 'running') {
-                setConfirmRestart(true)
+            // The state is read fresh rather than from the polled status
+            // cache: a failed or not-yet-arrived poll must not silently
+            // skip the offer. A failed read here is not a save failure.
+            if (portDidChange) {
+                const status = await apiGet<ServerStatusResponse>(
+                    endpoints.server.status
+                ).catch(() => null)
+                if (status?.state === 'running') {
+                    setConfirmRestart(true)
+                }
             }
         } catch (err) {
             push({
                 variant: 'error',
-                title: t('serverSettings.port.saveErrorToast'),
+                title: t('serverSettings.saveErrorToast'),
                 detail: localizeKnownApiError(t, err),
             })
         } finally {
@@ -166,42 +148,46 @@ export function ServerSettingsPanel() {
             actions={[
                 {
                     label: t('config.saveButton'),
-                    onClick: savePort,
+                    onClick: saveSettings,
                     variant: 'primary',
-                    disabled: savePortDisabled,
+                    disabled: saveDisabled,
                 },
             ]}
         >
-            <div className="flex flex-col gap-4">
-                <ToggleField
-                    label={t('serverSettings.autostart.label')}
-                    description={t('serverSettings.autostart.description')}
-                    checked={settings?.autostartGameserver ?? false}
-                    onChange={(checked) => autostartMutation.mutate(checked)}
-                    disabled={settingsQuery.isPending}
-                    saving={autostartMutation.isPending}
-                />
+            {/* The fields render only once the drafts are seeded: before
+                that the toggle would briefly paint `false` and animate to
+                the real value (a blink). The fields stay enabled during
+                saves and restarts — drafts are the source of truth, and a
+                disabling flicker reads as a glitch. */}
+            {autostartDraft !== null && (
+                <div className="flex flex-col gap-4">
+                    <ToggleField
+                        label={t('serverSettings.autostart.label')}
+                        description={t('serverSettings.autostart.description')}
+                        checked={autostartDraft}
+                        onChange={setAutostartDraft}
+                    />
 
-                <NumberField
-                    label={t('serverSettings.port.label')}
-                    description={t('serverSettings.port.description')}
-                    value={portDraft}
-                    onChange={(e) => setPortDraft(e.target.value)}
-                    min={1}
-                    max={65535}
-                    step={1}
-                    inputMode="numeric"
-                    disabled={!portSupported || savePending || restartPending}
-                    invalid={invalidPort}
-                    error={
-                        invalidPort
-                            ? t('serverSettings.port.invalid')
-                            : undefined
-                    }
-                    inline="sm"
-                    className="sm:w-[150px]"
-                />
-            </div>
+                    <NumberField
+                        label={t('serverSettings.port.label')}
+                        description={t('serverSettings.port.description')}
+                        value={portDraft}
+                        onChange={(e) => setPortDraft(e.target.value)}
+                        min={1}
+                        max={65535}
+                        step={1}
+                        inputMode="numeric"
+                        invalid={invalidPort}
+                        error={
+                            invalidPort
+                                ? t('serverSettings.port.invalid')
+                                : undefined
+                        }
+                        inline="sm"
+                        className="sm:w-[150px]"
+                    />
+                </div>
+            )}
 
             <ConfirmDialog
                 open={confirmRestart}

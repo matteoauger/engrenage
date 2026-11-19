@@ -11,7 +11,7 @@ mod error;
 mod store;
 
 pub use error::ConfigError;
-pub use store::ConfigStore;
+pub use store::{ConfigStore, Edit};
 
 use std::{net::SocketAddr, path::PathBuf};
 

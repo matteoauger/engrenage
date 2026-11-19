@@ -123,17 +123,16 @@
     "serverSettings": {
         "title": "Server settings",
         "hint": "Settings applied by the gameserver.",
+        "saveSuccessToast": "Settings saved.",
+        "saveErrorToast": "Could not save the settings.",
         "autostart": {
             "label": "Autostart gameserver",
-            "description": "Automatically launch the Vintage Story gameserver when engrenage is started.",
-            "saveErrorToast": "Could not save the autostart setting."
+            "description": "Automatically launch the Vintage Story gameserver when engrenage is started."
         },
         "port": {
             "label": "Vintage Story server port",
             "description": "Port the gameserver listens on.",
-            "invalid": "The port must be a number between 1 and 65535.",
-            "saveSuccessToast": "Gameserver port saved.",
-            "saveErrorToast": "Could not save the gameserver port."
+            "invalid": "The port must be a number between 1 and 65535."
         },
         "restartToast": "The server is restarting to apply the new port."
     },

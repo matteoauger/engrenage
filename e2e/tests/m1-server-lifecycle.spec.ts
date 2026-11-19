@@ -86,7 +86,8 @@ test.describe('server lifecycle', () => {
         await loginAsAdmin(page)
         seedVersion(VERSION)
 
-        const assign = await page.request.post('/api/server/version', {
+        // The assign route is GET/PUT (a POST is 405).
+        const assign = await page.request.put('/api/server/version', {
             data: { version: VERSION },
         })
         const assignBody = await assign.text()

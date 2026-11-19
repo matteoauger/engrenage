@@ -123,17 +123,16 @@
     "serverSettings": {
         "title": "Ajustes del servidor",
         "hint": "Ajustes que aplica el servidor de juego.",
+        "saveSuccessToast": "Ajustes guardados.",
+        "saveErrorToast": "No se pudieron guardar los ajustes.",
         "autostart": {
             "label": "Iniciar el servidor automáticamente",
-            "description": "Inicia automáticamente el servidor de juego de Vintage Story al arrancar engrenage.",
-            "saveErrorToast": "No se pudo guardar el ajuste de inicio automático."
+            "description": "Inicia automáticamente el servidor de juego de Vintage Story al arrancar engrenage."
         },
         "port": {
             "label": "Puerto del servidor de Vintage Story",
             "description": "Puerto en el que escucha el servidor de juego.",
-            "invalid": "El puerto debe ser un número entre 1 y 65535.",
-            "saveSuccessToast": "Puerto del servidor guardado.",
-            "saveErrorToast": "No se pudo guardar el puerto del servidor."
+            "invalid": "El puerto debe ser un número entre 1 y 65535."
         },
         "restartToast": "El servidor se está reiniciando para aplicar el nuevo puerto."
     },

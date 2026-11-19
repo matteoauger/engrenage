@@ -70,10 +70,8 @@ export interface ServerStatusResponse {
     detail: string | null
 }
 
-/** Response of `GET`/`PATCH /api/settings`. `serverPort` is present once
- *  the backend exposes the editable server port; until then the field is
- *  absent and the UI treats port editing as unsupported. */
+/** Response of `GET`/`PATCH /api/settings`. */
 export interface SettingsResponse {
     autostartGameserver: boolean
-    serverPort?: number
+    serverPort: number
 }

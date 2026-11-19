@@ -123,17 +123,16 @@
     "serverSettings": {
         "title": "Servereinstellungen",
         "hint": "Einstellungen, die vom Gameserver verwendet werden.",
+        "saveSuccessToast": "Einstellungen gespeichert.",
+        "saveErrorToast": "Die Einstellungen konnten nicht gespeichert werden.",
         "autostart": {
             "label": "Gameserver automatisch starten",
-            "description": "Startet den Vintage-Story-Gameserver automatisch beim Start von engrenage.",
-            "saveErrorToast": "Die Autostart-Einstellung konnte nicht gespeichert werden."
+            "description": "Startet den Vintage-Story-Gameserver automatisch beim Start von engrenage."
         },
         "port": {
             "label": "Vintage-Story-Server-Port",
             "description": "Port, auf dem der Gameserver lauscht.",
-            "invalid": "Der Port muss eine Zahl zwischen 1 und 65535 sein.",
-            "saveSuccessToast": "Gameserver-Port gespeichert.",
-            "saveErrorToast": "Der Gameserver-Port konnte nicht gespeichert werden."
+            "invalid": "Der Port muss eine Zahl zwischen 1 und 65535 sein."
         },
         "restartToast": "Der Server startet neu, um den neuen Port zu übernehmen."
     },

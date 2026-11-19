@@ -5,28 +5,35 @@
 //! state. Two backing modes exist:
 //!
 //! - file-backed (`load`): reads, edits and persistence against one path.
-//!   A missing file is created from defaults. Every `edit` re-reads the
-//!   file fresh (so hand-edits between boots are picked up), applies the
+//!   A missing file is created from defaults. Every edit re-reads the file
+//!   fresh (so hand-edits between boots are picked up), applies the
 //!   change, validates the result and only then writes it back atomically
-//!   (temp file + fsync + rename) with comments and formatting preserved.
-//! - memory-only (`from_config`): tests and in-process use; `edit` swaps
-//!   the in-memory config and touches no file.
+//!   with comments and formatting preserved.
+//! - memory-only (`from_config`): tests and in-process use; edits swap
+//!   the in-memory config and touch no file.
+//!
+//! The mechanics live in sibling modules: [`edit`] owns dotted-key edits
+//! against a parsed TOML document, [`atomic_file`] the durable file
+//! primitives.
+
+mod atomic_file;
+mod edit;
+
+pub use edit::Edit;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{PoisonError, RwLock};
 
 use serde::Serialize;
+
+use atomic_file::{fs_read, write_atomic};
+use edit::{insert_key, normalize_key};
 
 use crate::Config;
 use crate::error::ConfigError;
 
 /// Default config filename resolved relative to the current directory.
 const DEFAULT_FILE: &str = "engrenage.toml";
-
-/// Counter distinguishing temp files of concurrent writers within this
-/// process. Cross-process uniqueness comes from the pid.
-static TMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// In-memory truth for the TOML configuration file.
 ///
@@ -113,15 +120,22 @@ impl ConfigStore {
 
     /// Set a single dotted TOML key (`"server.autostart_gameserver"`) to a
     /// serializable value and persist it. The value must be scalar or a
-    /// homogeneous array — not a table.
+    /// homogeneous array — not a table. A one-element [`Self::edit_many`].
+    pub fn edit<T: Serialize>(&self, key: &str, value: T) -> Result<Config, ConfigError> {
+        self.edit_many(vec![Edit::new(key, value)?])
+    }
+
+    /// Apply several dotted-key edits (`"server.autostart_gameserver"`,
+    /// `"server.port"`, …) and persist them in **one** write.
     ///
-    /// The file is re-read fresh, the key updated in the parsed document
-    /// (user comments and formatting survive), and the resulting config is
-    /// re-parsed and validated *before* anything is written. Any failure
-    /// leaves both the file and the in-memory config untouched. Returns
-    /// the new config.
+    /// The file is re-read fresh, every key is updated in the parsed
+    /// document (user comments and formatting survive), and the resulting
+    /// config is re-parsed and validated *once* before anything is
+    /// written. All-or-nothing: any failure — including one edit being
+    /// valid while another is not — leaves both the file and the
+    /// in-memory config untouched. Returns the new config.
     ///
-    /// Runtime-constant settings ([`Self::guard_runtime_constants`]) are
+    /// Runtime-constant settings (`guard_runtime_constants`) are
     /// re-adopted like any other value, but a change to one of them — from
     /// this call or from a hand-edited file — fails the edit: the running
     /// manager keeps its boot-time value until it is restarted.
@@ -129,12 +143,14 @@ impl ConfigStore {
     /// Because the file is the source of truth, in-memory overrides set
     /// through [`ConfigStore::set`] (CLI `--listen`) are not preserved:
     /// every edit re-adopts the file's values for everything else.
-    pub fn edit<T: Serialize>(&self, key: &str, value: T) -> Result<Config, ConfigError> {
-        let value = toml_edit_item(&value)?;
-        let key = key.strip_prefix('.').unwrap_or(key);
-        if key.is_empty() || key.split('.').any(|segment| segment.is_empty()) {
-            return Err(ConfigError::Parse(format!("invalid config key '{key}'")));
+    pub fn edit_many(&self, edits: Vec<Edit>) -> Result<Config, ConfigError> {
+        if edits.is_empty() {
+            return Err(ConfigError::Parse("no settings to apply".to_owned()));
         }
+        let edits = edits
+            .into_iter()
+            .map(|edit| Ok((normalize_key(&edit.key)?, edit.value)))
+            .collect::<Result<Vec<(String, toml_edit::Item)>, ConfigError>>()?;
 
         let mut guard = self.inner.write().map_err(|_| ConfigError::Lock)?;
         let raw = self.raw_document(&guard)?;
@@ -142,25 +158,9 @@ impl ConfigStore {
             .parse::<toml_edit::DocumentMut>()
             .map_err(|e| ConfigError::Parse(e.to_string()))?;
 
-        let segments: Vec<&str> = key.split('.').collect();
-        // `key` was checked non-empty above, so the split always yields a
-        // leaf; the guard keeps the store panic-free by convention.
-        let Some(leaf) = segments.last().copied() else {
-            return Err(ConfigError::Parse(format!("invalid config key '{key}'")));
-        };
-        let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
-        for segment in &segments[..segments.len() - 1] {
-            if table.get(segment).is_none() {
-                table.insert(segment, toml_edit::Item::Table(toml_edit::Table::new()));
-            }
-            table = table
-                .get_mut(segment)
-                .and_then(|item| item.as_table_like_mut())
-                .ok_or_else(|| {
-                    ConfigError::Parse(format!("config key '{key}' traverses a non-table value"))
-                })?;
+        for (key, value) in edits {
+            insert_key(&mut doc, &key, value)?;
         }
-        table.insert(leaf, value);
 
         let rendered = doc.to_string();
         let updated = Config::parse(&rendered)?;
@@ -213,93 +213,27 @@ impl ConfigStore {
     }
 }
 
-/// Read a file as UTF-8, mapping failures onto [`ConfigError`].
-fn fs_read(path: &Path) -> Result<String, ConfigError> {
-    std::fs::read_to_string(path).map_err(ConfigError::Io)
-}
-
-/// Write bytes durably and atomically: temp file in the destination
-/// directory, fsync, rename over the destination. A failed write leaves
-/// the destination untouched; temp files are cleaned up best-effort.
-fn write_atomic(path: &Path, contents: &str) -> Result<(), ConfigError> {
-    let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
-    if let Some(parent) = parent {
-        std::fs::create_dir_all(parent).map_err(ConfigError::Io)?;
-    }
-    let tmp = path.with_file_name(format!(
-        ".{}.tmp-{}-{}",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("config"),
-        std::process::id(),
-        TMP_SEQUENCE.fetch_add(1, Ordering::Relaxed),
-    ));
-    let write = || -> Result<(), ConfigError> {
-        let file = std::fs::File::create(&tmp).map_err(ConfigError::Io)?;
-        {
-            use std::io::Write;
-            let mut file = file;
-            file.write_all(contents.as_bytes())
-                .map_err(ConfigError::Io)?;
-            file.sync_all().map_err(ConfigError::Io)?;
-        }
-        std::fs::rename(&tmp, path).map_err(ConfigError::Io)?;
-        // Best effort: fsyncing the directory makes the rename itself
-        // durable on most filesystems, but a failure there must not fail
-        // the (already successful) config write.
-        if let Some(parent) = parent {
-            let _ = std::fs::File::open(parent).and_then(|dir| dir.sync_all());
-        }
-        Ok(())
-    };
-    match write() {
-        Ok(()) => Ok(()),
-        Err(err) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(err)
-        }
-    }
-}
-
-/// Convert a serializable value into a `toml_edit` item, keeping the key
-/// update comment-preserving by construction (we never re-serialize the
-/// whole document). Tables are rejected explicitly: a table has no bare
-/// single-key rendering, and its `to_string()` would only fail later with
-/// a confusing parse error.
-fn toml_edit_item<T: Serialize>(value: &T) -> Result<toml_edit::Item, ConfigError> {
-    let value = render_as_value(value)?;
-    if matches!(value, toml::Value::Table(_)) {
-        return Err(ConfigError::Serialize(
-            "setting values must be scalar or an array of scalars, not a table".to_owned(),
-        ));
-    }
-    value
-        .to_string()
-        .parse::<toml_edit::Item>()
-        .map_err(|e| ConfigError::Serialize(e.to_string()))
-}
-
-/// Wrap the value so `toml::to_string` emits a bare value (strings,
-/// numbers, booleans and homogeneous arrays) rather than a table.
-fn render_as_value<T: Serialize>(value: &T) -> Result<toml::Value, ConfigError> {
-    toml::Value::try_from(value).map_err(|e| ConfigError::Serialize(e.to_string()))
+/// A throwaway temp directory unique to one test invocation, derived from
+/// the label, the pid and the current time.
+#[cfg(test)]
+fn tmp_dir(label: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::env::temp_dir().join(format!(
+        "engrenage-config-test-{label}-{}-{nanos}",
+        std::process::id()
+    ))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::tmp_dir;
+    use super::{ConfigStore, Edit};
+    use crate::{Config, ConfigError};
+    use std::path::PathBuf;
     use std::sync::{Arc, Barrier};
-
-    fn tmp_dir(label: &str) -> PathBuf {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        std::env::temp_dir().join(format!(
-            "engrenage-config-test-{label}-{}-{nanos}",
-            std::process::id()
-        ))
-    }
 
     #[test]
     fn load_missing_file_creates_defaults() {
@@ -501,12 +435,70 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Multiple keys are applied against one document and persisted in a
+    /// single write; comments and external edits still survive.
     #[test]
-    fn edit_rejects_malformed_key() {
+    fn edit_many_applies_all_keys_in_one_write() {
+        let dir = tmp_dir("edit-many");
+        let path = dir.join("engrenage.toml");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            &path,
+            "# header\nlisten_addr = \"127.0.0.1:8080\"\n\n[server]\nport = 43000\n",
+        )
+        .expect("writing fixture");
+
+        let store = ConfigStore::load(Some(&path)).expect("must load");
+        let updated = store
+            .edit_many(vec![
+                Edit::new("server.port", 43001u16).expect("serializable edit"),
+                Edit::new("server.autostart_gameserver", true).expect("serializable edit"),
+            ])
+            .expect("edit must succeed");
+
+        assert_eq!(updated.server.port, 43001);
+        assert!(updated.server.autostart_gameserver);
+
+        let on_disk = std::fs::read_to_string(&path).expect("file must exist");
+        assert!(on_disk.contains("# header"));
+        assert!(on_disk.contains("port = 43001"));
+        assert!(on_disk.contains("autostart_gameserver = true"));
+        assert_eq!(store.get().server.port, 43001);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// One invalid edit among valid ones fails the whole batch: file and
+    /// memory stay untouched, nothing is partially applied.
+    #[test]
+    fn edit_many_is_all_or_nothing() {
+        let dir = tmp_dir("edit-many-invalid");
+        let path = dir.join("engrenage.toml");
+        std::fs::create_dir_all(&dir).unwrap();
+        let original = "[server]\nport = 43000\n";
+        std::fs::write(&path, original).expect("writing fixture");
+
+        let store = ConfigStore::load(Some(&path)).expect("must load");
+        let err = store
+            .edit_many(vec![
+                Edit::new("server.autostart_gameserver", true).expect("serializable edit"),
+                Edit::new("server.port", 0u16).expect("serializable edit"),
+            ])
+            .expect_err("port 0 is invalid");
+        assert!(matches!(err, ConfigError::Validate(_)));
+
+        assert_eq!(store.get().server.port, 43000);
+        assert!(!store.get().server.autostart_gameserver);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn edit_many_rejects_an_empty_batch() {
         let store = ConfigStore::from_config(Config::default());
-        assert!(matches!(store.edit("", true), Err(ConfigError::Parse(_))));
         assert!(matches!(
-            store.edit("server..autostart_gameserver", true),
+            store.edit_many(Vec::new()),
             Err(ConfigError::Parse(_))
         ));
     }
@@ -582,40 +574,5 @@ mod tests {
         assert_eq!(store.get().data_dir, PathBuf::from("./data"));
 
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    /// `server = { port = 43000 }` is valid TOML; edits must reach inside
-    /// inline tables, not only `[server]`-style tables.
-    #[test]
-    fn edit_works_with_inline_table_section() {
-        let dir = tmp_dir("inline-table");
-        let path = dir.join("engrenage.toml");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(&path, "server = { port = 43000 }\n").expect("writing fixture");
-
-        let store = ConfigStore::load(Some(&path)).expect("must load");
-        let updated = store
-            .edit("server.autostart_gameserver", true)
-            .expect("edit must succeed");
-        assert!(updated.server.autostart_gameserver);
-        assert_eq!(updated.server.port, 43000);
-
-        let on_disk = std::fs::read_to_string(&path).expect("file must exist");
-        let parsed = Config::parse(&on_disk).expect("file must stay valid");
-        assert!(parsed.server.autostart_gameserver);
-        assert_eq!(parsed.server.port, 43000);
-
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn edit_rejects_table_values() {
-        let store = ConfigStore::from_config(Config::default());
-        let result = store.edit(
-            "server.autostart_gameserver",
-            std::collections::BTreeMap::<String, u8>::new(),
-        );
-        assert!(matches!(result, Err(ConfigError::Serialize(_))));
-        assert_eq!(store.get(), Config::default());
     }
 }

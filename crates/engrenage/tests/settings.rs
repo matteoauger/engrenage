@@ -48,7 +48,7 @@ async fn get_reads_defaults_and_patch_roundtrips() {
     assert_eq!(response.status(), axum::http::StatusCode::OK);
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": false}).to_string()
+        json!({"autostartGameserver": false, "serverPort": 42420}).to_string()
     );
 
     let response = send(
@@ -62,7 +62,7 @@ async fn get_reads_defaults_and_patch_roundtrips() {
     assert_eq!(response.status(), axum::http::StatusCode::OK);
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": true}).to_string()
+        json!({"autostartGameserver": true, "serverPort": 42420}).to_string()
     );
 
     // The change is visible to subsequent reads.
@@ -76,7 +76,7 @@ async fn get_reads_defaults_and_patch_roundtrips() {
     .await;
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": true}).to_string()
+        json!({"autostartGameserver": true, "serverPort": 42420}).to_string()
     );
 }
 
@@ -129,7 +129,10 @@ async fn patch_persists_to_the_config_file() {
         app.router.clone(),
         "PATCH",
         "/api/settings",
-        Some(settings(json!({"autostartGameserver": true}))),
+        Some(settings(json!({
+            "autostartGameserver": true,
+            "serverPort": 43001
+        }))),
         Some(&cookie),
     )
     .await;
@@ -138,10 +141,133 @@ async fn patch_persists_to_the_config_file() {
     let on_disk = std::fs::read_to_string(&config_path).expect("config file");
     assert!(on_disk.contains("# user comment"), "comments survive");
     assert!(on_disk.contains("autostart_gameserver = true"));
+    assert!(on_disk.contains("port = 43001"));
 
-    // A fresh process (new store, same file) sees the persisted value.
+    // A fresh process (new store, same file) sees the persisted values.
     let reloaded = engrenage::config::ConfigStore::load(Some(&config_path)).expect("reload");
     assert!(reloaded.get().server.autostart_gameserver);
+    assert_eq!(reloaded.get().server.port, 43001);
+
+    // The audit row records both changed values.
+    let row: String = app
+        .db
+        .with_conn(|conn| {
+            Ok(conn.query_row(
+                "SELECT detail FROM audit_log WHERE event = ?1",
+                ["settings_update"],
+                |row| row.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(row, "autostart_gameserver=true, port=43001");
+
+    drop(app);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// An autostart-only PATCH (no `serverPort`) must not touch the port:
+/// the toggle saves without re-adopting or clobbering the port.
+#[tokio::test]
+async fn patch_without_port_leaves_it_unchanged() {
+    let dir = std::env::temp_dir().join(format!(
+        "engrenage-settings-port-only-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("creating temp dir");
+    let config_path = dir.join("engrenage.toml");
+    std::fs::write(&config_path, "[server]\nport = 43000\n").expect("writing config file");
+
+    let store = engrenage::config::ConfigStore::load(Some(&config_path)).expect("loading store");
+    let app = file_backed_app(store);
+    let cookie = seed_admin_and_login(&app).await;
+
+    let response = send(
+        app.router.clone(),
+        "PATCH",
+        "/api/settings",
+        Some(settings(json!({"autostartGameserver": true}))),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    assert_eq!(
+        body_string(response).await,
+        json!({"autostartGameserver": true, "serverPort": 43000}).to_string()
+    );
+
+    let on_disk = std::fs::read_to_string(&config_path).expect("config file");
+    assert!(on_disk.contains("port = 43000"), "port stays on disk");
+
+    drop(app);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A port that fails config validation (0) is rejected with 400 + the
+/// validation message; the file and the running config stay untouched.
+#[tokio::test]
+async fn patch_rejects_invalid_port() {
+    let dir = std::env::temp_dir().join(format!(
+        "engrenage-settings-port-invalid-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("creating temp dir");
+    let config_path = dir.join("engrenage.toml");
+    let original = "[server]\nport = 43000\n";
+    std::fs::write(&config_path, original).expect("writing config file");
+
+    let store = engrenage::config::ConfigStore::load(Some(&config_path)).expect("loading store");
+    let app = file_backed_app(store);
+    let cookie = seed_admin_and_login(&app).await;
+
+    let response = send(
+        app.router.clone(),
+        "PATCH",
+        "/api/settings",
+        Some(settings(json!({
+            "autostartGameserver": false,
+            "serverPort": 0
+        }))),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+    let body: serde_json::Value =
+        serde_json::from_str(&body_string(response).await).expect("json error body");
+    assert_eq!(body["code"], "bad_request");
+    assert!(
+        body["error"]
+            .as_str()
+            .is_some_and(|message| message.contains("server.port")),
+        "message must carry the validation detail"
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(&config_path).unwrap(),
+        original,
+        "failed edit must leave the file untouched"
+    );
+    // The running config still reports the old port.
+    let response = send(
+        app.router.clone(),
+        "GET",
+        "/api/settings",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(
+        body_string(response).await,
+        json!({"autostartGameserver": false, "serverPort": 43000}).to_string()
+    );
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();

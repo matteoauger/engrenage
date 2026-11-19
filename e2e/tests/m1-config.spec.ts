@@ -1,7 +1,12 @@
+import { execSync } from 'node:child_process'
+import fs from 'node:fs'
+
 import { expect, test, type Page } from '@playwright/test'
 
 const BOOTSTRAP_PASSWORD = 'engrenage-e2e-password'
 const NEW_PASSWORD = 'changed-password-1'
+const DATA_DIR = '/tmp/engrenage-e2e-data'
+const VERSION = '1.22.7'
 
 /**
  * M1 config e2e suite — server version panel.
@@ -55,6 +60,55 @@ async function selectChannel(page: Page, channel: string) {
     await page
         .getByRole('option', { name: new RegExp(`^${channel}\\b`) })
         .click()
+}
+
+/**
+ * Make a version assignable without touching the network: seed its
+ * `game_versions` row through the sqlite3 CLI (available in the dev
+ * environment) and create the runner folder. Mirrors the helper in
+ * m1-server-lifecycle.spec.ts.
+ */
+function seedVersion(version: string) {
+    const db = `${DATA_DIR}/engrenage.db`
+    execSync(
+        `sqlite3 '${db}' "INSERT OR IGNORE INTO game_versions (name, channel, source, discovered_at) VALUES ('${version}', 'stable', 'manual', 0);"`
+    )
+    fs.mkdirSync(`${DATA_DIR}/runners/${version}`, { recursive: true })
+}
+
+/**
+ * The settings panel card: anchored on its heading. Several panels have
+ * Save buttons, so every panel-scoped assertion must pick its card first.
+ */
+function settingsPanel(page: Page) {
+    return page
+        .locator('div.rounded-lg')
+        .filter({ has: page.getByRole('heading', { name: 'Server settings' }) })
+}
+
+/**
+ * The version panel card: anchored on its heading, like `settingsPanel`.
+ */
+function versionPanel(page: Page) {
+    return page
+        .locator('div.rounded-lg')
+        .filter({ has: page.getByRole('heading', { name: 'Server version' }) })
+}
+
+/**
+ * Poll the lifecycle state until it reaches `state`. Non-blocking start
+ * and restart need this instead of a single status read.
+ */
+async function waitForServerState(page: Page, state: string) {
+    await expect
+        .poll(
+            async () => {
+                const response = await page.request.get('/api/server/status')
+                return ((await response.json()) as { state: string }).state
+            },
+            { timeout: 10_000 }
+        )
+        .toBe(state)
 }
 
 test('config page shows the server version panel', async ({ page }) => {
@@ -135,7 +189,9 @@ test('save stays disabled until a version is downloaded', async ({ page }) => {
     await page.goto('/config')
 
     // Nothing selected (or nothing downloaded): Save must refuse.
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await expect(
+        versionPanel(page).getByRole('button', { name: 'Save' })
+    ).toBeDisabled()
 
     // If the feed was reachable, versions are listed; picking one that has
     // no tarball on disk must keep Save disabled while Download stays on.
@@ -148,11 +204,98 @@ test('save stays disabled until a version is downloaded', async ({ page }) => {
         if ((await options.count()) > 1) {
             await options.nth(1).click()
             await expect(
-                page.getByRole('button', { name: 'Save' })
+                versionPanel(page).getByRole('button', { name: 'Save' })
             ).toBeDisabled()
             await expect(
                 page.getByRole('button', { name: 'Download' })
             ).toBeEnabled()
         }
     }
+})
+
+test('settings panel edits autostart and the port', async ({ page }) => {
+    await loginAsAdmin(page)
+    await page.goto('/config')
+
+    const port = page.getByLabel('Vintage Story server port', { exact: true })
+    await expect(port).toBeEnabled()
+    await expect(port).toHaveValue('42420')
+
+    const currentSettings = async () =>
+        (await (await page.request.get('/api/settings')).json()) as {
+            autostartGameserver: boolean
+            serverPort: number
+        }
+
+    // Flipping the toggle only stages a draft: nothing is persisted
+    // until Save.
+    await page.getByRole('switch', { name: 'Autostart gameserver' }).click()
+    await expect(
+        settingsPanel(page).getByRole('button', { name: 'Save' })
+    ).toBeEnabled()
+    expect((await currentSettings()).autostartGameserver).toBe(false)
+
+    // One Save applies both drafts together.
+    await port.fill('42421')
+    await settingsPanel(page).getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Settings saved.')).toBeVisible()
+    await expect
+        .poll(async () => (await currentSettings()).autostartGameserver)
+        .toBe(true)
+    await expect
+        .poll(async () => (await currentSettings()).serverPort)
+        .toBe(42421)
+
+    // Restore for the suites that follow (single worker, shared state).
+    const reset = await page.request.patch('/api/settings', {
+        data: { autostartGameserver: false, serverPort: 42420 },
+    })
+    expect(reset.status()).toBe(200)
+})
+
+test('saving a port while the server runs offers a restart', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion(VERSION)
+
+    // Bring the fake server up through the API: the dialog flow needs a
+    // running server, which only exists with an assigned version.
+    const assign = await page.request.put('/api/server/version', {
+        data: { version: VERSION },
+    })
+    expect(assign.status()).toBe(200)
+    const start = await page.request.post('/api/server/start')
+    expect(start.status()).toBe(200)
+    await waitForServerState(page, 'running')
+
+    await page.goto('/config')
+    const port = page.getByLabel('Vintage Story server port', { exact: true })
+    await expect(port).toHaveValue('42420')
+    await port.fill('42421')
+    await settingsPanel(page).getByRole('button', { name: 'Save' }).click()
+
+    // The running server keeps the old port until a fresh process; the
+    // panel offers the restart through its confirmation dialog.
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('Restart the server?')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Restart' }).click()
+    await expect(
+        page.getByText('The server is restarting to apply the new port.')
+    ).toBeVisible()
+    await waitForServerState(page, 'running')
+
+    // Restore: stop, reset the port, unassign the version so
+    // m1-server-lifecycle starts from an unassigned stopped instance.
+    const stop = await page.request.post('/api/server/stop')
+    expect(stop.status()).toBe(200)
+    await waitForServerState(page, 'stopped')
+
+    const reset = await page.request.patch('/api/settings', {
+        data: { autostartGameserver: false, serverPort: 42420 },
+    })
+    expect(reset.status()).toBe(200)
+    execSync(
+        `sqlite3 '${DATA_DIR}/engrenage.db' "DELETE FROM server_settings;"`
+    )
 })
