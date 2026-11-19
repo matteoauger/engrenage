@@ -12,11 +12,15 @@ pub mod versions;
 /// application layer in production code.
 pub use db;
 
+use std::future::IntoFuture;
+use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Context;
 use clap::Parser;
 
+use crate::lifecycle::error::ManagerError;
 use crate::state::AppState;
 
 /// Engrenage — Vintage Story server dashboard.
@@ -86,14 +90,52 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     );
 
     let listener = tokio::net::TcpListener::bind(&state.config.listen_addr).await?;
+    let server = Arc::clone(&state.services.server);
     let app = routes::build_router(state);
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    let stop_task = tokio::spawn(async move {
+        shutdown_signal().await;
+        tracing::info!("stopping the game server");
+        match server.stop().await {
+            Err(ManagerError::NotRunning) => tracing::debug!("game server was not running"),
+            Err(err) => tracing::warn!("game server stop failed: {err}"),
+            _ => tracing::info!("game server stopped"),
+        }
+    });
+
+    let serve = axum::serve(listener, app).with_graceful_shutdown(shutdown_signal());
+
+    // Handle graceful shutdown. Propagates the graceful shutdown to the
+    // gameserver. At the same time, proceed with HTTP drain.
+    serve_and_join(serve, stop_task).await?;
 
     tracing::info!("shutdown complete");
     Ok(())
+}
+
+/// Serve until the graceful shutdown future resolves, then join the
+/// concurrent server-stop task before returning.
+///
+/// On a successful serve (signal-driven shutdown) the stop task is joined:
+/// its graceful window may outlast the connection drain, and the process
+/// must not exit while the game server is still shutting down. On a serve
+/// failure the stop task is aborted; any live child is then cleaned up
+/// either by the detached graceful stop or, failing that, by the `Drop`
+/// backstop before process exit.
+async fn serve_and_join(
+    serve: impl IntoFuture<Output = io::Result<()>>,
+    stop: tokio::task::JoinHandle<()>,
+) -> anyhow::Result<()> {
+    let serve_result = serve.await;
+    if serve_result.is_ok() {
+        if let Err(join_error) = stop.await {
+            tracing::warn!("game server stop task failed: {join_error}");
+        }
+        Ok(())
+    } else {
+        stop.abort();
+        serve_result.context("http server")
+    }
 }
 
 fn init_tracing() {
@@ -131,4 +173,41 @@ async fn shutdown_signal() {
     }
 
     tracing::info!("shutdown signal received");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn joins_the_stop_task_after_a_successful_serve() {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stopped);
+        let stop_task = tokio::spawn(async move {
+            // A graceful window that outlasts the (instant) drain.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            flag.store(true, Ordering::Release);
+        });
+
+        let serve = async { Ok::<(), io::Error>(()) };
+        serve_and_join(serve, stop_task).await.expect("serve");
+
+        assert!(stopped.load(Ordering::Acquire));
+    }
+    #[tokio::test]
+    async fn aborts_the_stop_task_when_the_serve_fails() {
+        let stop_task = tokio::spawn(async { std::future::pending::<()>().await });
+        let serve = async { Err(io::Error::other("accept failed")) };
+
+        let err = serve_and_join(serve, stop_task)
+            .await
+            .expect_err("serve failure propagates");
+        assert!(
+            err.chain()
+                .any(|cause| cause.to_string().contains("accept failed")),
+            "unexpected error: {err:?}"
+        );
+    }
 }

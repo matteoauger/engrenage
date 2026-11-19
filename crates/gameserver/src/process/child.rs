@@ -252,3 +252,22 @@ impl ChildServerProcess {
         Ok(())
     }
 }
+
+impl Drop for ChildServerProcess {
+    fn drop(&mut self) {
+        let Some(child) = self.child_proc.as_mut() else {
+            return;
+        };
+        let pid = Pid::from_raw(child.id() as i32);
+        tracing::warn!(
+            pid = child.id(),
+            "dropping a live server process, killing it"
+        );
+        if let Err(err) = signal::kill(pid, signal::SIGKILL) {
+            tracing::warn!(pid = child.id(), "could not kill the server process: {err}");
+        }
+        if let Err(err) = child.wait() {
+            tracing::warn!(pid = child.id(), "could not reap the server process: {err}");
+        }
+    }
+}

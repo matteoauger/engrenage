@@ -1,12 +1,11 @@
 //! Integration tests for `ChildServerProcess`, run against the fake Vintage
 //! Story server fixture (`scripts/fixtures/fake-vs-server.sh`).
-//!
-//! These implement the ST1 acceptance list from docs/plans/m1/02-serverprocess.md:
-//! the real game binary is never needed.
 
 use gameserver::config::ServerConfig;
 use gameserver::error::ServerError;
 use gameserver::process::{ChildServerProcess, ServerProcess, ServerStatus};
+use nix::sys::signal;
+use nix::unistd::Pid;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
@@ -282,4 +281,42 @@ fn commands_are_guarded() {
     ));
 
     process.stop().expect("stop");
+}
+
+/// Dropping a live process kills it (SIGKILL, reaped) instead of orphaning
+/// it: the pid is gone entirely right after the drop, and the fixture never
+/// got to write its graceful shutdown marker.
+#[test]
+fn drop_kills_a_live_child() {
+    let (tmp, mut process) = make_server(None, Duration::from_secs(2));
+    process.start().expect("start");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3));
+    let status = process.status().expect("status");
+    let ServerStatus::Running { pid, .. } = status else {
+        panic!("expected Running, got {status:?}")
+    };
+
+    drop(process);
+
+    // `Drop` reaps the child through `wait()`: the pid must be gone (not a
+    // zombie) as soon as the drop returns.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match signal::kill(Pid::from_raw(pid as i32), None) {
+            Err(nix::errno::Errno::ESRCH) => break,
+            _ => {
+                assert!(
+                    Instant::now() < deadline,
+                    "pid {pid} was not reaped after the drop"
+                );
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
+    // The kill was a SIGKILL: the graceful marker never appeared.
+    let log =
+        std::fs::read_to_string(tmp.path().join("data/Logs/server-main.log")).expect("console log");
+    assert!(log.contains("Dedicated Server now running"));
+    assert!(!log.contains("Server stopped (fake)."));
 }
