@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::Context;
+use downloader::Downloader;
 
 use crate::lifecycle::ServerManager;
 use db::Db;
@@ -12,7 +13,7 @@ use db::Db;
 #[derive(Clone)]
 pub struct Services {
     /// Version discovery + tarball downloads (see `versions`).
-    pub downloader: Arc<downloader::Downloader>,
+    pub downloader: Arc<Downloader>,
     /// The running game server process (see `lifecycle::server_manager`).
     pub server: Arc<ServerManager>,
 }
@@ -36,9 +37,11 @@ impl AppState {
         db: Db,
         downloader_settings: downloader::Settings,
     ) -> anyhow::Result<Self> {
-        let downloader = crate::versions::build_downloader(
-            &downloader_settings,
-            &config_store.get().downloads_dir(),
+        // The shared downloader instance for all version work; an invalid
+        // `cdn_base_url` fails fast here so a broken setting can never boot.
+        let downloader = Downloader::new(
+            downloader_settings.clone(),
+            config_store.get().downloads_dir(),
         )
         .context("invalid downloader configuration")?;
         Ok(Self {

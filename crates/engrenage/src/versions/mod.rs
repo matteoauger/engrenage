@@ -14,9 +14,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::Result;
-use downloader::{Downloader, GameVersion};
+use downloader::GameVersion;
 
-use crate::config::Config;
 use crate::install;
 use crate::install::error::{JobKind, StartJobError};
 use crate::state::AppState;
@@ -35,18 +34,8 @@ fn should_report_progress(previous: u64, bytes: u64) -> bool {
     is_first || bytes - previous >= PROGRESS_CHUNK
 }
 
-/// Build the downloader from the runtime settings. One instance is shared
-/// via `AppState`; an invalid `cdn_base_url` fails fast here so a broken
-/// setting can never boot.
-pub fn build_downloader(
-    settings: &downloader::Settings,
-    downloads_dir: &std::path::Path,
-) -> anyhow::Result<Downloader> {
-    Downloader::new(settings.clone(), downloads_dir.to_path_buf())
-}
-
 /// Whether the tarball for `version` is already on disk.
-pub fn tarball_present(config: &Config, version: &GameVersion) -> bool {
+pub fn tarball_present(config: &crate::config::Config, version: &GameVersion) -> bool {
     config
         .downloads_dir()
         .join(version.server_filename())
