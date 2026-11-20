@@ -1,9 +1,8 @@
 //! Account table repository: the only module containing account SQL.
 
-use anyhow::{Context, Result};
 use rusqlite::params;
 
-use crate::Db;
+use crate::{Db, DbError};
 
 /// An account row. Named fields over positional tuples for clarity.
 #[derive(Debug, Clone)]
@@ -25,7 +24,7 @@ impl Account {
     }
 }
 
-pub async fn find_by_username(db: &Db, username: &str) -> Result<Option<Account>> {
+pub async fn find_by_username(db: &Db, username: &str) -> Result<Option<Account>, DbError> {
     let username = username.to_owned();
     db.with_conn(move |conn| {
         let row = conn.query_row(
@@ -43,44 +42,45 @@ pub async fn find_by_username(db: &Db, username: &str) -> Result<Option<Account>
     .await
 }
 
-pub async fn count(db: &Db) -> Result<i64> {
+pub async fn count(db: &Db) -> Result<i64, DbError> {
     db.with_conn(|conn| Ok(conn.query_row("SELECT COUNT(*) FROM accounts", [], |row| row.get(0))?))
         .await
 }
 
-pub async fn find_password_hash(db: &Db, account_id: i64) -> Result<String> {
+pub async fn find_password_hash(db: &Db, account_id: i64) -> Result<String, DbError> {
     db.with_conn(move |conn| {
-        conn.query_row(
+        Ok(conn.query_row(
             "SELECT password_hash FROM accounts WHERE id = ?1",
             [account_id],
             |row| row.get(0),
-        )
-        .map_err(|e| anyhow::Error::from(e).context("loading account"))
+        )?)
     })
     .await
 }
 
 /// Store a new password hash and clear the `must_change_password` flag.
-pub async fn update_password(db: &Db, account_id: i64, password_hash: String) -> Result<()> {
+pub async fn update_password(
+    db: &Db,
+    account_id: i64,
+    password_hash: String,
+) -> Result<(), DbError> {
     db.with_conn(move |conn| {
         conn.execute(
             "UPDATE accounts SET password_hash = ?1, must_change_password = 0 WHERE id = ?2",
             params![password_hash, account_id],
-        )
-        .context("updating password")?;
+        )?;
         Ok(())
     })
     .await
 }
 
-pub async fn insert_admin(db: &Db, password_hash: String, created_at: i64) -> Result<()> {
+pub async fn insert_admin(db: &Db, password_hash: String, created_at: i64) -> Result<(), DbError> {
     db.with_conn(move |conn| {
         conn.execute(
             "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
              VALUES ('admin', ?1, 1, ?2)",
             params![password_hash, created_at],
-        )
-        .context("inserting bootstrap admin")?;
+        )?;
         Ok(())
     })
     .await

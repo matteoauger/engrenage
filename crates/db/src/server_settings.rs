@@ -6,13 +6,12 @@
 //! The row is keyed `id = 1` and always exists in spirit: reads return
 //! `None` until the first assignment writes it, and writes upsert it.
 
-use anyhow::Result;
 use rusqlite::params;
 
-use crate::{Db, unix_now};
+use crate::{Db, DbError, unix_now};
 
 /// The currently assigned server version, `None` while unassigned.
-pub async fn current_version(db: &Db) -> Result<Option<String>> {
+pub async fn current_version(db: &Db) -> Result<Option<String>, DbError> {
     db.with_conn(|conn| {
         let row = conn.query_row(
             "SELECT current_version FROM server_settings WHERE id = 1",
@@ -29,7 +28,7 @@ pub async fn current_version(db: &Db) -> Result<Option<String>> {
 }
 
 /// Assign (or overwrite) the server version, stamping `updated_at`.
-pub async fn assign(db: &Db, version: String) -> Result<()> {
+pub async fn assign(db: &Db, version: String) -> Result<(), DbError> {
     let now = unix_now();
     db.with_conn(move |conn| {
         conn.execute(
@@ -47,19 +46,7 @@ pub async fn assign(db: &Db, version: String) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn test_db() -> Db {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "engrenage-server-settings-test-{}-{nanos}",
-            std::process::id()
-        ));
-        Db::open(&path).unwrap()
-    }
+    use crate::test_support::test_db;
 
     #[tokio::test]
     async fn unassigned_by_default() {

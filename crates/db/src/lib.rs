@@ -14,6 +14,7 @@
 
 pub mod accounts;
 pub mod audit;
+pub mod error;
 pub mod game_versions;
 pub mod installations;
 pub mod migrate;
@@ -27,6 +28,28 @@ use anyhow::Context;
 use rusqlite::Connection;
 
 pub use accounts::Account;
+pub use error::DbError;
+
+/// Shared inline-test support: one throwaway database per call, named by
+/// an atomic counter (not timestamps) so parallel test binaries never
+/// collide on the same path.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::Db;
+
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+    pub(crate) fn test_db() -> Db {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("engrenage-db-test-{}-{id}", std::process::id()));
+        // A leftover file from a previous interrupted run would collide.
+        let _ = std::fs::remove_file(&path);
+        Db::open(&path).expect("test database must open")
+    }
+}
 
 #[derive(Clone)]
 pub struct Db {
@@ -51,26 +74,37 @@ impl Db {
     }
 
     /// Run a closure with the connection on a blocking thread.
-    pub async fn with_conn<T, F>(&self, f: F) -> anyhow::Result<T>
+    pub async fn with_conn<T, F>(&self, f: F) -> Result<T, DbError>
     where
         T: Send + 'static,
-        F: FnOnce(&Connection) -> anyhow::Result<T> + Send + 'static,
+        F: FnOnce(&Connection) -> Result<T, DbError> + Send + 'static,
     {
         let conn = Arc::clone(&self.inner);
         tokio::task::spawn_blocking(move || {
-            let conn = conn.lock().expect("db mutex poisoned");
+            // A poisoned mutex is recovered: the guard only protects
+            // short autocommit statements (never held across an
+            // `.await`), and the panic can at worst leave SQLite's
+            // own journaling to roll back — the in-memory connection
+            // state carries no app-level data to distrust. Panicking
+            // here instead would poison the whole service after one
+            // failed closure.
+            let conn = conn
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             f(&conn)
         })
         .await
-        .context("db task panicked")?
+        // A cancelled or panicked worker surfaces as a typed failure.
+        .map_err(DbError::from)?
     }
 }
 
 /// Unix timestamp in seconds; shared clock helper for every table module
-/// and the boot path.
+/// and the boot path. A clock set before the unix epoch (misconfigured
+/// host) clamps to the epoch instead of panicking.
 pub fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock before unix epoch")
-        .as_secs() as i64
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }

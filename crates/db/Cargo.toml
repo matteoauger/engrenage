@@ -6,5 +6,6 @@ edition = "2024"
 [dependencies]
 anyhow = { workspace = true }
 rusqlite = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt"] }
 tracing = { workspace = true }

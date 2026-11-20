@@ -8,17 +8,57 @@
 //! can observe progress, refuse conflicting operations and retry (see
 //! `lib.rs` for the layout rules).
 
-use anyhow::Result;
 use rusqlite::params;
 
-use crate::{Db, unix_now};
+use crate::{Db, DbError, unix_now};
+
+/// The installation lifecycle states, matching the `installations.state`
+/// CHECK constraint (`'queued' | 'running' | 'done' | 'failed'`). The SQL
+/// strings and [`as_str`](InstallState::as_str) must stay in sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallState {
+    Queued,
+    Running,
+    Done,
+    Failed,
+}
+
+impl InstallState {
+    /// The exact SQL/JSON representation of the state.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InstallState::Queued => "queued",
+            InstallState::Running => "running",
+            InstallState::Done => "done",
+            InstallState::Failed => "failed",
+        }
+    }
+
+    /// Whether an installation is (or may soon be) doing work: a queued
+    /// or running row owns the slot and blocks conflicting operations.
+    pub fn is_in_flight(self) -> bool {
+        matches!(self, InstallState::Queued | InstallState::Running)
+    }
+
+    fn try_from_db(value: &str) -> Result<Self, DbError> {
+        match value {
+            "queued" => Ok(InstallState::Queued),
+            "running" => Ok(InstallState::Running),
+            "done" => Ok(InstallState::Done),
+            "failed" => Ok(InstallState::Failed),
+            other => Err(DbError::UnknownState {
+                kind: "installation",
+                value: other.to_owned(),
+            }),
+        }
+    }
+}
 
 /// An installation's lifecycle row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallationRow {
     pub version: String,
-    /// `queued` | `running` | `done` | `failed`
-    pub state: String,
+    pub state: InstallState,
     pub error: Option<String>,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
@@ -29,9 +69,13 @@ pub struct InstallationRow {
 
 impl InstallationRow {
     fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        let state: String = row.get(1)?;
+        let state = InstallState::try_from_db(&state).map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(err))
+        })?;
         Ok(Self {
             version: row.get(0)?,
-            state: row.get(1)?,
+            state,
             error: row.get(2)?,
             started_at: row.get(3)?,
             finished_at: row.get(4)?,
@@ -47,23 +91,23 @@ impl InstallationRow {
 ///
 /// The whole decision runs while the connection mutex is held, so two
 /// concurrent assignments cannot both claim the slot.
-pub async fn acquire_install(db: &Db, version: String, reacquire: bool) -> Result<bool> {
+pub async fn acquire_install(db: &Db, version: String, reacquire: bool) -> Result<bool, DbError> {
     let now = unix_now();
     db.with_conn(move |conn| {
-        let existing: Option<String> = conn
-            .query_row(
-                "SELECT state FROM installations WHERE version = ?1",
-                [&version],
-                |row| row.get(0),
-            )
-            .ok();
+        let existing = match conn.query_row(
+            "SELECT state FROM installations WHERE version = ?1",
+            [&version],
+            |row| row.get::<_, String>(0),
+        ) {
+            Ok(state) => Some(InstallState::try_from_db(&state)?),
+            Err(rusqlite::Error::QueryReturnedNoRows) => None,
+            Err(e) => return Err(e.into()),
+        };
 
-        let claimable = match existing.as_deref() {
-            None => true,
-            Some("failed") => true,
-            Some("done") => reacquire,
-            Some("queued") | Some("running") => false,
-            Some(other) => anyhow::bail!("unknown installation state '{other}'"),
+        let claimable = match existing {
+            None | Some(InstallState::Failed) => true,
+            Some(InstallState::Done) => reacquire,
+            Some(InstallState::Queued) | Some(InstallState::Running) => false,
         };
 
         if !claimable {
@@ -93,7 +137,7 @@ pub async fn acquire_install(db: &Db, version: String, reacquire: bool) -> Resul
 
 /// Record that a claimed installation now has its runner folder on disk
 /// (`done`, idempotent re-assignment path) without running again.
-pub async fn mark_done_without_run(db: &Db, version: String) -> Result<()> {
+pub async fn mark_done_without_run(db: &Db, version: String) -> Result<(), DbError> {
     let now = unix_now();
     db.with_conn(move |conn| {
         conn.execute(
@@ -106,7 +150,7 @@ pub async fn mark_done_without_run(db: &Db, version: String) -> Result<()> {
     .await
 }
 
-pub async fn mark_running(db: &Db, version: String) -> Result<()> {
+pub async fn mark_running(db: &Db, version: String) -> Result<(), DbError> {
     let now = unix_now();
     db.with_conn(move |conn| {
         conn.execute(
@@ -118,7 +162,7 @@ pub async fn mark_running(db: &Db, version: String) -> Result<()> {
     .await
 }
 
-pub async fn mark_done(db: &Db, version: String, bytes: i64) -> Result<()> {
+pub async fn mark_done(db: &Db, version: String, bytes: i64) -> Result<(), DbError> {
     let now = unix_now();
     db.with_conn(move |conn| {
         conn.execute(
@@ -131,7 +175,7 @@ pub async fn mark_done(db: &Db, version: String, bytes: i64) -> Result<()> {
     .await
 }
 
-pub async fn mark_failed(db: &Db, version: String, error: String) -> Result<()> {
+pub async fn mark_failed(db: &Db, version: String, error: String) -> Result<(), DbError> {
     let now = unix_now();
     db.with_conn(move |conn| {
         conn.execute(
@@ -144,7 +188,10 @@ pub async fn mark_failed(db: &Db, version: String, error: String) -> Result<()> 
     .await
 }
 
-pub async fn find_installation(db: &Db, version: String) -> Result<Option<InstallationRow>> {
+pub async fn find_installation(
+    db: &Db,
+    version: String,
+) -> Result<Option<InstallationRow>, DbError> {
     db.with_conn(move |conn| {
         let row = conn.query_row(
             "SELECT version, state, error, started_at, finished_at, bytes
@@ -161,7 +208,7 @@ pub async fn find_installation(db: &Db, version: String) -> Result<Option<Instal
     .await
 }
 
-pub async fn list_installations(db: &Db) -> Result<Vec<InstallationRow>> {
+pub async fn list_installations(db: &Db) -> Result<Vec<InstallationRow>, DbError> {
     db.with_conn(|conn| {
         let mut stmt = conn.prepare(
             "SELECT version, state, error, started_at, finished_at, bytes FROM installations",
@@ -176,7 +223,7 @@ pub async fn list_installations(db: &Db) -> Result<Vec<InstallationRow>> {
 
 /// Remove an installation's lifecycle row entirely. Used by tarball
 /// housekeeping, which cascades to the runner folder.
-pub async fn delete_installation(db: &Db, version: String) -> Result<()> {
+pub async fn delete_installation(db: &Db, version: String) -> Result<(), DbError> {
     db.with_conn(move |conn| {
         conn.execute("DELETE FROM installations WHERE version = ?1", [&version])?;
         Ok(())
@@ -187,7 +234,7 @@ pub async fn delete_installation(db: &Db, version: String) -> Result<()> {
 /// At boot, queued/running rows can only be leftovers from a previous
 /// process (extractions live in background tasks): mark them failed so
 /// the slot becomes claimable again.
-pub async fn reset_stale(db: &Db) -> Result<u64> {
+pub async fn reset_stale(db: &Db) -> Result<u64, DbError> {
     let now = unix_now();
     db.with_conn(move |conn| {
         let changed = conn.execute(
@@ -203,19 +250,7 @@ pub async fn reset_stale(db: &Db) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn test_db() -> Db {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "engrenage-installations-test-{}-{nanos}",
-            std::process::id()
-        ));
-        Db::open(&path).unwrap()
-    }
+    use crate::test_support::test_db;
 
     /// The FK on `installations` needs a known version row.
     async fn seed_version(db: &Db, name: &str) {
@@ -249,7 +284,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(row.state, "queued");
+        assert_eq!(row.state, InstallState::Queued);
         assert!(row.started_at.is_some());
     }
 
@@ -283,7 +318,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(row.state, "done");
+        assert_eq!(row.state, InstallState::Done);
         assert_eq!(row.bytes, Some(12345));
         assert!(row.error.is_none());
     }
@@ -313,7 +348,7 @@ mod tests {
         assert_eq!(reset_stale(&db).await.unwrap(), 2);
 
         let rows = list_installations(&db).await.unwrap();
-        assert!(rows.iter().all(|row| row.state == "failed"));
+        assert!(rows.iter().all(|row| row.state == InstallState::Failed));
 
         delete_installation(&db, "1.22.7".to_owned()).await.unwrap();
         let rows = list_installations(&db).await.unwrap();
@@ -336,6 +371,20 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(row.state, "done");
+        assert_eq!(row.state, InstallState::Done);
+    }
+
+    #[test]
+    fn state_strings_roundtrip_through_the_sql_representation() {
+        for state in [
+            InstallState::Queued,
+            InstallState::Running,
+            InstallState::Done,
+            InstallState::Failed,
+        ] {
+            let parsed = InstallState::try_from_db(state.as_str()).unwrap();
+            assert_eq!(parsed, state, "{}", state.as_str());
+            assert!(!state.as_str().is_empty());
+        }
     }
 }

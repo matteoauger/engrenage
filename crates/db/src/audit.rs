@@ -1,7 +1,6 @@
 //! Audit log table repository. Failures are logged but never fail the
 //! caller's request: audit is an observation, not a control.
 
-use anyhow::Context;
 use rusqlite::params;
 
 use crate::{Db, unix_now};
@@ -15,8 +14,7 @@ pub async fn record(db: &Db, event: &str, username: &str, detail: Option<String>
             conn.execute(
                 "INSERT INTO audit_log (at, event, username, detail) VALUES (?1, ?2, ?3, ?4)",
                 params![at, event_name, username, detail],
-            )
-            .context("writing audit entry")?;
+            )?;
             Ok(())
         })
         .await

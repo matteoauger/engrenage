@@ -2,10 +2,9 @@
 //! the session-lifetime policy it enforces (sliding 72h window, hard 7d cap).
 //! The policy re-exports live in the consuming crates' state façades.
 
-use anyhow::{Context, Result};
 use rusqlite::params;
 
-use crate::{Db, unix_now};
+use crate::{Db, DbError, unix_now};
 
 /// Session lifetime policy: activity keeps a session alive for up to 72h
 /// (sliding), but never beyond 7 days after creation (hard cap).
@@ -50,7 +49,7 @@ pub fn is_expired(now: i64, expires_at: i64, absolute_expires_at: i64) -> bool {
 
 /// Create a session for `account_id` from a raw token's hash. The raw token
 /// goes to the client (cookie) and is never stored; only its hash is.
-pub async fn create(db: &Db, account_id: i64, token_hash: String) -> Result<()> {
+pub async fn create(db: &Db, account_id: i64, token_hash: String) -> Result<(), DbError> {
     let now = unix_now();
     db.with_conn(move |conn| {
         conn.execute(
@@ -64,8 +63,7 @@ pub async fn create(db: &Db, account_id: i64, token_hash: String) -> Result<()> 
                 renewed_expiry(now, now),
                 now + HARD_CAP_SECS,
             ],
-        )
-        .context("inserting session")?;
+        )?;
         Ok(())
     })
     .await
@@ -73,7 +71,7 @@ pub async fn create(db: &Db, account_id: i64, token_hash: String) -> Result<()> 
 
 /// Look up a session by token hash: drop expired sessions, renew the
 /// sliding window on activity. `Ok(None)` means no valid session.
-pub async fn lookup_and_renew(db: &Db, token_hash: String) -> Result<Option<SessionRow>> {
+pub async fn lookup_and_renew(db: &Db, token_hash: String) -> Result<Option<SessionRow>, DbError> {
     let now = unix_now();
 
     db.with_conn(move |conn| {
@@ -90,12 +88,11 @@ pub async fn lookup_and_renew(db: &Db, token_hash: String) -> Result<Option<Sess
         let session = match row {
             Ok(session) => session,
             Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
-            Err(e) => return Err(e).context("looking up session"),
+            Err(e) => return Err(e.into()),
         };
 
         if is_expired(now, session.expires_at, session.absolute_expires_at) {
-            conn.execute("DELETE FROM sessions WHERE id = ?1", [session.session_id])
-                .context("deleting expired session")?;
+            conn.execute("DELETE FROM sessions WHERE id = ?1", [session.session_id])?;
             return Ok(None);
         }
 
@@ -105,8 +102,7 @@ pub async fn lookup_and_renew(db: &Db, token_hash: String) -> Result<Option<Sess
             conn.execute(
                 "UPDATE sessions SET last_seen_at = ?1, expires_at = ?2 WHERE id = ?3",
                 params![now, renewed, session.session_id],
-            )
-            .context("renewing session")?;
+            )?;
         }
 
         Ok(Some(session))
@@ -115,10 +111,9 @@ pub async fn lookup_and_renew(db: &Db, token_hash: String) -> Result<Option<Sess
 }
 
 /// Revoke the session owning `token_hash` (logout).
-pub async fn revoke_by_token_hash(db: &Db, token_hash: String) -> Result<()> {
+pub async fn revoke_by_token_hash(db: &Db, token_hash: String) -> Result<(), DbError> {
     db.with_conn(move |conn| {
-        conn.execute("DELETE FROM sessions WHERE token_hash = ?1", [token_hash])
-            .context("revoking session")?;
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?1", [token_hash])?;
         Ok(())
     })
     .await
@@ -130,13 +125,12 @@ pub async fn revoke_all_for_account_except(
     db: &Db,
     account_id: i64,
     keep_session_id: i64,
-) -> Result<()> {
+) -> Result<(), DbError> {
     db.with_conn(move |conn| {
         conn.execute(
             "DELETE FROM sessions WHERE account_id = ?1 AND id != ?2",
             params![account_id, keep_session_id],
-        )
-        .context("revoking other sessions")?;
+        )?;
         Ok(())
     })
     .await
