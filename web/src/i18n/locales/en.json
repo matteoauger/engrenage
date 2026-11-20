@@ -123,20 +123,25 @@
         "updateAvailable": "Update available"
     },
     "serverSettings": {
-        "title": "Server settings",
-        "hint": "Settings applied by the gameserver.",
+        "title": "Vintage Story server settings",
         "saveSuccessToast": "Settings saved.",
         "saveErrorToast": "Could not save the settings.",
         "autostart": {
-            "label": "Autostart gameserver",
+            "label": "Autostart",
             "description": "Automatically launch the Vintage Story gameserver when engrenage is started."
         },
         "port": {
-            "label": "Vintage Story server port",
+            "label": "Port",
             "description": "Port the gameserver listens on.",
             "invalid": "The port must be a number between 1 and 65535."
         },
-        "restartToast": "The server is restarting to apply the new port."
+        "restart": {
+            "title": "Restart needed",
+            "body": "The settings have been saved. The server needs to restart for some of the changes to take effect.",
+            "confirm": "Restart now",
+            "later": "Later"
+        },
+        "restartToast": "The server is restarting to apply the new settings."
     },
     "downgrade": {
         "title": "Confirm downgrade",

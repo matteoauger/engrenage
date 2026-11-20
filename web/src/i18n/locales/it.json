@@ -123,20 +123,25 @@
         "updateAvailable": "Aggiornamento disponibile"
     },
     "serverSettings": {
-        "title": "Impostazioni del server",
-        "hint": "Impostazioni applicate dal server di gioco.",
+        "title": "Impostazioni del server di Vintage Story",
         "saveSuccessToast": "Impostazioni salvate.",
         "saveErrorToast": "Impossibile salvare le impostazioni.",
         "autostart": {
-            "label": "Avvio automatico del server",
+            "label": "Avvio automatico",
             "description": "Avvia automaticamente il server di gioco di Vintage Story all'avvio di engrenage."
         },
         "port": {
-            "label": "Porta del server di Vintage Story",
+            "label": "Porta",
             "description": "Porta su cui il server di gioco è in ascolto.",
             "invalid": "La porta deve essere un numero compreso tra 1 e 65535."
         },
-        "restartToast": "Il server si sta riavviando per applicare la nuova porta."
+        "restart": {
+            "title": "Riavvio necessario",
+            "body": "Le impostazioni sono state salvate. Il server deve essere riavviato perché alcune delle modifiche abbiano effetto.",
+            "confirm": "Riavvia ora",
+            "later": "Più tardi"
+        },
+        "restartToast": "Il server si sta riavviando per applicare le nuove impostazioni."
     },
     "downgrade": {
         "title": "Conferma il downgrade",

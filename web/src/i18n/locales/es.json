@@ -123,20 +123,25 @@
         "updateAvailable": "Actualización disponible"
     },
     "serverSettings": {
-        "title": "Ajustes del servidor",
-        "hint": "Ajustes que aplica el servidor de juego.",
+        "title": "Ajustes del servidor de Vintage Story",
         "saveSuccessToast": "Ajustes guardados.",
         "saveErrorToast": "No se pudieron guardar los ajustes.",
         "autostart": {
-            "label": "Iniciar el servidor automáticamente",
+            "label": "Inicio automático",
             "description": "Inicia automáticamente el servidor de juego de Vintage Story al arrancar engrenage."
         },
         "port": {
-            "label": "Puerto del servidor de Vintage Story",
+            "label": "Puerto",
             "description": "Puerto en el que escucha el servidor de juego.",
             "invalid": "El puerto debe ser un número entre 1 y 65535."
         },
-        "restartToast": "El servidor se está reiniciando para aplicar el nuevo puerto."
+        "restart": {
+            "title": "Reinicio necesario",
+            "body": "Los ajustes se han guardado. El servidor debe reiniciarse para que algunos de los cambios surtan efecto.",
+            "confirm": "Reiniciar ahora",
+            "later": "Más tarde"
+        },
+        "restartToast": "El servidor se está reiniciando para aplicar los nuevos ajustes."
     },
     "downgrade": {
         "title": "Confirmar retroceso",

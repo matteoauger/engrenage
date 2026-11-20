@@ -123,20 +123,25 @@
         "updateAvailable": "Update verfügbar"
     },
     "serverSettings": {
-        "title": "Servereinstellungen",
-        "hint": "Einstellungen, die vom Gameserver verwendet werden.",
+        "title": "Vintage-Story-Servereinstellungen",
         "saveSuccessToast": "Einstellungen gespeichert.",
         "saveErrorToast": "Die Einstellungen konnten nicht gespeichert werden.",
         "autostart": {
-            "label": "Gameserver automatisch starten",
+            "label": "Autostart",
             "description": "Startet den Vintage-Story-Gameserver automatisch beim Start von engrenage."
         },
         "port": {
-            "label": "Vintage-Story-Server-Port",
+            "label": "Port",
             "description": "Port, auf dem der Gameserver lauscht.",
             "invalid": "Der Port muss eine Zahl zwischen 1 und 65535 sein."
         },
-        "restartToast": "Der Server startet neu, um den neuen Port zu übernehmen."
+        "restart": {
+            "title": "Neustart erforderlich",
+            "body": "Die Einstellungen wurden gespeichert. Der Server muss neu gestartet werden, damit einige der Änderungen wirksam werden.",
+            "confirm": "Jetzt neu starten",
+            "later": "Später"
+        },
+        "restartToast": "Der Server startet neu, um die neuen Einstellungen zu übernehmen."
     },
     "downgrade": {
         "title": "Downgrade bestätigen",

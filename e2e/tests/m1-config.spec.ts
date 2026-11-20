@@ -81,9 +81,11 @@ function seedVersion(version: string) {
  * Save buttons, so every panel-scoped assertion must pick its card first.
  */
 function settingsPanel(page: Page) {
-    return page
-        .locator('div.rounded-lg')
-        .filter({ has: page.getByRole('heading', { name: 'Server settings' }) })
+    return page.locator('div.rounded-lg').filter({
+        has: page.getByRole('heading', {
+            name: 'Vintage Story server settings',
+        }),
+    })
 }
 
 /**
@@ -217,7 +219,7 @@ test('settings panel edits autostart and the port', async ({ page }) => {
     await loginAsAdmin(page)
     await page.goto('/config')
 
-    const port = page.getByLabel('Vintage Story server port', { exact: true })
+    const port = page.getByLabel('Port', { exact: true })
     await expect(port).toBeEnabled()
     await expect(port).toHaveValue('42420')
 
@@ -229,7 +231,7 @@ test('settings panel edits autostart and the port', async ({ page }) => {
 
     // Flipping the toggle only stages a draft: nothing is persisted
     // until Save.
-    await page.getByRole('switch', { name: 'Autostart gameserver' }).click()
+    await page.getByRole('switch', { name: 'Autostart' }).click()
     await expect(
         settingsPanel(page).getByRole('button', { name: 'Save' })
     ).toBeEnabled()
@@ -270,7 +272,7 @@ test('saving a port while the server runs offers a restart', async ({
     await waitForServerState(page, 'running')
 
     await page.goto('/config')
-    const port = page.getByLabel('Vintage Story server port', { exact: true })
+    const port = page.getByLabel('Port', { exact: true })
     await expect(port).toHaveValue('42420')
     await port.fill('42421')
     await settingsPanel(page).getByRole('button', { name: 'Save' }).click()
@@ -278,10 +280,10 @@ test('saving a port while the server runs offers a restart', async ({
     // The running server keeps the old port until a fresh process; the
     // panel offers the restart through its confirmation dialog.
     const dialog = page.getByRole('dialog')
-    await expect(dialog.getByText('Restart the server?')).toBeVisible()
-    await dialog.getByRole('button', { name: 'Restart' }).click()
+    await expect(dialog.getByText('Restart needed')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Restart now' }).click()
     await expect(
-        page.getByText('The server is restarting to apply the new port.')
+        page.getByText('The server is restarting to apply the new settings.')
     ).toBeVisible()
     await waitForServerState(page, 'running')
 

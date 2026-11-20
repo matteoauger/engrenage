@@ -123,20 +123,25 @@
         "updateAvailable": "Update beschikbaar"
     },
     "serverSettings": {
-        "title": "Serverinstellingen",
-        "hint": "Instellingen die door de gameserver worden toegepast.",
+        "title": "Serverinstellingen van Vintage Story",
         "saveSuccessToast": "Instellingen opgeslagen.",
         "saveErrorToast": "De instellingen konden niet worden opgeslagen.",
         "autostart": {
-            "label": "Gameserver automatisch starten",
+            "label": "Autostart",
             "description": "Start de gameserver van Vintage Story automatisch op wanneer engrenage opstart."
         },
         "port": {
-            "label": "Poort van de Vintage Story-server",
+            "label": "Poort",
             "description": "Poort waarop de gameserver luistert.",
             "invalid": "De poort moet een getal tussen 1 en 65535 zijn."
         },
-        "restartToast": "De server wordt opnieuw gestart om de nieuwe poort toe te passen."
+        "restart": {
+            "title": "Herstart nodig",
+            "body": "De instellingen zijn opgeslagen. De server moet opnieuw worden gestart zodat sommige van de wijzigingen van kracht worden.",
+            "confirm": "Nu herstarten",
+            "later": "Later"
+        },
+        "restartToast": "De server wordt opnieuw gestart om de nieuwe instellingen toe te passen."
     },
     "downgrade": {
         "title": "Downgrade bevestigen",

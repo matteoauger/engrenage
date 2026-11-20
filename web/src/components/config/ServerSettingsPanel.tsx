@@ -144,7 +144,6 @@ export function ServerSettingsPanel() {
     return (
         <Panel
             title={t('serverSettings.title')}
-            description={t('serverSettings.hint')}
             actions={[
                 {
                     label: t('config.saveButton'),
@@ -191,10 +190,10 @@ export function ServerSettingsPanel() {
 
             <ConfirmDialog
                 open={confirmRestart}
-                title={t('dashboard.serverConfirmRestartTitle')}
-                body={t('dashboard.serverConfirmRestartBody')}
-                confirmLabel={t('dashboard.serverRestart')}
-                cancelLabel={t('common.cancel')}
+                title={t('serverSettings.restart.title')}
+                body={t('serverSettings.restart.body')}
+                confirmLabel={t('serverSettings.restart.confirm')}
+                cancelLabel={t('serverSettings.restart.later')}
                 onConfirm={() => void restartServer()}
                 onCancel={() => setConfirmRestart(false)}
             />
