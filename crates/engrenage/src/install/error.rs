@@ -6,6 +6,7 @@
 //! existing dependency direction.
 
 use crate::error::{AppError, ErrorCode};
+use db::DbError;
 
 /// Which acquisition job a shared error refers to; selects the client
 /// error code (`download_already_running` vs `install_already_running`).
@@ -32,10 +33,9 @@ pub enum StartJobError {
     InvalidVersion(String),
     #[error("{0} already queued or running")]
     AlreadyRunning(JobKind),
-    /// Untyped plumbing failure (persistence context chains, task joins).
-    /// Fully removing this variant requires typed errors in the db crate.
+    /// Persistence failure (SQLite errors, corrupt state column).
     #[error(transparent)]
-    Internal(#[from] anyhow::Error),
+    Internal(#[from] DbError),
 }
 
 impl From<StartJobError> for AppError {
@@ -53,7 +53,7 @@ impl From<StartJobError> for AppError {
                 ErrorCode::InstallAlreadyRunning,
                 "installation already queued or running".to_owned(),
             ),
-            StartJobError::Internal(err) => AppError::Internal(err),
+            StartJobError::Internal(err) => AppError::Internal(err.into()),
         }
     }
 }

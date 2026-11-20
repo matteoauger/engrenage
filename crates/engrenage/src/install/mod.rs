@@ -42,7 +42,7 @@ pub async fn start_install(state: &AppState, version_name: &str) -> Result<(), S
 
     // A `done` row whose folder vanished from disk is re-extractable.
     let reacquire = match state::find_installation(state, &version.name()).await? {
-        Some(row) => row.state == "done",
+        Some(row) => row.state == db::installations::InstallState::Done,
         None => false,
     };
     if !state::acquire_install(state, &version.name(), reacquire).await? {

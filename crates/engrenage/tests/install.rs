@@ -177,6 +177,20 @@ fn tarball_path(app: &TestApp, version: &str) -> std::path::PathBuf {
     )
 }
 
+/// Wait until the background install task consumed the tarball: the row
+/// flips to its terminal state *before* the file is removed, so tests
+/// asserting on-disk consumption must wait out that window.
+async fn wait_for_tarball_consumed(app: &TestApp, version: &str) {
+    let tarball = tarball_path(app, version);
+    for _ in 0..200 {
+        if !tarball.exists() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("tarball of {version} was never consumed");
+}
+
 #[tokio::test]
 async fn download_triggers_extraction_and_assign_switches() {
     let (app, cookie) = app_with_session(mock_upstream(None).await).await;
@@ -195,7 +209,9 @@ async fn download_triggers_extraction_and_assign_switches() {
     );
     assert_eq!(folder, app.data_dir.join("runners/1.22.7"), "{folder:?}");
 
-    // The tarball is consumed at extraction time: no double storage.
+    // The tarball is consumed at extraction time: no double storage
+    // (the row flips to done before the file is removed — wait it out).
+    wait_for_tarball_consumed(&app, "1.22.7").await;
     assert!(!tarball_path(&app, "1.22.7").exists());
 
     // Assigning the fully extracted version is a plain switch.
@@ -236,6 +252,7 @@ async fn failed_extraction_refuses_assign_until_redownloaded() {
     );
     assert!(!runner_folder(&app, "1.22.7").exists());
     // The tarball is consumed on failure too: repair is re-download.
+    wait_for_tarball_consumed(&app, "1.22.7").await;
     assert!(!tarball_path(&app, "1.22.7").exists());
 
     // The folder gate refuses the assignment (extraction is part of the
@@ -431,7 +448,10 @@ async fn startup_recovery_releases_stale_slots() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(download.state, "failed");
+    assert_eq!(
+        download.state,
+        engrenage::db::game_versions::DownloadState::Failed
+    );
     assert_eq!(download.error.as_deref(), Some("interrupted by restart"));
 
     let installation =
@@ -439,7 +459,10 @@ async fn startup_recovery_releases_stale_slots() {
             .await
             .unwrap()
             .unwrap();
-    assert_eq!(installation.state, "failed");
+    assert_eq!(
+        installation.state,
+        engrenage::db::installations::InstallState::Failed
+    );
     assert_eq!(
         installation.error.as_deref(),
         Some("interrupted by restart")

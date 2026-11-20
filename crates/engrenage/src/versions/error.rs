@@ -2,6 +2,7 @@
 //! status by the routes.
 
 use crate::error::{AppError, ErrorCode};
+use db::DbError;
 
 /// Why a downloaded tarball could not be deleted; mapped to HTTP by the
 /// routes.
@@ -13,10 +14,9 @@ pub enum DeleteTarballError {
     NotFound,
     #[error("download already queued or running")]
     InFlight,
-    /// Untyped plumbing failure (persistence context chains).
-    /// Fully removing this variant requires typed errors in the db crate.
+    /// Persistence failure (SQLite errors, corrupt state column).
     #[error(transparent)]
-    Internal(#[from] anyhow::Error),
+    Internal(#[from] DbError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -35,7 +35,7 @@ impl From<DeleteTarballError> for AppError {
                 ErrorCode::DownloadAlreadyRunning,
                 "download already queued or running".to_owned(),
             ),
-            DeleteTarballError::Internal(err) => AppError::Internal(err),
+            DeleteTarballError::Internal(err) => AppError::Internal(err.into()),
             DeleteTarballError::Io(err) => AppError::Internal(err.into()),
         }
     }

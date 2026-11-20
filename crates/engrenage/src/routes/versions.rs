@@ -14,6 +14,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use db::audit;
+use db::game_versions::DownloadRow;
 
 use crate::auth::session::SessionContext;
 use crate::error::{AppError, ErrorCode};
@@ -55,6 +56,22 @@ pub struct DownloadInfo {
     pub file_present: bool,
 }
 
+impl DownloadInfo {
+    /// Shape the HTTP view of a download row. The state is serialized
+    /// through its SQL representation so the wire contract stays stable.
+    fn from_row(row: &DownloadRow, file_present: bool) -> Self {
+        Self {
+            state: row.state.as_str().to_owned(),
+            bytes: row.bytes,
+            sha256: row.sha256.clone(),
+            error: row.error.clone(),
+            started_at: row.started_at,
+            finished_at: row.finished_at,
+            file_present,
+        }
+    }
+}
+
 /// Installation lifecycle details, embedded in `VersionInfo` (no
 /// standalone endpoint: the list is polled while jobs are in flight).
 #[derive(Serialize)]
@@ -88,17 +105,9 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<serde_json::Valu
                 channel: version.channel,
                 source: version.source,
                 discovered_at: version.discovered_at,
-                download: download.map(|row| DownloadInfo {
-                    state: row.state,
-                    bytes: row.bytes,
-                    sha256: row.sha256,
-                    error: row.error,
-                    started_at: row.started_at,
-                    finished_at: row.finished_at,
-                    file_present: tarball_present,
-                }),
+                download: download.map(|row| DownloadInfo::from_row(&row, tarball_present)),
                 install: install.map(|row| InstallInfo {
-                    state: row.state,
+                    state: row.state.as_str().to_owned(),
                     error: row.error,
                     started_at: row.started_at,
                     finished_at: row.finished_at,
@@ -145,15 +154,7 @@ pub async fn download_status(
         .map(|parsed| versions::tarball_present(&state.config.get(), &parsed))
         .unwrap_or(false);
 
-    Ok(Json(DownloadInfo {
-        state: row.state,
-        bytes: row.bytes,
-        sha256: row.sha256,
-        error: row.error,
-        started_at: row.started_at,
-        finished_at: row.finished_at,
-        file_present,
-    }))
+    Ok(Json(DownloadInfo::from_row(&row, file_present)))
 }
 
 /// Housekeeping: remove a downloaded tarball together with its runner

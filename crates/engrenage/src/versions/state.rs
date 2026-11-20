@@ -4,7 +4,8 @@
 //! orchestration in `super` and the routes never touch the `db` crate.
 //! No SQL in this crate — the repositories in the db crate own it.
 
-use anyhow::Result;
+use std::collections::HashMap;
+
 use downloader::GameVersion;
 
 use crate::db::game_versions::{self, DownloadRow, GameVersionRow};
@@ -30,10 +31,20 @@ pub struct VersionEntry {
 /// The full version listing, one entry per known version, newest first
 /// (semver order; unparseable names — impossible via the upsert paths —
 /// sink to the end rather than breaking the listing).
-pub async fn list(state: &AppState) -> Result<Vec<VersionEntry>> {
+pub async fn list(state: &AppState) -> Result<Vec<VersionEntry>, db::DbError> {
     let rows = game_versions::list_versions(&state.db).await?;
     let downloads = game_versions::list_downloads(&state.db).await?;
     let installation_rows = installations::list_installations(&state.db).await?;
+
+    // Join by version name in linear time instead of scanning per row.
+    let downloads_by_version: HashMap<String, DownloadRow> = downloads
+        .into_iter()
+        .map(|row| (row.version.clone(), row))
+        .collect();
+    let installs_by_version: HashMap<String, InstallationRow> = installation_rows
+        .into_iter()
+        .map(|row| (row.version.clone(), row))
+        .collect();
 
     let mut rows: Vec<(Option<GameVersion>, GameVersionRow)> = rows
         .into_iter()
@@ -45,14 +56,8 @@ pub async fn list(state: &AppState) -> Result<Vec<VersionEntry>> {
     Ok(rows
         .into_iter()
         .map(|(parsed, row)| {
-            let download = downloads
-                .iter()
-                .find(|download| download.version == row.name)
-                .cloned();
-            let install_row = installation_rows
-                .iter()
-                .find(|install_row| install_row.version == row.name)
-                .cloned();
+            let download = downloads_by_version.get(&row.name);
+            let install_row = installs_by_version.get(&row.name);
             let (tarball_present, folder_present) = match &parsed {
                 Some(version) => (
                     super::tarball_present(&config, version),
@@ -62,8 +67,8 @@ pub async fn list(state: &AppState) -> Result<Vec<VersionEntry>> {
             };
             VersionEntry {
                 version: row,
-                download,
-                install: install_row,
+                download: download.cloned(),
+                install: install_row.cloned(),
                 tarball_present,
                 folder_present,
             }
@@ -72,23 +77,30 @@ pub async fn list(state: &AppState) -> Result<Vec<VersionEntry>> {
 }
 
 /// Upsert every feed version (`source = "feed"`); `discovered_at` is kept
-/// from the first discovery.
-pub async fn record_feed_versions(state: &AppState, versions: &[GameVersion]) -> Result<()> {
-    for version in versions {
-        game_versions::upsert_version(
-            &state.db,
-            version.name(),
-            version.channel().as_str().to_owned(),
-            "feed".to_owned(),
-        )
-        .await?;
-    }
-    Ok(())
+/// from the first discovery. One transaction for the whole batch.
+pub async fn record_feed_versions(
+    state: &AppState,
+    versions: &[GameVersion],
+) -> Result<(), db::DbError> {
+    let rows = versions
+        .iter()
+        .map(|version| {
+            (
+                version.name(),
+                version.channel().as_str().to_owned(),
+                "feed".to_owned(),
+            )
+        })
+        .collect();
+    game_versions::upsert_versions(&state.db, rows).await
 }
 
 /// Insert a manually requested version if absent (`source = "manual"`):
 /// manual requests never overwrite the source of a known version.
-pub async fn record_manual_version(state: &AppState, version: &GameVersion) -> Result<()> {
+pub async fn record_manual_version(
+    state: &AppState,
+    version: &GameVersion,
+) -> Result<(), db::DbError> {
     game_versions::insert_version_if_absent(
         &state.db,
         version.name(),
@@ -99,7 +111,10 @@ pub async fn record_manual_version(state: &AppState, version: &GameVersion) -> R
 }
 
 /// One known version row, `None` when the name is unknown.
-pub async fn find_version(state: &AppState, name: &str) -> Result<Option<GameVersionRow>> {
+pub async fn find_version(
+    state: &AppState,
+    name: &str,
+) -> Result<Option<GameVersionRow>, db::DbError> {
     game_versions::find_version(&state.db, name.to_owned()).await
 }
 
@@ -110,11 +125,14 @@ pub async fn acquire_download(
     state: &AppState,
     version_name: &str,
     reacquire: bool,
-) -> Result<bool> {
+) -> Result<bool, db::DbError> {
     game_versions::acquire_download(&state.db, version_name.to_owned(), reacquire).await
 }
 
-pub async fn mark_download_running(state: &AppState, version_name: &str) -> Result<()> {
+pub async fn mark_download_running(
+    state: &AppState,
+    version_name: &str,
+) -> Result<(), db::DbError> {
     game_versions::mark_running(&state.db, version_name.to_owned()).await
 }
 
@@ -129,7 +147,7 @@ pub async fn mark_download_done(
     version_name: &str,
     bytes: i64,
     sha256: String,
-) -> Result<()> {
+) -> Result<(), db::DbError> {
     game_versions::mark_done(&state.db, version_name.to_owned(), bytes, sha256).await
 }
 
@@ -137,25 +155,28 @@ pub async fn mark_download_failed(
     state: &AppState,
     version_name: &str,
     error: String,
-) -> Result<()> {
+) -> Result<(), db::DbError> {
     game_versions::mark_failed(&state.db, version_name.to_owned(), error).await
 }
 
 /// One download lifecycle row, `None` when no download was ever requested
 /// for the version.
-pub async fn find_download(state: &AppState, version_name: &str) -> Result<Option<DownloadRow>> {
+pub async fn find_download(
+    state: &AppState,
+    version_name: &str,
+) -> Result<Option<DownloadRow>, db::DbError> {
     game_versions::find_download(&state.db, version_name.to_owned()).await
 }
 
 /// Remove a download's lifecycle row entirely: the version reads as "not
 /// downloaded" again afterwards. Used by tarball cleanup.
-pub async fn delete_download_row(state: &AppState, version_name: &str) -> Result<()> {
+pub async fn delete_download_row(state: &AppState, version_name: &str) -> Result<(), db::DbError> {
     game_versions::delete_download(&state.db, version_name.to_owned()).await
 }
 
 /// Startup recovery: queued/running download rows can only be leftovers
 /// from a previous process (downloads live in background tasks) — mark
 /// them failed so the slot becomes claimable again.
-pub async fn reset_stale_downloads(state: &AppState) -> Result<u64> {
+pub async fn reset_stale_downloads(state: &AppState) -> Result<u64, db::DbError> {
     game_versions::reset_stale(&state.db).await
 }

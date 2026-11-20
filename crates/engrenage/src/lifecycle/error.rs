@@ -3,6 +3,7 @@
 //! here, so the routes stay free of error-mapping boilerplate.
 
 use crate::error::{AppError, ErrorCode};
+use db::DbError;
 use gameserver::error::ServerError;
 
 /// Why a lifecycle operation failed.
@@ -27,10 +28,12 @@ pub enum ManagerError {
     /// The process failed during shutdown or kill.
     #[error("shutdown error: {0}")]
     Shutdown(String),
-    /// Untyped plumbing failure (persistence context chains, task joins,
-    /// mutex poisoning, command machinery used outside its lifecycle
-    /// window). Fully removing this variant requires typed errors in the
-    /// db crate.
+    /// Persistence failure (SQLite errors, corrupt state column).
+    #[error(transparent)]
+    Persistence(#[from] DbError),
+    /// Process-control plumbing only: blocked-task joins, slot-mutex
+    /// poisoning, and command machinery used outside its lifecycle
+    /// window. Persistence failures have their own variant.
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -81,6 +84,7 @@ impl From<ManagerError> for AppError {
             ManagerError::Shutdown(message) => {
                 AppError::Internal(anyhow::anyhow!("shutdown error: {message}"))
             }
+            ManagerError::Persistence(err) => AppError::Internal(err.into()),
             ManagerError::Internal(err) => AppError::Internal(err),
         }
     }
@@ -97,10 +101,9 @@ pub enum AssignError {
     NotInstalled(String),
     #[error("the server is running; changing versions requires a stop first")]
     Running,
-    /// Untyped plumbing failure (persistence context chains). Fully
-    /// removing this variant requires typed errors in the db crate.
+    /// Persistence failure (SQLite errors, corrupt state column).
     #[error(transparent)]
-    Internal(#[from] anyhow::Error),
+    Internal(#[from] DbError),
 }
 
 impl From<AssignError> for AppError {
@@ -119,7 +122,7 @@ impl From<AssignError> for AppError {
                 ErrorCode::ServerRunning,
                 "stop the server before changing versions".to_owned(),
             ),
-            AssignError::Internal(err) => AppError::Internal(err),
+            AssignError::Internal(err) => AppError::Internal(err.into()),
         }
     }
 }

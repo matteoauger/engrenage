@@ -5,7 +5,7 @@
 //! the choice, `versions::state` knows the feed-discovered versions and
 //! `install` decides whether a runner folder actually exists. No SQL here.
 
-use anyhow::Result;
+use db::DbError;
 use downloader::GameVersion;
 
 use crate::db::server_settings;
@@ -16,7 +16,7 @@ use crate::state::AppState;
 /// The currently assigned version, or `None`. A stored name that no longer
 /// parses is treated (and logged) as unassigned — the key is only written
 /// through `assign_version`, so this is defense against out-of-band edits.
-pub async fn assigned_version(state: &AppState) -> Result<Option<String>> {
+pub async fn assigned_version(state: &AppState) -> Result<Option<String>, DbError> {
     let Some(name) = server_settings::current_version(&state.db).await? else {
         return Ok(None);
     };
@@ -63,12 +63,12 @@ mod tests {
     use std::path::PathBuf;
 
     fn test_state() -> (AppState, PathBuf) {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        // An atomic counter keeps parallel test runs off the same temp
+        // path (timestamps would collide within the same millisecond).
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let data_dir = std::env::temp_dir().join(format!(
-            "engrenage-server-state-test-{}-{nanos}",
+            "engrenage-server-state-test-{}-{id}",
             std::process::id()
         ));
         std::fs::create_dir_all(&data_dir).unwrap();

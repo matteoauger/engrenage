@@ -114,7 +114,18 @@ async fn wait_for_terminal_status(
 /// Poll `GET /api/versions` until `version`'s install reaches a terminal
 /// state (done/failed) or is absent. Downloads auto-extract, so deletes
 /// and assignments must wait out the extraction to avoid InFlight races.
+///
+/// The install row flips to its terminal state *before* the background
+/// task consumes the tarball, so this also waits out the consumption
+/// window: once extraction ended, the tarball is always gone by design.
 async fn wait_for_install_terminal(app: &TestApp, cookie: &str, version: &str) {
+    // Derived through the same path helpers as production, so a change to
+    // the layout cannot make this guard silently check the wrong path.
+    let tarball = app.config.downloads_dir().join(
+        downloader::GameVersion::parse(version)
+            .unwrap()
+            .server_filename(),
+    );
     for _ in 0..200 {
         let response = send(
             app.router.clone(),
@@ -135,7 +146,7 @@ async fn wait_for_install_terminal(app: &TestApp, cookie: &str, version: &str) {
             None => true,
             Some(install) => install["state"] == "done" || install["state"] == "failed",
         };
-        if terminal {
+        if terminal && !tarball.exists() {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;

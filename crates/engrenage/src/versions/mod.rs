@@ -71,14 +71,14 @@ pub async fn delete_tarball(
         .await?
         .ok_or(DeleteTarballError::NotFound)?;
 
-    if row.state == "queued" || row.state == "running" {
+    if row.state.is_in_flight() {
         return Err(DeleteTarballError::InFlight);
     }
 
     // Refuse while an extraction of this version is in flight too: it
     // would recreate the runner folder after the cascade removed it.
     if let Some(install_row) = install::state::find_installation(state, &version.name()).await?
-        && (install_row.state == "queued" || install_row.state == "running")
+        && install_row.state.is_in_flight()
     {
         return Err(DeleteTarballError::InFlight);
     }
