@@ -110,8 +110,15 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     let server = Arc::clone(&state.services.server);
     let app = routes::build_router(state);
 
+    // Two consumers need a shutdown-signal registration (the HTTP drain
+    // and the game-server stop task); each installs its own handlers
+    // eagerly, so an installation failure fails the boot instead of
+    // leaving an unstoppable process.
+    let stop_shutdown = shutdown_signal()?;
+    let serve_shutdown = shutdown_signal()?;
+
     let stop_task = tokio::spawn(async move {
-        shutdown_signal().await;
+        stop_shutdown.await;
         tracing::info!("stopping the game server");
         match server.stop().await {
             Err(ManagerError::NotRunning) => tracing::debug!("game server was not running"),
@@ -120,7 +127,7 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
         }
     });
 
-    let serve = axum::serve(listener, app).with_graceful_shutdown(shutdown_signal());
+    let serve = axum::serve(listener, app).with_graceful_shutdown(serve_shutdown);
 
     // Handle graceful shutdown. Propagates the graceful shutdown to the
     // gameserver. At the same time, proceed with HTTP drain.
@@ -166,30 +173,51 @@ fn init_tracing() {
         .init();
 }
 
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        tokio::signal::ctrl_c()
-            .await
-            .expect("install ctrl_c handler");
-    };
-
+/// Install the shutdown-signal handlers eagerly and return the future
+/// resolving on the first signal (SIGINT or SIGTERM on unix; ctrl-c
+/// elsewhere).
+///
+/// On unix, registration happens here, before the returned future is
+/// ever polled, so an installation failure surfaces to the caller
+/// instead of making the process unstoppable (or triggering a spurious
+/// shutdown). On non-unix, registration is lazy and a failure parks the
+/// future forever with an error logged. Multiple registrations of the
+/// same signal are supported (the boot path installs one per consumer).
+fn shutdown_signal() -> io::Result<impl std::future::Future<Output = ()> + Send + 'static> {
     #[cfg(unix)]
-    let terminate = async {
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("install SIGTERM handler")
-            .recv()
-            .await;
-    };
-
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
+    {
+        // Both handlers are registered here, before the returned future
+        // is ever polled: a registration failure surfaces to the caller
+        // instead of (as `ctrl_c`'s lazy registration would) resolving
+        // the select spuriously and shutting the process down at boot.
+        let mut interrupt =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        Ok(async move {
+            tokio::select! {
+                _ = interrupt.recv() => {},
+                _ = terminate.recv() => {},
+            }
+            tracing::info!("shutdown signal received");
+        })
     }
 
-    tracing::info!("shutdown signal received");
+    #[cfg(not(unix))]
+    {
+        // No generic signal registration API: `ctrl_c` installs lazily on
+        // first poll, so a registration failure is caught here and parked
+        // instead of resolving the select as if a signal had arrived.
+        Ok(async move {
+            match tokio::signal::ctrl_c().await {
+                Ok(()) => tracing::info!("shutdown signal received"),
+                Err(err) => {
+                    tracing::error!("ctrl_c handler unavailable, shutdown signals disabled: {err}");
+                    std::future::pending::<()>().await;
+                }
+            }
+        })
+    }
 }
 
 #[cfg(test)]
