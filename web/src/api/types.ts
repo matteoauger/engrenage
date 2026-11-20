@@ -59,6 +59,10 @@ export interface AssignedVersionResponse {
 export type ServerState =
     'stopped' | 'starting' | 'running' | 'stopping' | 'failed' | 'unknown'
 
+/** What the boot-time autostart did (per manager boot, memory-only). */
+export type AutostartState =
+    'not_attempted' | 'started' | 'skipped_no_version' | 'failed'
+
 /** Response of `GET`/`POST` on `/api/server/status|start|stop|restart`. */
 export interface ServerStatusResponse {
     state: ServerState
@@ -68,6 +72,10 @@ export interface ServerStatusResponse {
     uptimeMs: number | null
     /** Short technical failure detail (e.g. an exit status), when failed. */
     detail: string | null
+    /** Boot-time autostart outcome (`not_attempted` = flag off or not yet run). */
+    autostart: AutostartState
+    /** Technical detail, present only when the autostart failed. */
+    autostartMessage: string | null
 }
 
 /** Response of `GET`/`PATCH /api/settings`. */

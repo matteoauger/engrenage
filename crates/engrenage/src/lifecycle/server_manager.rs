@@ -10,7 +10,7 @@
 //! crate and must stay ignorant of all of it.
 
 use std::sync::{
-    Arc, Mutex, MutexGuard,
+    Arc, Mutex, MutexGuard, RwLock,
     atomic::{AtomicU8, Ordering},
 };
 use std::time::Duration;
@@ -37,6 +37,24 @@ pub struct ServerManager {
     /// blocking section and releases it afterwards, so contended status
     /// reads can report the phase instead of blocking on the slot guard.
     phase: AtomicU8,
+    /// What the boot-time autostart did, set once at boot and kept in
+    /// memory only (never persisted — it describes this manager's boot,
+    /// not a durable state). `None` means the autostart was not attempted
+    /// (the flag is off) or has not run yet.
+    autostart_outcome: RwLock<Option<AutostartOutcome>>,
+}
+
+/// The outcome of the boot-time autostart, surfaced on the status
+/// endpoint so a skipped or failed boot start is not mistaken for an
+/// ordinary stopped server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AutostartOutcome {
+    /// The assigned server was started successfully.
+    Started,
+    /// Nothing is assigned; no start was attempted.
+    SkippedNoVersion,
+    /// The start attempt failed (`message` carries the technical detail).
+    Failed { message: String },
 }
 
 /// The lifecycle phase a status read may observe without owning the slot.
@@ -78,7 +96,28 @@ impl ServerManager {
         Self {
             slot: Mutex::new(None),
             phase: AtomicU8::new(Phase::Idle as u8),
+            autostart_outcome: RwLock::new(None),
         }
+    }
+
+    /// The boot-time autostart outcome, `None` when not attempted (or not
+    /// yet run). A poisoned lock is recovered like the slot's: the stored
+    /// value is a plain enum a clone cannot have corrupted.
+    pub fn autostart_outcome(&self) -> Option<AutostartOutcome> {
+        self.autostart_outcome
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Record the boot-time autostart outcome. Called once from the boot
+    /// path; later calls simply overwrite (the last one wins, which no
+    /// caller produces today).
+    pub(crate) fn set_autostart_outcome(&self, outcome: AutostartOutcome) {
+        *self
+            .autostart_outcome
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(outcome);
     }
 
     fn lock_slot(&self) -> anyhow::Result<MutexGuard<'_, Option<ChildServerProcess>>> {

@@ -62,6 +62,32 @@ export function ServerStatusCard({ title }: { title: string }) {
         }
     }, [status.data?.state, push, t])
 
+    // Boot-time autostart outcome: one toast for a skipped or failed
+    // start (info and error respectively). The ref keeps it a once-per-
+    // mount edge — `not_attempted` may be observed while the boot task is
+    // still running and must not fire, so the toast triggers only when a
+    // bad outcome is actually seen.
+    const autostartToastedRef = useRef(false)
+    useEffect(() => {
+        const outcome = status.data?.autostart
+        if (
+            !outcome ||
+            autostartToastedRef.current ||
+            (outcome !== 'skipped_no_version' && outcome !== 'failed')
+        ) {
+            return
+        }
+        autostartToastedRef.current = true
+        push({
+            variant: outcome === 'failed' ? 'error' : 'info',
+            title:
+                outcome === 'failed'
+                    ? t('dashboard.autostartFailedToast')
+                    : t('dashboard.autostartSkippedToast'),
+            detail: status.data?.autostartMessage ?? undefined,
+        })
+    }, [status.data?.autostart, status.data?.autostartMessage, push, t])
+
     const [actionPending, setActionPending] = useState<
         'start' | 'stop' | 'restart' | null
     >(null)

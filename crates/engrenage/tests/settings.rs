@@ -432,10 +432,12 @@ fn file_backed_app(store: engrenage::config::ConfigStore) -> TestApp {
     let db = Db::open(&data_dir.join("engrenage.db")).expect("opening test database");
     let state =
         AppState::new(store, db.clone(), downloader::Settings::default()).expect("app state");
+    let state = std::sync::Arc::new(state);
     TestApp {
-        router: build_router(state),
+        router: build_router(state.as_ref().clone()),
         db,
         data_dir,
         config,
+        state,
     }
 }

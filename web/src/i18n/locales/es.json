@@ -83,6 +83,8 @@
         "serverStartToast": "Servidor iniciado",
         "serverStopToast": "Servidor detenido",
         "serverFailedToast": "El servidor se detuvo inesperadamente",
+        "autostartFailedToast": "No se pudo iniciar el servidor de juego automáticamente",
+        "autostartSkippedToast": "No hay ninguna versión del servidor asignada: inicio automático omitido",
         "serverActionErrorToast": "Error en la acción del servidor",
         "emptyTitle": "Nada más por aquí todavía",
         "emptyBody": "El panel se irá llenando a medida que lleguen los hitos — consulta la hoja de ruta.",

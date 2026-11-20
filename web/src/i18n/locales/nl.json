@@ -83,6 +83,8 @@
         "serverStartToast": "Server gestart",
         "serverStopToast": "Server gestopt",
         "serverFailedToast": "De server is onverwacht gestopt",
+        "autostartFailedToast": "De gameserver kon niet automatisch worden gestart",
+        "autostartSkippedToast": "Er is geen serverversie toegewezen: autostart overgeslagen",
         "serverActionErrorToast": "Serveractie mislukt",
         "emptyTitle": "Nog niets anders hier",
         "emptyBody": "Het dashboard vult zich naarmate mijlpalen landen — zie de roadmap.",

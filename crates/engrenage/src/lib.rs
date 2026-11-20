@@ -92,6 +92,13 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
 
     versions::spawn_refresh_loop(state.clone());
 
+    // Boot-time autostart of the assigned game server (`[server]
+    // autostart_gameserver`), fire-and-forget: a slow or failing start
+    // never delays HTTP serving, and its outcome is visible on the
+    // dashboard's status card.
+    let boot_state = Arc::new(state.clone());
+    tokio::spawn(lifecycle::autostart::autostart_if_enabled(boot_state));
+
     let config = state.config.get();
     tracing::info!(
         listen_addr = %config.listen_addr,

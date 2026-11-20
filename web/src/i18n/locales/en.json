@@ -83,6 +83,8 @@
         "serverStartToast": "Server started",
         "serverStopToast": "Server stopped",
         "serverFailedToast": "The server stopped unexpectedly",
+        "autostartFailedToast": "The gameserver could not be started automatically",
+        "autostartSkippedToast": "No server version is assigned — autostart skipped",
         "serverActionErrorToast": "Server action failed",
         "emptyTitle": "Nothing else here yet",
         "emptyBody": "The dashboard fills up as milestones land — see the roadmap.",

@@ -20,6 +20,8 @@ use crate::state::AppState;
 use db::audit;
 use gameserver::process::ServerStatus;
 
+use crate::lifecycle::server_manager::AutostartOutcome;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssignInput {
@@ -51,6 +53,30 @@ impl From<&ServerStatus> for ServerState {
     }
 }
 
+/// The boot-time autostart outcome, serialized as stable snake_case
+/// codes. `not_attempted` covers both "flag off" and "has not run yet".
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutostartState {
+    NotAttempted,
+    Started,
+    SkippedNoVersion,
+    Failed,
+}
+
+impl AutostartState {
+    /// Map the manager's outcome (`None` = not attempted) onto the
+    /// serialized state plus the failure message, when there is one.
+    fn from_outcome(outcome: Option<&AutostartOutcome>) -> (Self, Option<String>) {
+        match outcome {
+            Some(AutostartOutcome::Started) => (Self::Started, None),
+            Some(AutostartOutcome::SkippedNoVersion) => (Self::SkippedNoVersion, None),
+            Some(AutostartOutcome::Failed { message }) => (Self::Failed, Some(message.clone())),
+            None => (Self::NotAttempted, None),
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerStatusResponse {
@@ -59,6 +85,10 @@ pub struct ServerStatusResponse {
     pid: Option<u32>,
     uptime_ms: Option<u64>,
     detail: Option<String>,
+    /// What the boot-time autostart did for this manager's lifetime.
+    autostart: AutostartState,
+    /// Technical detail, present only for `failed`.
+    autostart_message: Option<String>,
 }
 
 impl ServerStatusResponse {
@@ -73,12 +103,16 @@ impl ServerStatusResponse {
             ServerStatus::Failed { message } => (None, None, Some(message.clone())),
             _ => (None, None, None),
         };
+        let outcome = state.services.server.autostart_outcome();
+        let (autostart, autostart_message) = AutostartState::from_outcome(outcome.as_ref());
         Ok(Self {
             state: ServerState::from(&status),
             assigned_version,
             pid,
             uptime_ms,
             detail,
+            autostart,
+            autostart_message,
         })
     }
 }

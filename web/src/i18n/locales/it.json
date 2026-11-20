@@ -83,6 +83,8 @@
         "serverStartToast": "Server avviato",
         "serverStopToast": "Server fermo",
         "serverFailedToast": "Il server si è arrestato in modo imprevisto",
+        "autostartFailedToast": "Impossibile avviare automaticamente il server di gioco",
+        "autostartSkippedToast": "Nessuna versione del server assegnata: avvio automatico ignorato",
         "serverActionErrorToast": "Azione del server non riuscita",
         "emptyTitle": "Nient'altro qui per ora",
         "emptyBody": "Il pannello si riempirà man mano che arrivano le milestone — vedi la roadmap.",

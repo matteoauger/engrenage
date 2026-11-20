@@ -1,7 +1,7 @@
 //! Server lifecycle integration tests: the dashboard's server controls
-//! (`/api/server/status|start|stop|restart`) plus the running-state guards
-//! on assignment and deletion, driven through the public API against the
-//! fake Vintage Story server fixture.
+//! (`/api/server/status|start|stop|restart`), boot-time autostart, and the
+//! running-state guards on assignment and deletion, driven through the
+//! public API against the fake Vintage Story server fixture.
 //!
 //! See docs/plans/m1/09-dashboard-controls.md (§8) for the acceptance list.
 
@@ -9,6 +9,8 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 mod common;
+
+use std::sync::Arc;
 
 use common::{TestApp, app_with_session, body_string, send};
 
@@ -20,9 +22,15 @@ const FIXTURE: &str = concat!(
 /// App wired to the fake fixture (short stop timeout so tests run fast) +
 /// a seeded admin session.
 async fn lifecycle_app() -> (TestApp, String) {
+    lifecycle_app_with_autostart(false).await
+}
+
+/// Same, with `[server] autostart_gameserver` set to `true`.
+async fn lifecycle_app_with_autostart(autostart: bool) -> (TestApp, String) {
     let server = engrenage::config::ServerConfig {
         stop_timeout_secs: 2,
         child_command: Some(vec![FIXTURE.to_owned()]),
+        autostart_gameserver: autostart,
         ..engrenage::config::ServerConfig::default()
     };
     // A throwaway upstream base: lifecycle tests never hit the network.
@@ -358,4 +366,134 @@ async fn status_is_honest_after_external_death() {
     let (start_status, _) = lifecycle(&app, &cookie, "start").await;
     assert_eq!(start_status, StatusCode::OK);
     lifecycle(&app, &cookie, "stop").await;
+}
+
+// --- boot-time autostart ---------------------------------------------------
+
+/// Audit rows for `event`, as `username|detail` pairs (both fields
+/// COALESCEd: the audit table allows NULL usernames and details).
+async fn audit_rows(app: &TestApp, event: &str) -> Vec<String> {
+    app.db
+        .with_conn({
+            let event = event.to_owned();
+            move |conn| {
+                let mut rows = Vec::new();
+                let mut stmt = conn.prepare(
+                    "SELECT COALESCE(username, '') || '|' || COALESCE(detail, '')
+                     FROM audit_log WHERE event = ?1",
+                )?;
+                let mut found = stmt.query([event.as_str()])?;
+                while let Some(row) = found.next()? {
+                    rows.push(row.get::<_, String>(0)?);
+                }
+                Ok(rows)
+            }
+        })
+        .await
+        .unwrap()
+}
+
+/// The flag is off: the hook returns without touching the server, the
+/// status reports `not_attempted`, and no audit row appears.
+#[tokio::test]
+async fn autostart_disabled_leaves_the_server_stopped() {
+    let (app, cookie) = lifecycle_app_with_autostart(false).await;
+
+    engrenage::lifecycle::autostart::autostart_if_enabled(Arc::clone(&app.state)).await;
+
+    let status = get_status(&app, &cookie).await;
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["autostart"], "not_attempted");
+    assert_eq!(status["autostartMessage"], Value::Null);
+    assert!(
+        audit_rows(&app, "server_start").await.is_empty(),
+        "disabled autostart must not record an audit row"
+    );
+}
+
+/// The flag is on but nothing is assigned: the start is skipped, the
+/// status says so, and no audit row appears.
+#[tokio::test]
+async fn autostart_without_an_assigned_version_is_skipped() {
+    let (app, cookie) = lifecycle_app_with_autostart(true).await;
+
+    engrenage::lifecycle::autostart::autostart_if_enabled(Arc::clone(&app.state)).await;
+
+    let status = get_status(&app, &cookie).await;
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["autostart"], "skipped_no_version");
+    assert_eq!(status["autostartMessage"], Value::Null);
+    assert!(
+        audit_rows(&app, "server_start").await.is_empty(),
+        "a skipped start must not record an audit row"
+    );
+}
+
+/// The flag is on and a version is assigned: the server actually boots,
+/// the status reports `started`, and the start is recorded in the audit
+/// log under the `system` actor.
+#[tokio::test]
+async fn autostart_starts_the_assigned_version_and_records_the_audit_row() {
+    let (app, cookie) = lifecycle_app_with_autostart(true).await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    engrenage::lifecycle::autostart::autostart_if_enabled(Arc::clone(&app.state)).await;
+
+    let status = wait_for_state(&app, &cookie, "running", 40).await;
+    assert_eq!(status["assignedVersion"], "1.22.7");
+    assert_eq!(status["autostart"], "started");
+    assert_eq!(
+        audit_rows(&app, "server_start").await,
+        vec!["system|autostart".to_owned()]
+    );
+
+    // Leave the app clean: stop the fixture so the test process exits
+    // promptly.
+    let (code, _) = lifecycle(&app, &cookie, "stop").await;
+    assert_eq!(code, StatusCode::OK);
+}
+
+/// The flag is on and an assigned version's runner folder is missing: the
+/// start attempt fails, the status reports `failed` with the technical
+/// message, and the server stays down.
+#[tokio::test]
+async fn autostart_with_a_missing_runner_folder_fails() {
+    let (app, cookie) = lifecycle_app_with_autostart(true).await;
+
+    // Seed the assignment directly (the API refuses versions whose
+    // runner folder is not on disk) without creating the folder.
+    app.db
+        .with_conn(|conn| {
+            conn.execute(
+                "INSERT OR IGNORE INTO game_versions (name, channel, source, discovered_at)
+                 VALUES ('1.22.7', 'stable', 'manual', 0)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT OR IGNORE INTO server_settings (id, current_version, updated_at)
+                 VALUES (1, '1.22.7', 0)",
+                [],
+            )
+            .unwrap();
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    engrenage::lifecycle::autostart::autostart_if_enabled(Arc::clone(&app.state)).await;
+
+    let status = get_status(&app, &cookie).await;
+    assert_eq!(status["state"], "stopped");
+    assert_eq!(status["autostart"], "failed");
+    assert!(
+        status["autostartMessage"]
+            .as_str()
+            .is_some_and(|message| !message.is_empty()),
+        "a failed autostart must carry its technical message"
+    );
+    assert!(
+        audit_rows(&app, "server_start").await.is_empty(),
+        "a failed start must not record an audit row"
+    );
 }

@@ -8,6 +8,7 @@
 #![allow(dead_code)]
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::{Router, response::Response};
@@ -28,6 +29,9 @@ pub struct TestApp {
     /// The config the app was built from (all paths derive from its
     /// `data_dir`).
     pub config: engrenage::config::Config,
+    /// The live `AppState` behind `router`, for tests that drive library
+    /// functions directly instead of going through HTTP.
+    pub state: Arc<AppState>,
 }
 
 impl Drop for TestApp {
@@ -55,12 +59,14 @@ pub fn test_app_with_config(config: Config, downloader: downloader::Settings) ->
         downloader,
     )
     .expect("test config must build a valid app state");
+    let state = Arc::new(state);
 
     TestApp {
-        router: build_router(state),
+        router: build_router(state.as_ref().clone()),
         db,
         data_dir,
         config,
+        state,
     }
 }
 
