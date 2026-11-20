@@ -144,10 +144,25 @@ async fn run_download(state: AppState, version: GameVersion, name: String) {
         tracing::warn!(error = ?err, version = %name, "could not mark download running");
     }
 
-    let last_reported = Arc::new(AtomicU64::new(0));
-    let progress = {
+    // Progress persistence is serialized through one writer task: the
+    // engine's callback is synchronous, so each throttled update is sent
+    // to the channel and the single consumer records updates in send
+    // order — stored progress can never regress, and no write can land
+    // after the terminal `done` marking (the writer is joined first).
+    let (progress_tx, mut progress_rx) = tokio::sync::mpsc::unbounded_channel::<i64>();
+    let writer = {
         let task_state = state.clone();
         let task_name = name.clone();
+        tokio::spawn(async move {
+            while let Some(bytes) = progress_rx.recv().await {
+                state::record_download_progress(&task_state, task_name.clone(), bytes).await;
+            }
+        })
+    };
+
+    let last_reported = Arc::new(AtomicU64::new(0));
+    let progress = {
+        let task_tx = progress_tx.clone();
         let last_reported = Arc::clone(&last_reported);
         move |bytes: u64, _total: Option<u64>| {
             // Throttled through `should_report_progress` to keep the
@@ -157,16 +172,21 @@ async fn run_download(state: AppState, version: GameVersion, name: String) {
                 return;
             }
             last_reported.store(bytes, Ordering::Relaxed);
-            let task_state = task_state.clone();
-            let task_name = task_name.clone();
-            tokio::spawn(async move {
-                state::record_download_progress(&task_state, task_name, bytes as i64).await;
-            });
+            // The writer lives as long as this task; a send only fails
+            // after it was closed below.
+            let _ = task_tx.send(bytes as i64);
         }
     };
 
     match state.services.downloader.download(&version, progress).await {
         Ok(record) => {
+            // Drain outstanding progress writes (in order) before the
+            // terminal row update.
+            drop(progress_tx);
+            if let Err(join_err) = writer.await {
+                tracing::warn!(version = %name, "progress writer task failed: {join_err}");
+            }
+
             if let Err(err) =
                 state::mark_download_done(&state, &name, record.bytes as i64, record.sha256).await
             {
@@ -190,6 +210,13 @@ async fn run_download(state: AppState, version: GameVersion, name: String) {
             }
         }
         Err(err) => {
+            // Also drain before recording the failure, so a late write
+            // cannot resurrect a stale progress value.
+            drop(progress_tx);
+            if let Err(join_err) = writer.await {
+                tracing::warn!(version = %name, "progress writer task failed: {join_err}");
+            }
+
             let message = format!("{err:#}");
             if let Err(mark_err) = state::mark_download_failed(&state, &name, message.clone()).await
             {
