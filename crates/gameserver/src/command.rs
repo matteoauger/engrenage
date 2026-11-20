@@ -14,7 +14,7 @@ pub(crate) fn check_command(cmd: &str) -> Result<(), CommandError> {
 
     if cmd.chars().any(|c| c.is_control()) {
         return Err(CommandError::Illegal(
-            "The commands contains some illegal control characters".to_owned(),
+            "The command contains illegal control characters".to_owned(),
         ));
     }
 
