@@ -15,7 +15,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use anyhow::Context;
+use anyhow::Error;
 use downloader::GameVersion;
 use gameserver::config::ServerConfig as LaunchConfig;
 use gameserver::process::{ChildServerProcess, ServerProcess, ServerStatus};
@@ -197,6 +197,47 @@ impl ServerManager {
         )
     }
 
+    /// Run one lifecycle operation with its phase claimed: set `phase`
+    /// *before* the async `prelude` (so guards refuse concurrent
+    /// assignment from the instant the operation begins), execute `op`
+    /// with the prelude's value on the blocking pool, and reset to idle
+    /// once the operation ends.
+    ///
+    /// The reset covers prelude *errors* and join failures (including
+    /// the operation itself panicking — surfaced as a join error), but
+    /// not a panicking prelude or cancellation of the calling future
+    /// mid-await: those leave the phase claimed, like the inline code
+    /// this replaces, until the next start/stop/restart resets it.
+    ///
+    /// The operation receives a clone of the manager so it can drive the
+    /// slot (and, like `restart`, move the phase mid-operation).
+    async fn run_phased<P, T, F>(
+        self: &Arc<Self>,
+        phase: Phase,
+        context: &'static str,
+        prelude: P,
+        op: F,
+    ) -> Result<(), ManagerError>
+    where
+        P: std::future::Future<Output = Result<T, ManagerError>>,
+        F: FnOnce(Arc<Self>, T) -> Result<(), ManagerError> + Send + 'static,
+        T: Send + 'static,
+    {
+        self.set_phase(phase);
+        let result = match prelude.await {
+            Ok(value) => {
+                let manager = Arc::clone(self);
+                spawn_blocking(move || op(manager, value))
+                    .await
+                    .map_err(|join| ManagerError::Internal(Error::new(join).context(context)))
+                    .and_then(std::convert::identity)
+            }
+            Err(err) => Err(err),
+        };
+        self.set_phase(Phase::Idle);
+        result
+    }
+
     /// Start the assigned version. The launch configuration is resolved
     /// *before* the slot is taken (the assigned version can change while
     /// stopped), and the slot guard + spawn are one atomic blocking section:
@@ -206,34 +247,27 @@ impl ServerManager {
     /// on every exit path, so guards refuse concurrent assignment from the
     /// instant the operation begins — not only once it reaches the slot.
     pub async fn start(self: Arc<Self>, state: &AppState) -> Result<(), ManagerError> {
-        self.set_phase(Phase::Starting);
-        let config = match resolve_launch_config(state).await {
-            Ok(config) => config,
-            Err(err) => {
-                self.set_phase(Phase::Idle);
-                return Err(err);
-            }
-        };
-        let manager = Arc::clone(&self);
-        let result = spawn_blocking(move || -> Result<(), ManagerError> {
-            let mut slot = manager.lock_slot()?;
-            // A finalized session is replaced; a live one is refused.
-            if let Some(existing) = slot.as_mut() {
-                match existing.status()? {
-                    ServerStatus::Stopped | ServerStatus::Failed { .. } => {}
-                    _ => return Err(ManagerError::Running),
+        let config = resolve_launch_config(state);
+        self.run_phased(
+            Phase::Starting,
+            "server start task",
+            config,
+            |manager, config| {
+                let mut slot = manager.lock_slot()?;
+                // A finalized session is replaced; a live one is refused.
+                if let Some(existing) = slot.as_mut() {
+                    match existing.status()? {
+                        ServerStatus::Stopped | ServerStatus::Failed { .. } => {}
+                        _ => return Err(ManagerError::Running),
+                    }
                 }
-            }
-            let mut process = ChildServerProcess::new(config);
-            process.start()?;
-            *slot = Some(process);
-            Ok(())
-        })
+                let mut process = ChildServerProcess::new(config);
+                process.start()?;
+                *slot = Some(process);
+                Ok(())
+            },
+        )
         .await
-        .context("server start task");
-        self.set_phase(Phase::Idle);
-        result??;
-        Ok(())
     }
 
     /// Gracefully stop the running server (bounded by the stop policy).
@@ -242,19 +276,18 @@ impl ServerManager {
     /// status reads report `Stopping` for the whole graceful window instead
     /// of hanging on the slot guard.
     pub async fn stop(self: Arc<Self>) -> Result<(), ManagerError> {
-        self.set_phase(Phase::Stopping);
-        let manager = Arc::clone(&self);
-        let result = spawn_blocking(move || -> Result<(), ManagerError> {
-            let mut slot = manager.lock_slot()?;
-            let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
-            process.stop()?;
-            Ok(())
-        })
+        self.run_phased(
+            Phase::Stopping,
+            "server stop task",
+            std::future::ready(Ok(())),
+            |manager, ()| {
+                let mut slot = manager.lock_slot()?;
+                let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
+                process.stop()?;
+                Ok(())
+            },
+        )
         .await
-        .context("server stop task");
-        self.set_phase(Phase::Idle);
-        result??;
-        Ok(())
     }
 
     /// Restart: stop, then start the currently assigned version. The target
@@ -265,45 +298,38 @@ impl ServerManager {
     /// moves to `Starting` for the spawn half, keeping status reads honest
     /// without ever blocking them.
     pub async fn restart(self: Arc<Self>, state: &AppState) -> Result<(), ManagerError> {
-        self.set_phase(Phase::Stopping);
-        let config = match resolve_launch_config(state).await {
-            Ok(config) => config,
-            Err(err) => {
-                self.set_phase(Phase::Idle);
-                return Err(err);
-            }
-        };
-        let manager = Arc::clone(&self);
-        let result = spawn_blocking(move || -> Result<(), ManagerError> {
-            let mut slot = manager.lock_slot()?;
-            let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
-            match process.status()? {
-                ServerStatus::Running { .. } => {}
-                // Starting / stopping: refuse rather than race the phase.
-                ServerStatus::Starting | ServerStatus::Stopping => {
-                    return Err(ManagerError::Running);
+        let config = resolve_launch_config(state);
+        self.run_phased(
+            Phase::Stopping,
+            "server restart task",
+            config,
+            |manager, config| {
+                let mut slot = manager.lock_slot()?;
+                let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
+                match process.status()? {
+                    ServerStatus::Running { .. } => {}
+                    // Starting / stopping: refuse rather than race the phase.
+                    ServerStatus::Starting | ServerStatus::Stopping => {
+                        return Err(ManagerError::Running);
+                    }
+                    ServerStatus::Stopped | ServerStatus::Failed { .. } => {
+                        return Err(ManagerError::NotRunning);
+                    }
+                    ServerStatus::Unknown => {
+                        return Err(ManagerError::Internal(anyhow::anyhow!(
+                            "supervisor state unknown"
+                        )));
+                    }
                 }
-                ServerStatus::Stopped | ServerStatus::Failed { .. } => {
-                    return Err(ManagerError::NotRunning);
-                }
-                ServerStatus::Unknown => {
-                    return Err(ManagerError::Internal(anyhow::anyhow!(
-                        "supervisor state unknown"
-                    )));
-                }
-            }
-            process.stop()?;
-            manager.set_phase(Phase::Starting);
-            let mut fresh = ChildServerProcess::new(config);
-            fresh.start()?;
-            *slot = Some(fresh);
-            Ok(())
-        })
+                process.stop()?;
+                manager.set_phase(Phase::Starting);
+                let mut fresh = ChildServerProcess::new(config);
+                fresh.start()?;
+                *slot = Some(fresh);
+                Ok(())
+            },
+        )
         .await
-        .context("server restart task");
-        self.set_phase(Phase::Idle);
-        result??;
-        Ok(())
     }
 }
 
