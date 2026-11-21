@@ -31,9 +31,9 @@ pub enum ManagerError {
     /// Persistence failure (SQLite errors, corrupt state column).
     #[error(transparent)]
     Persistence(#[from] DbError),
-    /// Process-control plumbing only: blocked-task joins, slot-mutex
-    /// poisoning, and command machinery used outside its lifecycle
-    /// window. Persistence failures have their own variant.
+    /// Process-control plumbing only: supervisor-state surprises and
+    /// command machinery used outside its lifecycle window. Persistence
+    /// failures have their own variant.
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -45,6 +45,7 @@ impl From<ServerError> for ManagerError {
             ServerError::AlreadyRunning => Self::Running,
             ServerError::RunnerNotFound => Self::RunnerNotFound,
             ServerError::RuntimeError(message) => Self::Runtime(message),
+            ServerError::Io(err) => Self::Runtime(err.to_string()),
             ServerError::ShutdownError(message) => Self::Shutdown(message),
             // Command machinery is only driven through `send_command`,
             // never by the manager's lifecycle operations.

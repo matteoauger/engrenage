@@ -3,13 +3,14 @@ use crate::config::ServerConfig;
 use crate::error::ServerError;
 use crate::process::{ServerProcess, ServerStatus};
 use std::fs::{self, File};
-use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use nix::sys::signal;
 use nix::unistd::Pid;
+use tokio::io::AsyncWriteExt;
+use tokio::process::{Child, ChildStdin, Command};
 
 pub struct ChildServerProcess {
     start_time: Option<Instant>,
@@ -20,7 +21,7 @@ pub struct ChildServerProcess {
 }
 
 impl ServerProcess for ChildServerProcess {
-    fn start(&mut self) -> Result<(), ServerError> {
+    async fn start(&mut self) -> Result<(), ServerError> {
         if self.child_proc.is_some() {
             return Err(ServerError::AlreadyRunning);
         }
@@ -52,15 +53,9 @@ impl ServerProcess for ChildServerProcess {
         // every start: a new session starts a fresh capture. One handle is
         // cloned so both stdout and stderr share the same write offset.
         let logs_dir = PathBuf::from(&self.config.data_dir).join("Logs");
-        fs::create_dir_all(&logs_dir).map_err(|e| {
-            ServerError::RuntimeError(format!("Could not create the server data directory: {e}"))
-        })?;
-        let console_out = File::create(logs_dir.join("manager-console.out")).map_err(|e| {
-            ServerError::RuntimeError(format!("Could not open the console capture file: {e}"))
-        })?;
-        let console_err = console_out.try_clone().map_err(|e| {
-            ServerError::RuntimeError(format!("Could not open the console capture file: {e}"))
-        })?;
+        fs::create_dir_all(&logs_dir)?;
+        let console_out = File::create(logs_dir.join("manager-console.out"))?;
+        let console_err = console_out.try_clone()?;
 
         let port = self.config.port.unwrap_or(42420);
         let data_dir = &self.config.data_dir;
@@ -72,11 +67,13 @@ impl ServerProcess for ChildServerProcess {
             .arg(format!("{port}"))
             .stdin(Stdio::piped())
             .stdout(Stdio::from(console_out))
-            .stderr(Stdio::from(console_err));
+            .stderr(Stdio::from(console_err))
+            // `kill_on_drop` guarantees a live child is never leaked: even a
+            // panic or a forgotten drop path kills it instead of leaving an
+            // orphan behind.
+            .kill_on_drop(true);
 
-        let mut child_proc = command.spawn().map_err(|e| {
-            ServerError::RuntimeError(format!("Could not execute the server process : {e}"))
-        })?;
+        let mut child_proc = command.spawn()?;
 
         let stdin = child_proc.stdin.take().ok_or_else(|| {
             ServerError::RuntimeError("Could not access the server stdin pipe".to_owned())
@@ -89,9 +86,9 @@ impl ServerProcess for ChildServerProcess {
         Ok(())
     }
 
-    fn stop(&mut self) -> Result<(), ServerError> {
+    async fn stop(&mut self) -> Result<(), ServerError> {
         self.is_stopping = true;
-        let result = self.graceful_stop();
+        let result = self.graceful_stop().await;
         self.is_stopping = false;
 
         if result.is_ok() {
@@ -103,56 +100,21 @@ impl ServerProcess for ChildServerProcess {
         result
     }
 
-    fn restart(&mut self) -> Result<(), ServerError> {
-        self.stop()?;
-        self.start()
+    async fn restart(&mut self) -> Result<(), ServerError> {
+        self.stop().await?;
+        self.start().await
     }
 
-    fn status(&mut self) -> Result<ServerStatus, ServerError> {
-        let uptime = self
-            .start_time
-            .map(|start_time| Instant::now().duration_since(start_time));
-
-        let observed = match self.child_proc.as_mut() {
-            Some(process) => process.try_wait().map_err(|e| {
-                ServerError::RuntimeError(format!("Could not check the server status: {e}"))
-            })?,
-            _ => return Ok(ServerStatus::Stopped),
-        };
-
-        match observed {
-            // The process exited: finalize the session state, whoever caused
-            // the exit (manager stop, console-typed /stop, crash).
-            Some(exit_status) => {
-                self.child_proc = None;
-                self.child_stdin = None;
-                self.start_time = None;
-                self.is_stopping = false;
-
-                if exit_status.success() {
-                    Ok(ServerStatus::Stopped)
-                } else {
-                    Ok(ServerStatus::Failed {
-                        message: format!("exit code {exit_status}"),
-                    })
-                }
-            }
-
-            // Still running.
-            _ => {
-                let process = self.child_proc.as_mut().ok_or(ServerError::NotRunning)?;
-                if self.is_stopping {
-                    return Ok(ServerStatus::Stopping);
-                }
-                Ok(ServerStatus::Running {
-                    pid: process.id(),
-                    uptime,
-                })
-            }
-        }
+    /// No awaits today; async for trait uniformity (see the `process` module
+    /// docs). The finalization semantics are unchanged: when the exit is
+    /// observed, the session state is cleared whoever caused the exit
+    /// (manager stop, console-typed /stop, crash) and the status maps to
+    /// `Stopped` / `Failed`.
+    async fn status(&mut self) -> Result<ServerStatus, ServerError> {
+        self.poll_status()
     }
 
-    fn send_command(&mut self, command: &str) -> Result<(), ServerError> {
+    async fn send_command(&mut self, command: &str) -> Result<(), ServerError> {
         if self.child_proc.is_none() {
             return Err(ServerError::NotRunning);
         }
@@ -168,13 +130,8 @@ impl ServerProcess for ChildServerProcess {
             .as_mut()
             .ok_or_else(|| ServerError::RuntimeError("Stdin pipe unavailable".to_owned()))?;
 
-        stdin.write_all(command.as_bytes()).map_err(|e| {
-            ServerError::RuntimeError(format!("Could not run the command {command} : {e}"))
-        })?;
-
-        stdin.write_all(b"\n").map_err(|e| {
-            ServerError::RuntimeError(format!("Could not terminate the command with newline: {e}"))
-        })?;
+        stdin.write_all(command.as_bytes()).await?;
+        stdin.write_all(b"\n").await?;
 
         // The console-typed shutdown: mark the phase only once the line was
         // actually delivered. A failed write (e.g. a broken pipe) must not
@@ -199,13 +156,62 @@ impl ChildServerProcess {
         }
     }
 
-    fn graceful_stop(&mut self) -> Result<(), ServerError> {
+    /// Sync core of the async `status()`: observes the child, finalizes the
+    /// session state when an exit is observed (whoever caused it — manager
+    /// stop, console-typed /stop, crash), and maps the state to `Stopped` /
+    /// `Failed`. Performs no awaits, so the manager can run it under a
+    /// short-lived `try_lock` guard from a sync context;
+    /// `ServerProcess::status` stays async for trait uniformity.
+    pub fn poll_status(&mut self) -> Result<ServerStatus, ServerError> {
+        let uptime = self
+            .start_time
+            .map(|start_time| Instant::now().duration_since(start_time));
+
+        let observed = match self.child_proc.as_mut() {
+            Some(process) => process.try_wait()?,
+            _ => return Ok(ServerStatus::Stopped),
+        };
+
+        match observed {
+            Some(exit_status) => {
+                self.child_proc = None;
+                self.child_stdin = None;
+                self.start_time = None;
+                self.is_stopping = false;
+
+                if exit_status.success() {
+                    Ok(ServerStatus::Stopped)
+                } else {
+                    Ok(ServerStatus::Failed {
+                        message: format!("exit code {exit_status}"),
+                    })
+                }
+            }
+
+            // Still running.
+            _ => {
+                let process = self.child_proc.as_mut().ok_or(ServerError::NotRunning)?;
+                if self.is_stopping {
+                    return Ok(ServerStatus::Stopping);
+                }
+                Ok(ServerStatus::Running {
+                    pid: process.id().ok_or(ServerError::NotRunning)?,
+                    uptime,
+                })
+            }
+        }
+    }
+
+    async fn graceful_stop(&mut self) -> Result<(), ServerError> {
         // Read the deadline before borrowing the child: the graceful window
         // is configuration, so tests can force the escalation path quickly.
         let deadline = Instant::now() + self.config.stop_timeout;
 
         let child_process = self.child_proc.as_mut().ok_or(ServerError::NotRunning)?;
-        let pid = Pid::from_raw(child_process.id() as i32);
+        let raw_pid = child_process
+            .id()
+            .ok_or_else(|| ServerError::RuntimeError("process id unavailable".to_owned()))?;
+        let pid = Pid::from_raw(raw_pid as i32);
 
         // Send a graceful shutdown signal (SIGINT)
         signal::kill(pid, signal::SIGINT)
@@ -213,40 +219,22 @@ impl ChildServerProcess {
 
         // Wait for the graceful window. Beyond the deadline, the process
         // will be killed.
-        while child_process
-            .try_wait()
-            .map_err(|e| {
-                ServerError::RuntimeError(format!(
-                    "Could not check the server status on shutdown {e}"
-                ))
-            })?
-            .is_none()
-        {
+        while child_process.try_wait()?.is_none() {
             if Instant::now() >= deadline {
                 break;
             }
 
-            std::thread::sleep(Duration::from_millis(100));
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
 
-        if child_process
-            .try_wait()
-            .map_err(|e| {
-                ServerError::RuntimeError(format!(
-                    "Could not check the server status on shutdown {e}"
-                ))
-            })?
-            .is_none()
-        {
+        if child_process.try_wait()?.is_none() {
             signal::kill(pid, signal::SIGKILL).map_err(|e| {
                 ServerError::ShutdownError(format!(
                     "Could not kill the process after a graceful shutdown attempt : {e}"
                 ))
             })?;
 
-            child_process
-                .wait()
-                .map_err(|e| ServerError::ShutdownError(format!("Post-SIGKILL error {e}")))?;
+            child_process.wait().await?;
         }
 
         Ok(())
@@ -258,16 +246,15 @@ impl Drop for ChildServerProcess {
         let Some(child) = self.child_proc.as_mut() else {
             return;
         };
-        let pid = Pid::from_raw(child.id() as i32);
         tracing::warn!(
             pid = child.id(),
             "dropping a live server process, killing it"
         );
-        if let Err(err) = signal::kill(pid, signal::SIGKILL) {
+        // Sync: no `block_on` in Drop (it would panic outside a runtime).
+        // Reaping is delegated to tokio's process driver orphan-reaping,
+        // not to "someone polls status later".
+        if let Err(err) = child.start_kill() {
             tracing::warn!(pid = child.id(), "could not kill the server process: {err}");
-        }
-        if let Err(err) = child.wait() {
-            tracing::warn!(pid = child.id(), "could not reap the server process: {err}");
         }
     }
 }

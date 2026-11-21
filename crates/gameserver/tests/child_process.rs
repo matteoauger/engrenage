@@ -43,14 +43,14 @@ fn make_server(mode: Option<&str>, stop_timeout: Duration) -> (TempDir, ChildSer
     (tmp, ChildServerProcess::new(config))
 }
 
-fn wait_for_status(
+async fn wait_for_status(
     process: &mut ChildServerProcess,
     target: &dyn Fn(&ServerStatus) -> bool,
     timeout: Duration,
 ) -> ServerStatus {
     let deadline = Instant::now() + timeout;
     loop {
-        let status = process.status().expect("status");
+        let status = process.status().await.expect("status");
         if target(&status) {
             return status;
         }
@@ -58,7 +58,7 @@ fn wait_for_status(
             Instant::now() < deadline,
             "status never reached target, last: {status:?}"
         );
-        std::thread::sleep(Duration::from_millis(50));
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -67,7 +67,7 @@ fn assert_running(status: &ServerStatus) -> bool {
 }
 
 /// Waits until the fixture log contains `needle`.
-fn wait_for_log(log: &std::path::Path, needle: &str, timeout: Duration) {
+async fn wait_for_log(log: &std::path::Path, needle: &str, timeout: Duration) {
     let deadline = Instant::now() + timeout;
     loop {
         let contents = std::fs::read_to_string(log).unwrap_or_default();
@@ -79,7 +79,7 @@ fn wait_for_log(log: &std::path::Path, needle: &str, timeout: Duration) {
             "{needle:?} never appeared in {:?}: {contents}",
             log
         );
-        std::thread::sleep(Duration::from_millis(50));
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -87,111 +87,124 @@ fn wait_for_log(log: &std::path::Path, needle: &str, timeout: Duration) {
 /// marker in its log). Stopping a not-yet-ready process can kill it with the
 /// default signal disposition — true-to-life, but not what these tests
 /// exercise.
-fn wait_until_ready(data_dir: &std::path::Path, timeout: Duration) {
+async fn wait_until_ready(data_dir: &std::path::Path, timeout: Duration) {
     wait_for_log(
         &data_dir.join("Logs/server-main.log"),
         "Dedicated Server now running",
         timeout,
-    );
+    )
+    .await;
 }
 
-#[test]
-fn start_makes_status_running() {
+#[tokio::test]
+async fn started_server_should_report_running() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
-    process.start().expect("start");
+    process.start().await.expect("start");
 
-    let status = wait_for_status(&mut process, &assert_running, Duration::from_secs(2));
+    let status = wait_for_status(&mut process, &assert_running, Duration::from_secs(2)).await;
     let ServerStatus::Running { pid, .. } = status else {
         panic!("expected Running, got {status:?}")
     };
     assert!(pid > 0);
 
     // Leave nothing behind for the test runner.
-    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3));
-    process.stop().expect("stop");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
+    process.stop().await.expect("stop");
 }
 
-#[test]
-fn sent_command_is_acked_in_log() {
+#[tokio::test]
+async fn sent_command_should_be_acked_in_log() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
-    process.start().expect("start");
-    process.send_command("/help").expect("send");
+    process.start().await.expect("start");
+    process.send_command("/help").await.expect("send");
 
     wait_for_log(
         &tmp.path().join("data/Logs/server-main.log"),
         "ack: /help",
         Duration::from_secs(3),
-    );
+    )
+    .await;
 
-    process.stop().expect("stop");
+    process.stop().await.expect("stop");
 }
 
-#[test]
-fn stop_is_graceful_and_clears_state() {
+#[tokio::test]
+async fn stop_should_be_graceful_and_clear_state() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
-    process.start().expect("start");
-    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3));
+    process.start().await.expect("start");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
 
     let began = Instant::now();
-    process.stop().expect("stop");
+    process.stop().await.expect("stop");
     let elapsed = began.elapsed();
     assert!(
         elapsed < Duration::from_secs(5),
         "graceful stop must not wait for the deadline, took {elapsed:?}"
     );
 
-    assert!(matches!(process.status().unwrap(), ServerStatus::Stopped));
-    assert!(matches!(process.stop(), Err(ServerError::NotRunning)));
+    assert!(matches!(
+        process.status().await.unwrap(),
+        ServerStatus::Stopped
+    ));
+    assert!(matches!(process.stop().await, Err(ServerError::NotRunning)));
 }
 
-#[test]
-fn restart_bring_server_back_running() {
+#[tokio::test]
+async fn restart_should_bring_server_back_running() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
-    process.start().expect("start");
-    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3));
-    process.restart().expect("restart");
+    process.start().await.expect("start");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
+    process.restart().await.expect("restart");
 
-    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3));
-    wait_for_status(&mut process, &assert_running, Duration::from_secs(2));
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
+    wait_for_status(&mut process, &assert_running, Duration::from_secs(2)).await;
 
-    process.stop().expect("stop");
+    process.stop().await.expect("stop");
 }
 
-#[test]
-fn missing_runner_is_rejected() {
+#[tokio::test]
+async fn missing_runner_should_be_rejected() {
     // Default launch path (no `child_command`): the runner executable must
     // exist.
     let tmp = tempfile::tempdir().expect("temp dir");
     let mut process = ChildServerProcess::new(test_config(&tmp, None, Duration::from_secs(2)));
 
-    assert!(matches!(process.start(), Err(ServerError::RunnerNotFound)));
+    assert!(matches!(
+        process.start().await,
+        Err(ServerError::RunnerNotFound)
+    ));
 }
 
-#[test]
-fn crash_mode_reports_failed() {
+/// A stub child exiting non-zero must be finalized through the status read:
+/// the session state is cleared and the failure is surfaced.
+#[tokio::test]
+async fn status_should_report_failed_when_child_exits_unexpectedly() {
     let (_tmp, mut process) = make_server(Some("crash"), Duration::from_secs(2));
     // Spawning succeeds even though the script exits immediately.
-    process.start().expect("spawn");
+    process.start().await.expect("spawn");
 
     let status = wait_for_status(
         &mut process,
         &|s| matches!(s, ServerStatus::Failed { .. }),
         Duration::from_secs(2),
-    );
+    )
+    .await;
     let ServerStatus::Failed { message } = status else {
         panic!("expected Failed, got {status:?}")
     };
     assert!(message.contains("exit code"));
 }
 
-#[test]
-fn hang_mode_escalates_to_sigkill() {
+/// A stub child ignoring SIGINT must still be stopped: past the configured
+/// deadline the stop escalates to SIGKILL, and the session state is cleared.
+#[tokio::test]
+async fn graceful_stop_should_escalate_to_sigkill_past_stop_timeout() {
     let (tmp, mut process) = make_server(Some("hang"), Duration::from_secs(1));
-    process.start().expect("start");
-    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3));
+    process.start().await.expect("start");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
 
     let began = Instant::now();
-    process.stop().expect("stop escalates");
+    process.stop().await.expect("stop escalates");
     let elapsed = began.elapsed();
     assert!(
         elapsed >= Duration::from_millis(900),
@@ -202,104 +215,130 @@ fn hang_mode_escalates_to_sigkill() {
         "escalation must use the configured timeout, not the old 20s, took {elapsed:?}"
     );
 
-    assert!(matches!(process.status().unwrap(), ServerStatus::Stopped));
+    assert!(matches!(
+        process.status().await.unwrap(),
+        ServerStatus::Stopped
+    ));
 }
 
-#[test]
-fn double_start_is_rejected() {
+#[tokio::test]
+async fn double_start_should_be_rejected() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
-    process.start().expect("start");
-    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3));
+    process.start().await.expect("start");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
 
-    assert!(matches!(process.start(), Err(ServerError::AlreadyRunning)));
+    assert!(matches!(
+        process.start().await,
+        Err(ServerError::AlreadyRunning)
+    ));
 
-    process.stop().expect("stop");
+    process.stop().await.expect("stop");
 }
 
-#[test]
-fn typed_stop_command_converges_to_stopped() {
+#[tokio::test]
+async fn typed_stop_command_should_converge_to_stopped() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
-    process.start().expect("start");
-    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3));
+    process.start().await.expect("start");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
 
     // Console-typed /stop: passed through verbatim; the state machine
     // converges once the server exits, without a manager-initiated stop.
-    process.send_command("/stop").expect("send");
+    process.send_command("/stop").await.expect("send");
     wait_for_status(
         &mut process,
         &|s| matches!(s, ServerStatus::Stopped),
         Duration::from_secs(3),
-    );
+    )
+    .await;
 
     // The observed exit finalized the session state: no child handle left.
-    assert!(matches!(process.stop(), Err(ServerError::NotRunning)));
+    assert!(matches!(process.stop().await, Err(ServerError::NotRunning)));
 }
 
-#[test]
-fn failed_stop_command_does_not_report_stopping() {
+/// A broken stdin pipe must surface as the typed `Io` variant, not a
+/// stringly `RuntimeError`.
+#[tokio::test]
+async fn send_command_should_propagate_io_error_as_io_variant() {
     // close-stdin mode: the child closes its stdin and stays alive, so the
     // supervisor's write fails with EPIPE although the process still runs.
     let (tmp, mut process) = make_server(Some("close-stdin"), Duration::from_millis(500));
-    process.start().expect("start");
+    process.start().await.expect("start");
 
     wait_for_log(
         &tmp.path().join("data/Logs/server-main.log"),
         "stdin closed (fake)",
         Duration::from_secs(3),
-    );
+    )
+    .await;
 
     assert!(matches!(
-        process.send_command("/stop"),
-        Err(ServerError::RuntimeError(_))
+        process.send_command("/stop").await,
+        Err(ServerError::Io(_))
     ));
+}
 
-    // A failed write must not leave the `stopping` phase behind: the
-    // process is alive, so status keeps reporting running.
-    wait_for_status(&mut process, &assert_running, Duration::from_secs(2));
+/// A failed write must not leave the stopping phase behind.
+#[tokio::test]
+async fn failed_send_command_should_not_report_stopping() {
+    // close-stdin mode: the child closes its stdin and stays alive, so the
+    // supervisor's write fails with EPIPE although the process still runs.
+    let (tmp, mut process) = make_server(Some("close-stdin"), Duration::from_millis(500));
+    process.start().await.expect("start");
+
+    wait_for_log(
+        &tmp.path().join("data/Logs/server-main.log"),
+        "stdin closed (fake)",
+        Duration::from_secs(3),
+    )
+    .await;
+    let _ = process.send_command("/stop").await;
+
+    // The process is alive, so status keeps reporting running.
+    wait_for_status(&mut process, &assert_running, Duration::from_secs(2)).await;
     assert!(matches!(
-        process.status().unwrap(),
+        process.status().await.unwrap(),
         ServerStatus::Running { .. }
     ));
 
-    process.stop().expect("stop");
+    process.stop().await.expect("stop");
 }
 
-#[test]
-fn commands_are_guarded() {
+#[tokio::test]
+async fn commands_should_be_guarded() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
 
     assert!(matches!(
-        process.send_command("/help"),
+        process.send_command("/help").await,
         Err(ServerError::NotRunning)
     ));
 
-    process.start().expect("start");
-    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3));
+    process.start().await.expect("start");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
     assert!(matches!(
-        process.send_command(""),
+        process.send_command("").await,
         Err(ServerError::CommandError(_))
     ));
 
-    process.stop().expect("stop");
+    process.stop().await.expect("stop");
 }
 
-/// Dropping a live process kills it (SIGKILL, reaped) instead of orphaning
-/// it: the pid is gone entirely right after the drop, and the fixture never
-/// got to write its graceful shutdown marker.
-#[test]
-fn drop_kills_a_live_child() {
+/// Dropping a live process kills it (SIGKILL) instead of orphaning it. The
+/// reaping is delegated to tokio's process driver, so the pid lingers as a
+/// zombie only until the driver gets a chance to poll.
+#[tokio::test]
+async fn drop_should_kill_a_live_child() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
-    process.start().expect("start");
-    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3));
-    let status = process.status().expect("status");
+    process.start().await.expect("start");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
+    let status = process.status().await.expect("status");
     let ServerStatus::Running { pid, .. } = status else {
         panic!("expected Running, got {status:?}")
     };
 
     drop(process);
 
-    // `Drop` reaps the child through `wait()`: the pid must be gone (not a
-    // zombie) as soon as the drop returns.
+    // The pid must be gone (not a zombie) once tokio's driver reaped the
+    // orphan; the sleeps below yield to the driver so reaping can happen.
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         match signal::kill(Pid::from_raw(pid as i32), None) {
@@ -309,7 +348,7 @@ fn drop_kills_a_live_child() {
                     Instant::now() < deadline,
                     "pid {pid} was not reaped after the drop"
                 );
-                std::thread::sleep(Duration::from_millis(50));
+                tokio::time::sleep(Duration::from_millis(50)).await;
             }
         }
     }

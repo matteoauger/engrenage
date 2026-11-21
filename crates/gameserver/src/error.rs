@@ -4,7 +4,7 @@
 //! `crates/engrenage/src/vsserver/error.rs`).
 
 /// Represents an error regarding server running.
-#[derive(Debug, thiserror::Error, PartialEq)]
+#[derive(Debug, thiserror::Error)]
 pub enum ServerError {
     /// Indicates that no runner (i.e server executable) was found.
     #[error("runner executable not found")]
@@ -13,6 +13,11 @@ pub enum ServerError {
     /// Indicates that an issue happened on server runtime.
     #[error("runtime error: {0}")]
     RuntimeError(String),
+
+    /// IO failure from the process-control plumbing (spawn, wait, stdin
+    /// writes...). Propagated with `?` from `std::io::Error`.
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
 
     /// Error on process shutdown or kill.
     #[error("shutdown error: {0}")]

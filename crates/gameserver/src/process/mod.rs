@@ -1,3 +1,5 @@
+//! Process control for the Vintage Story server.
+
 pub use child::ChildServerProcess;
 
 use crate::error::ServerError;
@@ -5,21 +7,35 @@ use std::time::Duration;
 
 pub mod child;
 
+/// Process control seam for the Vintage Story server.
+///
+/// Native `async fn` (RPITIT), not `async-trait`: static dispatch, zero
+/// allocation per call. This makes the trait non-object-safe — acceptable,
+/// it has exactly one implementation and exists purely as a seam. The
+/// `async_fn_in_traits` lint is expected for the same reason: auto trait
+/// bounds on the returned futures are not part of the contract here, and
+/// concrete call sites infer `Send` from the single implementation.
+#[expect(
+    async_fn_in_trait,
+    reason = "RPITIT by design: single-impl seam, no dyn dispatch"
+)]
 pub trait ServerProcess {
     /// Starts the server process
-    fn start(&mut self) -> Result<(), ServerError>;
+    async fn start(&mut self) -> Result<(), ServerError>;
 
     /// Stops the server process
-    fn stop(&mut self) -> Result<(), ServerError>;
+    async fn stop(&mut self) -> Result<(), ServerError>;
 
     /// Restarts the server process
-    fn restart(&mut self) -> Result<(), ServerError>;
+    async fn restart(&mut self) -> Result<(), ServerError>;
 
-    /// Gets the process status.
-    fn status(&mut self) -> Result<ServerStatus, ServerError>;
+    /// Gets the process status. Performs no awaits today (`try_wait()` is
+    /// sync on tokio too); it is async only for signature consistency with
+    /// the rest of the trait — do not "optimize" it back to sync.
+    async fn status(&mut self) -> Result<ServerStatus, ServerError>;
 
     /// Sends a command to the VintageStory server.
-    fn send_command(&mut self, command: &str) -> Result<(), ServerError>;
+    async fn send_command(&mut self, command: &str) -> Result<(), ServerError>;
 }
 
 /// Represents the server process status

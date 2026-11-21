@@ -631,6 +631,7 @@ dependencies = [
  "nix",
  "tempfile",
  "thiserror",
+ "tokio",
  "tracing",
 ]
 
