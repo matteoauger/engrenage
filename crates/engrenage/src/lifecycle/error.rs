@@ -31,6 +31,11 @@ pub enum ManagerError {
     /// Persistence failure (SQLite errors, corrupt state column).
     #[error(transparent)]
     Persistence(#[from] DbError),
+    /// The server is shutting down: a manager stop owns the phase, or a
+    /// console-typed `/stop` was already delivered. Writes to the child are
+    /// refused while the shutdown converges.
+    #[error("the server is shutting down")]
+    ShuttingDown,
     /// Process-control plumbing only: supervisor-state surprises and
     /// command machinery used outside its lifecycle window. Persistence
     /// failures have their own variant.
@@ -47,11 +52,14 @@ impl From<ServerError> for ManagerError {
             ServerError::RuntimeError(message) => Self::Runtime(message),
             ServerError::Io(err) => Self::Runtime(err.to_string()),
             ServerError::ShutdownError(message) => Self::Shutdown(message),
-            // Command machinery is only driven through `send_command`,
+            // Command validation is only driven through `send_command`,
             // never by the manager's lifecycle operations.
-            ServerError::CommandError(_) | ServerError::CommandWhileStopping => Self::Internal(
-                anyhow::anyhow!("unexpected command error in a lifecycle operation"),
-            ),
+            ServerError::CommandError(_) => Self::Internal(anyhow::anyhow!(
+                "unexpected command error in a lifecycle operation"
+            )),
+            // The console passthrough legitimately produces this: a line
+            // typed while the server is already shutting down.
+            ServerError::CommandWhileStopping => Self::ShuttingDown,
         }
     }
 }
@@ -86,6 +94,10 @@ impl From<ManagerError> for AppError {
                 AppError::Internal(anyhow::anyhow!("shutdown error: {message}"))
             }
             ManagerError::Persistence(err) => AppError::Internal(err.into()),
+            ManagerError::ShuttingDown => AppError::Conflict(
+                ErrorCode::Conflict,
+                "the server is shutting down".to_owned(),
+            ),
             ManagerError::Internal(err) => AppError::Internal(err),
         }
     }

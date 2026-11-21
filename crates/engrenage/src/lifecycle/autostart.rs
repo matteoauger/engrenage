@@ -51,9 +51,9 @@ pub async fn autostart_if_enabled(state: Arc<AppState>) {
         }
         Ok(Some(version)) => {
             tracing::info!(version = %version, "autostarting the assigned game server");
-            // `start` consumes its `Arc<Self>`; the setter needs the
-            // manager afterwards, so the call works on a clone.
-            match Arc::clone(&server).start(&state).await {
+            // The shared helper seeds the console session like the route
+            // handler does, so both call-sites cannot drift.
+            match crate::lifecycle::start_and_seed(&state).await {
                 Ok(()) => {
                     tracing::info!("game server autostarted");
                     server.set_autostart_outcome(AutostartOutcome::Started);

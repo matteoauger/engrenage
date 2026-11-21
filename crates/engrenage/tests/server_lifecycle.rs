@@ -12,7 +12,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{TestApp, app_with_session, body_string, send};
+use common::{TestApp, app_with_session, assign_version, body_string, send};
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -51,38 +51,6 @@ async fn hanging_app() -> (TestApp, String) {
         ..engrenage::config::ServerConfig::default()
     };
     app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await
-}
-
-/// Insert a game version row and create its (empty) runner folder, so the
-/// assignment + launch gates pass. The fixture is launched through
-/// `child_command`, so the folder does not need a real executable.
-async fn assign_version(app: &TestApp, cookie: &str, version: &str) {
-    app.db
-        .with_conn({
-            let version = version.to_owned();
-            move |conn| {
-                conn.execute(
-                    "INSERT OR IGNORE INTO game_versions (name, channel, source, discovered_at)
-                     VALUES (?1, 'stable', 'manual', 0)",
-                    [version],
-                )
-                .unwrap();
-                Ok(())
-            }
-        })
-        .await
-        .unwrap();
-    std::fs::create_dir_all(app.data_dir.join("runners").join(version)).unwrap();
-
-    let response = send(
-        app.router.clone(),
-        "PUT",
-        "/api/server/version",
-        Some(json!({ "version": version }).to_string()),
-        Some(cookie),
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::OK);
 }
 
 /// GET /api/server/status, parsed.
@@ -366,6 +334,38 @@ async fn status_is_honest_after_external_death() {
     let (start_status, _) = lifecycle(&app, &cookie, "start").await;
     assert_eq!(start_status, StatusCode::OK);
     lifecycle(&app, &cookie, "stop").await;
+}
+
+/// The external-exit supervisor clears the console session slot when the
+/// process dies without engrenage having stopped it.
+#[tokio::test]
+async fn session_slot_should_clear_when_status_reports_stopped_or_failed() {
+    let (app, cookie) = lifecycle_app().await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    lifecycle(&app, &cookie, "start").await;
+    wait_for_state(&app, &cookie, "running", 40).await;
+    assert!(
+        app.state.services.session.current().is_some(),
+        "a started server must have a console session"
+    );
+
+    // Kill the fixture's child out-of-band, through its pid.
+    let running = get_status(&app, &cookie).await;
+    let pid = running["pid"].as_u64().unwrap();
+    nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(pid as i32),
+        nix::sys::signal::Signal::SIGKILL,
+    )
+    .ok();
+
+    wait_for_state(&app, &cookie, "failed", 40).await;
+    // Give the supervisor one poll cycle to react.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        app.state.services.session.current().is_none(),
+        "the supervisor must clear the session after the process died"
+    );
 }
 
 // --- boot-time autostart ---------------------------------------------------

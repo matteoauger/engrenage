@@ -268,6 +268,28 @@ impl ServerManager {
         .await
     }
 
+    /// Forward one verbatim console line to the running server's stdin
+    /// (terminal passthrough, `ChildServerProcess::console_write` appends
+    /// the newline; the command-API validator is not applied).
+    ///
+    /// Awaits the slot mutex — exactly why the slot became a tokio Mutex:
+    /// the WebSocket handler holds nothing else while the lock resolves.
+    /// Refuses while a manager stop owns the phase; an empty slot is
+    /// `NotRunning`.
+    pub async fn console_write(&self, line: &str) -> Result<(), ManagerError> {
+        // The slot guard is taken *before* the phase read: a stop claims its
+        // phase before locking the slot, so reading the phase while the slot
+        // is held cannot race a stop that begins between check and write.
+        let mut slot = self.lock_slot().await;
+        if matches!(self.phase(), Phase::Stopping) {
+            return Err(ManagerError::ShuttingDown);
+        }
+
+        let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
+        process.console_write(line).await?;
+        Ok(())
+    }
+
     /// Restart: stop, then start the currently assigned version. The target
     /// configuration is resolved *before* stopping, and stop+start happen
     /// under one slot guard, so no concurrent start can slip in between.

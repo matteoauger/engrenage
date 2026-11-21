@@ -159,6 +159,102 @@ pub async fn seed_admin_and_login(app: &TestApp) -> String {
         .expect("session cookie")
 }
 
+/// Serve the router on an ephemeral loopback port; returns the base
+/// `ws://` URL for WebSocket clients.
+pub async fn spawn_server(app: &TestApp) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("binding test port");
+    let addr = listener.local_addr().expect("local addr");
+    let router = app.router.clone();
+    tokio::spawn(async move {
+        axum::serve(listener, router)
+            .await
+            .expect("serving test app");
+    });
+    format!("ws://{addr}")
+}
+
+pub type WsStream =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Open a WebSocket connection, optionally with the session cookie.
+pub async fn ws_connect(url: &str, cookie: Option<&str>) -> WsStream {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::http::header::{COOKIE, HeaderValue};
+
+    let mut request = url.into_client_request().expect("ws request");
+    if let Some(cookie) = cookie {
+        request.headers_mut().insert(
+            COOKIE,
+            HeaderValue::from_str(cookie).expect("cookie header"),
+        );
+    }
+    let (stream, _) = tokio_tungstenite::connect_async(request)
+        .await
+        .expect("ws connect");
+    stream
+}
+
+/// Send one text frame.
+pub async fn ws_send(ws: &mut WsStream, text: &str) {
+    use futures_util::SinkExt;
+    ws.send(tokio_tungstenite::tungstenite::Message::Text(
+        text.to_owned().into(),
+    ))
+    .await
+    .expect("ws send");
+}
+
+/// The next text frame, skipping control frames; `None` on close or a 5 s
+/// timeout.
+pub async fn ws_next_text(ws: &mut WsStream) -> Option<String> {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Message;
+    loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
+            .await
+            .ok()??;
+        match frame {
+            Ok(Message::Text(text)) => return Some(text.as_str().to_owned()),
+            Ok(_) => continue,
+            Err(err) => panic!("ws error: {err}"),
+        }
+    }
+}
+
+/// Insert a game version row and create its (empty) runner folder, so the
+/// assignment + launch gates pass. The fixture is launched through
+/// `child_command`, so the folder does not need a real executable.
+pub async fn assign_version(app: &TestApp, cookie: &str, version: &str) {
+    app.db
+        .with_conn({
+            let version = version.to_owned();
+            move |conn| {
+                conn.execute(
+                    "INSERT OR IGNORE INTO game_versions (name, channel, source, discovered_at)
+                     VALUES (?1, 'stable', 'manual', 0)",
+                    [version],
+                )
+                .unwrap();
+                Ok(())
+            }
+        })
+        .await
+        .unwrap();
+    std::fs::create_dir_all(app.data_dir.join("runners").join(version)).unwrap();
+
+    let response = send(
+        app.router.clone(),
+        "PUT",
+        "/api/server/version",
+        Some(serde_json::json!({ "version": version }).to_string()),
+        Some(cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+}
+
 /// Fire one request against the router, JSON content-type, optional cookie.
 pub async fn send(
     router: axum::Router,

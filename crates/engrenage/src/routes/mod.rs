@@ -2,6 +2,7 @@ pub mod assets;
 pub mod server;
 pub mod settings;
 pub mod versions;
+pub mod ws;
 
 use axum::{
     Json, Router,
@@ -53,6 +54,8 @@ pub fn build_router(state: AppState) -> Router {
                 .route("/start", post(server_handlers::start))
                 .route("/stop", post(server_handlers::stop))
                 .route("/restart", post(server_handlers::restart))
+                .route("/ws/status", get(ws::status::handler))
+                .route("/ws/console", get(ws::console::handler))
                 .route(
                     "/version",
                     get(server_handlers::get_assigned_version).put(server_handlers::assign_version),

@@ -166,6 +166,38 @@ impl ChildServerProcess {
         }
     }
 
+    /// Write one verbatim line to the child's stdin (terminal passthrough —
+    /// not the command API: no `check_command` validation, the newline is
+    /// appended here). Guards mirror `send_command`'s lifecycle checks,
+    /// including the `/stop` phase marking.
+    pub async fn console_write(&mut self, line: &str) -> Result<(), ServerError> {
+        if self.child_proc.is_none() {
+            return Err(ServerError::NotRunning);
+        }
+
+        if self.is_stopping {
+            return Err(ServerError::CommandWhileStopping);
+        }
+
+        let stdin = self
+            .child_stdin
+            .as_mut()
+            .ok_or_else(|| ServerError::RuntimeError("Stdin pipe unavailable".to_owned()))?;
+
+        stdin.write_all(line.as_bytes()).await?;
+        stdin.write_all(b"\n").await?;
+
+        // The console-typed shutdown mirrors `send_command`: mark the phase
+        // only once the line was actually delivered. A failed write (e.g. a
+        // broken pipe) must not leave `Stopping` reported while the server
+        // keeps running. The line is still passed through to stdin verbatim.
+        if line == "/stop" {
+            self.is_stopping = true;
+        }
+
+        Ok(())
+    }
+
     /// Sync core of the async `status()`: observes the child, finalizes the
     /// session state when an exit is observed (whoever caused it — manager
     /// stop, console-typed /stop, crash), and maps the state to `Stopped` /

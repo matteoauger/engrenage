@@ -270,9 +270,39 @@ async fn typed_stop_command_should_converge_to_stopped() {
     process.start().await.expect("start");
     wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
 
-    // Console-typed /stop: passed through verbatim; the state machine
-    // converges once the server exits, without a manager-initiated stop.
+    // The /stop command via the command API: the state machine converges
+    // once the server exits, without a manager-initiated stop.
     process.send_command("/stop").await.expect("send");
+    wait_for_status(
+        &mut process,
+        &|s| matches!(s, ServerStatus::Stopped),
+        Duration::from_secs(3),
+    )
+    .await;
+
+    // The observed exit finalized the session state: no child handle left.
+    assert!(matches!(process.stop().await, Err(ServerError::NotRunning)));
+}
+
+/// A console-typed /stop (terminal passthrough) marks the stopping phase
+/// like the command API does: status reports `Stopping` while the child
+/// exits, then converges to `Stopped` without a manager-initiated stop.
+#[tokio::test]
+async fn console_typed_stop_should_report_stopping_and_converge_to_stopped() {
+    let (tmp, mut process) = make_server(None, Duration::from_secs(2));
+    process.start().await.expect("start");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
+
+    process.console_write("/stop").await.expect("console write");
+
+    // The phase is marked as soon as the line was delivered; the fixture
+    // takes ~300ms to exit, so `Stopping` is observable.
+    wait_for_status(
+        &mut process,
+        &|s| matches!(s, ServerStatus::Stopping),
+        Duration::from_secs(2),
+    )
+    .await;
     wait_for_status(
         &mut process,
         &|s| matches!(s, ServerStatus::Stopped),
@@ -321,6 +351,33 @@ async fn failed_send_command_should_not_report_stopping() {
     )
     .await;
     let _ = process.send_command("/stop").await;
+
+    // The process is alive, so status keeps reporting running.
+    wait_for_status(&mut process, &assert_running, Duration::from_secs(2)).await;
+    assert!(matches!(
+        process.status().await.unwrap(),
+        ServerStatus::Running { .. }
+    ));
+
+    process.stop().await.expect("stop");
+}
+
+/// A failed console write (mirror of the command-API guarantee) must not
+/// leave the stopping phase behind either.
+#[tokio::test]
+async fn failed_console_write_should_not_report_stopping() {
+    // close-stdin mode: the child closes its stdin and stays alive, so the
+    // passthrough's write fails with EPIPE although the process still runs.
+    let (tmp, mut process) = make_server(Some("close-stdin"), Duration::from_millis(500));
+    process.start().await.expect("start");
+
+    wait_for_log(
+        &tmp.path().join("data/Logs/server-main.log"),
+        "stdin closed (fake)",
+        Duration::from_secs(3),
+    )
+    .await;
+    let _ = process.console_write("/stop").await;
 
     // The process is alive, so status keeps reporting running.
     wait_for_status(&mut process, &assert_running, Duration::from_secs(2)).await;

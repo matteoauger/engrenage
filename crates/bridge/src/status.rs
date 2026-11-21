@@ -87,7 +87,7 @@ async fn poll_task(
         let status = status_fn();
         let key = BroadcastKey::of(&status);
         if last_key.as_ref() != Some(&key) {
-            let _ = tx.send(to_message(&status));
+            let _ = tx.send(StatusMessage::from(&status));
             last_key = Some(key);
         }
     }
@@ -110,29 +110,30 @@ impl BroadcastKey {
     }
 }
 
-/// Maps the supervisor status onto the protocol message.
-fn to_message(status: &ServerStatus) -> StatusMessage {
-    let (state, pid, uptime_ms, detail) = match status {
-        ServerStatus::Stopped => (ServerState::Stopped, None, None, None),
-        ServerStatus::Starting => (ServerState::Starting, None, None, None),
-        ServerStatus::Running { pid, uptime } => (
-            ServerState::Running,
-            Some(*pid),
-            uptime.map(|d| d.as_millis() as u64),
-            None,
-        ),
-        ServerStatus::Stopping => (ServerState::Stopping, None, None, None),
-        ServerStatus::Failed { message } => {
-            (ServerState::Failed, None, None, Some(message.clone()))
-        }
-        ServerStatus::Unknown => (ServerState::Unknown, None, None, None),
-    };
+impl From<&ServerStatus> for StatusMessage {
+    fn from(status: &ServerStatus) -> Self {
+        let (state, pid, uptime_ms, detail) = match status {
+            ServerStatus::Stopped => (ServerState::Stopped, None, None, None),
+            ServerStatus::Starting => (ServerState::Starting, None, None, None),
+            ServerStatus::Running { pid, uptime } => (
+                ServerState::Running,
+                Some(*pid),
+                uptime.map(|d| d.as_millis() as u64),
+                None,
+            ),
+            ServerStatus::Stopping => (ServerState::Stopping, None, None, None),
+            ServerStatus::Failed { message } => {
+                (ServerState::Failed, None, None, Some(message.clone()))
+            }
+            ServerStatus::Unknown => (ServerState::Unknown, None, None, None),
+        };
 
-    StatusMessage::Status {
-        state,
-        pid,
-        uptime_ms,
-        detail,
+        StatusMessage::Status {
+            state,
+            pid,
+            uptime_ms,
+            detail,
+        }
     }
 }
 

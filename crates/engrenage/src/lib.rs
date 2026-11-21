@@ -107,7 +107,7 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     );
 
     let listener = tokio::net::TcpListener::bind(&config.listen_addr).await?;
-    let server = Arc::clone(&state.services.server);
+    let services = Arc::clone(&state.services);
     let app = routes::build_router(state);
 
     // Two consumers need a shutdown-signal registration (the HTTP drain
@@ -120,11 +120,13 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     let stop_task = tokio::spawn(async move {
         stop_shutdown.await;
         tracing::info!("stopping the game server");
-        match server.stop().await {
+        match Arc::clone(&services.server).stop().await {
             Err(ManagerError::NotRunning) => tracing::debug!("game server was not running"),
             Err(err) => tracing::warn!("game server stop failed: {err}"),
             _ => tracing::info!("game server stopped"),
         }
+        // The console session ends with the server.
+        services.session.set(None);
     });
 
     let serve = axum::serve(listener, app).with_graceful_shutdown(serve_shutdown);

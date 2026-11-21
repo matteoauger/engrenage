@@ -130,7 +130,7 @@ pub async fn start(
     State(state): State<AppState>,
     Extension(ctx): Extension<SessionContext>,
 ) -> Result<Json<ServerStatusResponse>, AppError> {
-    state.services.server.clone().start(&state).await?;
+    crate::lifecycle::start_and_seed(&state).await?;
 
     audit::record(&state.db, "server_start", &ctx.username, None).await;
     let assigned_version = server_state::assigned_version(&state).await?;
@@ -143,7 +143,7 @@ pub async fn stop(
     State(state): State<AppState>,
     Extension(ctx): Extension<SessionContext>,
 ) -> Result<Json<ServerStatusResponse>, AppError> {
-    state.services.server.clone().stop().await?;
+    crate::lifecycle::stop_and_clear(&state).await?;
 
     audit::record(&state.db, "server_stop", &ctx.username, None).await;
     let assigned_version = server_state::assigned_version(&state).await?;
@@ -157,7 +157,7 @@ pub async fn restart(
     State(state): State<AppState>,
     Extension(ctx): Extension<SessionContext>,
 ) -> Result<Json<ServerStatusResponse>, AppError> {
-    state.services.server.clone().restart(&state).await?;
+    crate::lifecycle::restart_and_seed(&state).await?;
 
     audit::record(&state.db, "server_restart", &ctx.username, None).await;
     let assigned_version = server_state::assigned_version(&state).await?;
