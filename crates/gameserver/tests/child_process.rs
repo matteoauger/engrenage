@@ -6,6 +6,7 @@ use gameserver::error::ServerError;
 use gameserver::process::{ChildServerProcess, ServerProcess, ServerStatus};
 use nix::sys::signal;
 use nix::unistd::Pid;
+use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
@@ -219,6 +220,34 @@ async fn graceful_stop_should_escalate_to_sigkill_past_stop_timeout() {
         process.status().await.unwrap(),
         ServerStatus::Stopped
     ));
+}
+
+/// Every start must delete and recreate the console capture file so it
+/// gets a fresh file identity (`dev`, `ino`): the console bridge resets on
+/// identity change, the only reset signal that survives a new session
+/// outgrowing the old file size between polls.
+#[tokio::test]
+async fn start_should_give_the_console_capture_a_fresh_identity() {
+    let (tmp, mut process) = make_server(None, Duration::from_secs(2));
+    let console_log = tmp.path().join("data/Logs/manager-console.out");
+
+    process.start().await.expect("first start");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
+    let first = std::fs::metadata(&console_log).expect("console log metadata");
+
+    process.stop().await.expect("stop");
+
+    process.start().await.expect("second start");
+    wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
+    let second = std::fs::metadata(&console_log).expect("console log metadata");
+
+    assert_ne!(
+        (first.dev(), first.ino()),
+        (second.dev(), second.ino()),
+        "the console capture must be recreated, not truncated, per start"
+    );
+
+    process.stop().await.expect("final stop");
 }
 
 #[tokio::test]
