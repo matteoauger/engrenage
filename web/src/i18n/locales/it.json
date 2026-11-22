@@ -89,7 +89,9 @@
         "emptyTitle": "Nient'altro qui per ora",
         "emptyBody": "Il pannello si riempirà man mano che arrivano le milestone — vedi la roadmap.",
         "backendUnreachableToast": "Backend irraggiungibile",
-        "unknownError": "Errore sconosciuto"
+        "unknownError": "Errore sconosciuto",
+        "wsConnected": "Flusso di stato in tempo reale connesso",
+        "wsDisconnected": "Flusso di stato in tempo reale disconnesso"
     },
     "config": {
         "title": "Configurazione",
@@ -190,5 +192,14 @@
     },
     "table": {
         "pageOf": "Pagina {{current}} di {{total}}"
+    },
+    "console": {
+        "title": "Console",
+        "subtitle": "Console interattiva del server — i comandi vanno direttamente al server.",
+        "connecting": "Connessione…",
+        "connectingNote": "riprovo automaticamente",
+        "notRunning": "Server non avviato",
+        "notRunningHint": "Avvia il server dalla dashboard per usare la console.",
+        "errorToast": "Errore della console"
     }
 }

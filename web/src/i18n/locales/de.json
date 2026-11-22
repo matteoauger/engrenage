@@ -89,7 +89,9 @@
         "emptyTitle": "Noch nichts weiter hier",
         "emptyBody": "Das Dashboard füllt sich mit den Meilensteinen — siehe Roadmap.",
         "backendUnreachableToast": "Backend nicht erreichbar",
-        "unknownError": "Unbekannter Fehler"
+        "unknownError": "Unbekannter Fehler",
+        "wsConnected": "Live-Statusstrom verbunden",
+        "wsDisconnected": "Live-Statusstrom getrennt"
     },
     "config": {
         "title": "Konfiguration",
@@ -190,5 +192,14 @@
     },
     "table": {
         "pageOf": "Seite {{current}} von {{total}}"
+    },
+    "console": {
+        "title": "Konsole",
+        "subtitle": "Interaktive Server-Konsole – Befehle gehen direkt an den Server.",
+        "connecting": "Verbinde…",
+        "connectingNote": "wird automatisch wiederholt",
+        "notRunning": "Server läuft nicht",
+        "notRunningHint": "Starte den Server im Dashboard, um die Konsole zu nutzen.",
+        "errorToast": "Konsolenfehler"
     }
 }

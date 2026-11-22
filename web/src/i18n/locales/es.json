@@ -89,7 +89,9 @@
         "emptyTitle": "Nada más por aquí todavía",
         "emptyBody": "El panel se irá llenando a medida que lleguen los hitos — consulta la hoja de ruta.",
         "backendUnreachableToast": "Backend inaccesible",
-        "unknownError": "Error desconocido"
+        "unknownError": "Error desconocido",
+        "wsConnected": "Flujo de estado en vivo conectado",
+        "wsDisconnected": "Flujo de estado en vivo desconectado"
     },
     "config": {
         "title": "Configuración",
@@ -190,5 +192,14 @@
     },
     "table": {
         "pageOf": "Página {{current}} de {{total}}"
+    },
+    "console": {
+        "title": "Consola",
+        "subtitle": "Consola interactiva del servidor: los comandos van directos al servidor.",
+        "connecting": "Conectando…",
+        "connectingNote": "reintentando automáticamente",
+        "notRunning": "Servidor no iniciado",
+        "notRunningHint": "Inicia el servidor desde el panel para usar la consola.",
+        "errorToast": "Error de la consola"
     }
 }

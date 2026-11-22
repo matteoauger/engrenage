@@ -9,6 +9,7 @@ import { apiPost } from '../../api/client'
 import { endpoints } from '../../api/endpoints'
 import { cn } from '../../lib/cn'
 import { useMe } from '../../hooks/useMe'
+import { StatusWsProvider } from '../../hooks/StatusWsProvider'
 import { LanguageSwitcher } from '../language/LanguageSwitcher'
 import { Button } from '../ui/Button'
 
@@ -24,7 +25,7 @@ import { Button } from '../ui/Button'
  */
 const NAV_ITEMS = [
     { key: 'dashboard', to: '/', active: true },
-    { key: 'console', to: '/console', active: false },
+    { key: 'console', to: '/console', active: true },
     { key: 'mods', to: '/mods', active: false },
     { key: 'players', to: '/players', active: false },
     { key: 'configuration', to: '/config', active: true },
@@ -48,99 +49,106 @@ export function AppLayout() {
     }, [drawerOpen])
 
     return (
-        <div className="flex h-svh">
-            {drawerOpen && (
-                // Scrim: click-through to close; hidden on desktop where the
-                // sidebar is a static column instead of a drawer.
-                <div
-                    className="fixed inset-0 z-40 bg-black/40 lg:hidden"
-                    onClick={() => setDrawerOpen(false)}
-                />
-            )}
-            <aside
-                id={SIDEBAR_ID}
-                className={cn(
-                    // Off-canvas drawer below lg (invisible when closed, so
-                    // it leaves tab order and screen readers alone; the
-                    // visibility transition flips late enough to keep the
-                    // slide-out). Static column on lg and up.
-                    'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r bg-surface transition-[transform,visibility] duration-200 lg:static lg:w-56 lg:translate-x-0 lg:visible',
-                    drawerOpen
-                        ? 'translate-x-0 visible'
-                        : '-translate-x-full invisible'
+        // The status WS is one shared socket per app; the provider lives
+        // at the layout root so every page (today the dashboard card,
+        // later the layout status display) consumes the same stream.
+        <StatusWsProvider>
+            <div className="flex h-svh">
+                {drawerOpen && (
+                    // Scrim: click-through to close; hidden on desktop where the
+                    // sidebar is a static column instead of a drawer.
+                    <div
+                        className="fixed inset-0 z-40 bg-black/40 lg:hidden"
+                        onClick={() => setDrawerOpen(false)}
+                    />
                 )}
-            >
-                <div className="flex h-16 items-center gap-2 border-b px-4">
-                    <span className="text-lg font-semibold tracking-tight">
-                        Engrenage
-                    </span>
-                </div>
-                <nav className="flex flex-col gap-1 p-2">
-                    {NAV_ITEMS.map((item) =>
-                        item.active ? (
-                            <NavLink
-                                key={item.to}
-                                to={item.to}
-                                end
-                                onClick={() => setDrawerOpen(false)}
-                                className={({
-                                    isActive,
-                                }: {
-                                    isActive: boolean
-                                }) =>
-                                    cn(
-                                        'rounded-md px-3 py-2 text-sm',
-                                        isActive
-                                            ? 'bg-accent/10 font-medium text-accent'
-                                            : 'text-text-muted hover:bg-surface-hover hover:text-text'
-                                    )
-                                }
-                            >
-                                {t(`nav.${item.key}`)}
-                            </NavLink>
-                        ) : (
-                            <span
-                                key={item.key}
-                                aria-disabled
-                                title={t('nav.comingLater')}
-                                className="cursor-not-allowed rounded-md px-3 py-2 text-sm text-text-muted/60"
-                            >
-                                {t(`nav.${item.key}`)}
-                            </span>
-                        )
+                <aside
+                    id={SIDEBAR_ID}
+                    className={cn(
+                        // Off-canvas drawer below lg (invisible when closed, so
+                        // it leaves tab order and screen readers alone; the
+                        // visibility transition flips late enough to keep the
+                        // slide-out). Static column on lg and up.
+                        'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r bg-surface transition-[transform,visibility] duration-200 lg:static lg:w-56 lg:translate-x-0 lg:visible',
+                        drawerOpen
+                            ? 'translate-x-0 visible'
+                            : '-translate-x-full invisible'
                     )}
-                </nav>
-                <div className="mt-auto border-t p-4">
-                    <UserBox />
-                    <p className="mt-2 text-xs text-text-muted">v0.1.0-dev</p>
-                </div>
-            </aside>
-            <div className="flex min-w-0 flex-1 flex-col">
-                <header className="flex h-16 items-center justify-between gap-2 border-b px-4 sm:justify-end">
-                    {/* Hamburger only owns the top bar while the sidebar is
+                >
+                    <div className="flex h-16 items-center gap-2 border-b px-4">
+                        <span className="text-lg font-semibold tracking-tight">
+                            Engrenage
+                        </span>
+                    </div>
+                    <nav className="flex flex-col gap-1 p-2">
+                        {NAV_ITEMS.map((item) =>
+                            item.active ? (
+                                <NavLink
+                                    key={item.to}
+                                    to={item.to}
+                                    end
+                                    onClick={() => setDrawerOpen(false)}
+                                    className={({
+                                        isActive,
+                                    }: {
+                                        isActive: boolean
+                                    }) =>
+                                        cn(
+                                            'rounded-md px-3 py-2 text-sm',
+                                            isActive
+                                                ? 'bg-accent/10 font-medium text-accent'
+                                                : 'text-text-muted hover:bg-surface-hover hover:text-text'
+                                        )
+                                    }
+                                >
+                                    {t(`nav.${item.key}`)}
+                                </NavLink>
+                            ) : (
+                                <span
+                                    key={item.key}
+                                    aria-disabled
+                                    title={t('nav.comingLater')}
+                                    className="cursor-not-allowed rounded-md px-3 py-2 text-sm text-text-muted/60"
+                                >
+                                    {t(`nav.${item.key}`)}
+                                </span>
+                            )
+                        )}
+                    </nav>
+                    <div className="mt-auto border-t p-4">
+                        <UserBox />
+                        <p className="mt-2 text-xs text-text-muted">
+                            v0.1.0-dev
+                        </p>
+                    </div>
+                </aside>
+                <div className="flex min-w-0 flex-1 flex-col">
+                    <header className="flex h-16 items-center justify-between gap-2 border-b px-4 sm:justify-end">
+                        {/* Hamburger only owns the top bar while the sidebar is
                         a drawer; on lg+ the static sidebar makes it noise. */}
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setDrawerOpen(true)}
-                        aria-label={t('nav.menuAria')}
-                        aria-expanded={drawerOpen}
-                        aria-controls={SIDEBAR_ID}
-                        className="sm:mr-auto lg:hidden"
-                    >
-                        <FontAwesomeIcon
-                            icon={faBars}
-                            className="size-4"
-                            aria-hidden="true"
-                        />
-                    </Button>
-                    <LanguageSwitcher />
-                </header>
-                <main className="flex-1 overflow-auto p-4 sm:p-6">
-                    <Outlet />
-                </main>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setDrawerOpen(true)}
+                            aria-label={t('nav.menuAria')}
+                            aria-expanded={drawerOpen}
+                            aria-controls={SIDEBAR_ID}
+                            className="sm:mr-auto lg:hidden"
+                        >
+                            <FontAwesomeIcon
+                                icon={faBars}
+                                className="size-4"
+                                aria-hidden="true"
+                            />
+                        </Button>
+                        <LanguageSwitcher />
+                    </header>
+                    <main className="flex-1 overflow-auto p-4 sm:p-6">
+                        <Outlet />
+                    </main>
+                </div>
             </div>
-        </div>
+        </StatusWsProvider>
     )
 }
 

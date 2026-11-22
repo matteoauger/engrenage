@@ -13,11 +13,15 @@ export const endpoints = {
         changePassword: '/api/auth/change-password',
     },
     server: {
-        status: '/api/server/status',
+        // Status is WS-only (see crates/engrenage/src/routes/mod.rs): the
+        // HTTP status route was removed.
         start: '/api/server/start',
         stop: '/api/server/stop',
         restart: '/api/server/restart',
         assignedVersion: '/api/server/version',
+        // WebSocket upgrades.
+        wsStatus: '/api/server/ws/status',
+        wsConsole: '/api/server/ws/console',
     },
     versions: {
         list: '/api/versions',

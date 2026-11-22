@@ -63,7 +63,8 @@ export type ServerState =
 export type AutostartState =
     'not_attempted' | 'started' | 'skipped_no_version' | 'failed'
 
-/** Response of `GET`/`POST` on `/api/server/status|start|stop|restart`. */
+/** Response of `POST` on `/api/server/start|stop|restart` (the lifecycle
+ *  actions). Status itself is WS-only — there is no HTTP status route. */
 export interface ServerStatusResponse {
     state: ServerState
     assignedVersion: string | null

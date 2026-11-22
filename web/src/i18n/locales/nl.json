@@ -89,7 +89,9 @@
         "emptyTitle": "Nog niets anders hier",
         "emptyBody": "Het dashboard vult zich naarmate mijlpalen landen — zie de roadmap.",
         "backendUnreachableToast": "Backend onbereikbaar",
-        "unknownError": "Onbekende fout"
+        "unknownError": "Onbekende fout",
+        "wsConnected": "Live statusstroom verbonden",
+        "wsDisconnected": "Live statusstroom losgekoppeld"
     },
     "config": {
         "title": "Configuratie",
@@ -190,5 +192,14 @@
     },
     "table": {
         "pageOf": "Pagina {{current}} van {{total}}"
+    },
+    "console": {
+        "title": "Console",
+        "subtitle": "Interactieve serverconsole — opdrachten gaan rechtstreeks naar de server.",
+        "connecting": "Verbinden…",
+        "connectingNote": "automatisch opnieuw proberen",
+        "notRunning": "Server draait niet",
+        "notRunningHint": "Start de server vanaf het dashboard om de console te gebruiken.",
+        "errorToast": "Consolefout"
     }
 }

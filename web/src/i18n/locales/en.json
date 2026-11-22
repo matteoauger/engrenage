@@ -89,7 +89,9 @@
         "emptyTitle": "Nothing else here yet",
         "emptyBody": "The dashboard fills up as milestones land — see the roadmap.",
         "backendUnreachableToast": "Backend unreachable",
-        "unknownError": "Unknown error"
+        "unknownError": "Unknown error",
+        "wsConnected": "Live status stream connected",
+        "wsDisconnected": "Live status stream disconnected"
     },
     "config": {
         "title": "Configuration",
@@ -190,5 +192,14 @@
     },
     "table": {
         "pageOf": "Page {{current}} of {{total}}"
+    },
+    "console": {
+        "title": "Console",
+        "subtitle": "Interactive server console — commands go straight to the server.",
+        "connecting": "Connecting…",
+        "connectingNote": "retrying automatically",
+        "notRunning": "Server not running",
+        "notRunningHint": "Start the server from the dashboard to use the console.",
+        "errorToast": "Console error"
     }
 }

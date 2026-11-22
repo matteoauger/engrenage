@@ -6,6 +6,7 @@ import { apiGet, apiPatch, apiPost } from '../../api/client'
 import { endpoints } from '../../api/endpoints'
 import { localizeKnownApiError } from '../../api/errors'
 import type { ServerStatusResponse, SettingsResponse } from '../../api/types'
+import { useStatusWsLink } from '../../hooks/statusWs'
 import { parsePort } from '../../lib/port'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../toast'
@@ -30,6 +31,9 @@ export function ServerSettingsPanel() {
     const { t } = useTranslation()
     const { push } = useToast()
     const queryClient = useQueryClient()
+    // Callback-only link: the status is read inside `saveSettings` (and
+    // only there), so the panel must not re-render on every WS frame.
+    const statusLink = useStatusWsLink()
 
     const settingsQuery = useQuery({
         queryKey: ['settings'],
@@ -95,16 +99,14 @@ export function ServerSettingsPanel() {
             await queryClient.invalidateQueries({ queryKey: ['settings'] })
             // A running gameserver still listens on the old port: offer
             // the restart instead of leaving the change silently latent.
-            // The state is read fresh rather than from the polled status
-            // cache: a failed or not-yet-arrived poll must not silently
-            // skip the offer. A failed read here is not a save failure.
-            if (portDidChange) {
-                const status = await apiGet<ServerStatusResponse>(
-                    endpoints.server.status
-                ).catch(() => null)
-                if (status?.state === 'running') {
-                    setConfirmRestart(true)
-                }
+            // The state comes from the status WS stream (the only status
+            // source); when the stream is down there is nothing reliable
+            // to offer on, so the offer is skipped.
+            if (
+                portDidChange &&
+                statusLink.snapshot().status?.state === 'running'
+            ) {
+                setConfirmRestart(true)
             }
         } catch (err) {
             push({
@@ -129,7 +131,6 @@ export function ServerSettingsPanel() {
                 variant: 'info',
                 title: t('serverSettings.restartToast'),
             })
-            await queryClient.invalidateQueries({ queryKey: ['server-status'] })
         } catch (err) {
             push({
                 variant: 'error',
