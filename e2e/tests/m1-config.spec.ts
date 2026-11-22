@@ -98,16 +98,40 @@ function versionPanel(page: Page) {
 }
 
 /**
- * Poll the lifecycle state until it reaches `state`. Non-blocking start
- * and restart need this instead of a single status read.
+ * Wait for the lifecycle state to reach `state` on the status WebSocket
+ * (the only status source — there is no HTTP status route). The watch
+ * runs inside the page so the session cookie rides the upgrade; each
+ * attempt opens a fresh connection and resolves on the first matching
+ * frame (the snapshot), so an already-reached state returns instantly.
  */
 async function waitForServerState(page: Page, state: string) {
     await expect
         .poll(
-            async () => {
-                const response = await page.request.get('/api/server/status')
-                return ((await response.json()) as { state: string }).state
-            },
+            () =>
+                page.evaluate((target) => {
+                    return new Promise<string>((resolve, reject) => {
+                        const ws = new WebSocket(
+                            `ws://${location.host}/api/server/ws/status`
+                        )
+                        const bail = () => {
+                            clearTimeout(timer)
+                            ws.close()
+                            reject(new Error('status ws timeout'))
+                        }
+                        const timer = setTimeout(bail, 5_000)
+                        ws.onmessage = (event) => {
+                            const data = JSON.parse(event.data as string) as {
+                                state?: string
+                            }
+                            if (data.state === target) {
+                                clearTimeout(timer)
+                                ws.close()
+                                resolve(data.state)
+                            }
+                        }
+                        ws.onerror = bail
+                    })
+                }, state),
             { timeout: 10_000 }
         )
         .toBe(state)
