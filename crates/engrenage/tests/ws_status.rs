@@ -58,6 +58,11 @@ async fn ws_status_should_send_initial_snapshot_then_transitions() {
     let message: StatusMessage = serde_json::from_str(&first).expect("protocol frame");
     let StatusMessage::Status { state, .. } = message;
     assert_eq!(state, bridge::protocol::ServerState::Stopped);
+    // The snapshot carries the full status contract: assignment and
+    // autostart extras included (the version was assigned above).
+    let snapshot: Value = serde_json::from_str(&first).expect("json frame");
+    assert_eq!(snapshot["assignedVersion"], "1.22.7");
+    assert_eq!(snapshot["autostart"], "not_attempted");
 
     // Start the server: the connection must observe Starting → Running.
     common::send(
@@ -90,4 +95,35 @@ async fn ws_status_should_send_initial_snapshot_then_transitions() {
         Some(&cookie),
     )
     .await;
+}
+
+/// Assignment changes ride the stream even without a state transition:
+/// after an assign (no supervisor state change), the convergence ticker
+/// re-sends the snapshot with the new `assignedVersion`.
+#[tokio::test]
+async fn ws_status_should_push_assignment_without_state_change() {
+    let (app, cookie) = lifecycle_app().await;
+    let base = spawn_server(&app).await;
+    let mut ws = ws_connect(&format!("{base}/api/server/ws/status"), Some(&cookie)).await;
+
+    // Initial snapshot: nothing assigned.
+    let first = ws_next_text(&mut ws).await.expect("initial snapshot");
+    let snapshot: Value = serde_json::from_str(&first).expect("json frame");
+    assert_eq!(snapshot["assignedVersion"], Value::Null);
+
+    common::assign_version(&app, &cookie, "1.22.7").await;
+
+    // The extras tick (1 s) converges the stream within a bounded window.
+    let began = std::time::Instant::now();
+    loop {
+        let text = ws_next_text(&mut ws).await.expect("assignment update");
+        let message: Value = serde_json::from_str(&text).expect("json frame");
+        if message["assignedVersion"] == "1.22.7" {
+            break;
+        }
+        assert!(
+            began.elapsed() < std::time::Duration::from_secs(5),
+            "assignment never reached the stream: {text}"
+        );
+    }
 }

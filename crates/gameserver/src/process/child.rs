@@ -166,10 +166,13 @@ impl ChildServerProcess {
         }
     }
 
-    /// Write one verbatim line to the child's stdin (terminal passthrough —
-    /// not the command API: no `check_command` validation, the newline is
-    /// appended here). Guards mirror `send_command`'s lifecycle checks,
-    /// including the `/stop` phase marking.
+    /// Write one verbatim chunk to the child's stdin (terminal passthrough —
+    /// not the command API: no `check_command` validation, and the caller
+    /// owns the line framing: the text is written exactly as given, so
+    /// line-oriented consumers only act once it carries the trailing
+    /// newline). Guards mirror `send_command`'s lifecycle checks, including
+    /// the `/stop` phase marking (recognized with or without the trailing
+    /// newline).
     pub async fn console_write(&mut self, line: &str) -> Result<(), ServerError> {
         if self.child_proc.is_none() {
             return Err(ServerError::NotRunning);
@@ -185,13 +188,12 @@ impl ChildServerProcess {
             .ok_or_else(|| ServerError::RuntimeError("Stdin pipe unavailable".to_owned()))?;
 
         stdin.write_all(line.as_bytes()).await?;
-        stdin.write_all(b"\n").await?;
 
         // The console-typed shutdown mirrors `send_command`: mark the phase
         // only once the line was actually delivered. A failed write (e.g. a
         // broken pipe) must not leave `Stopping` reported while the server
         // keeps running. The line is still passed through to stdin verbatim.
-        if line == "/stop" {
+        if line.trim_end_matches(['\n', '\r']) == "/stop" {
             self.is_stopping = true;
         }
 

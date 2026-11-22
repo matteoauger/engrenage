@@ -12,7 +12,10 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{TestApp, app_with_session, assign_version, body_string, send};
+use common::{
+    TestApp, app_with_session, assign_version, body_string, send, spawn_server, ws_connect,
+    ws_next_text,
+};
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -53,18 +56,14 @@ async fn hanging_app() -> (TestApp, String) {
     app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await
 }
 
-/// GET /api/server/status, parsed.
+/// Connect to the status WebSocket and read one frame: the authoritative
+/// snapshot, parsed. (Status is WS-only — the HTTP status route was
+/// removed; each helper call opens a fresh connection.)
 async fn get_status(app: &TestApp, cookie: &str) -> Value {
-    let response = send(
-        app.router.clone(),
-        "GET",
-        "/api/server/status",
-        None,
-        Some(cookie),
-    )
-    .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    serde_json::from_str(&body_string(response).await).expect("status body")
+    let base = spawn_server(app).await;
+    let mut ws = ws_connect(&format!("{base}/api/server/ws/status"), Some(cookie)).await;
+    let text = ws_next_text(&mut ws).await.expect("status snapshot");
+    serde_json::from_str(&text).expect("status frame")
 }
 
 /// POST to a lifecycle endpoint, parsed.
@@ -82,7 +81,7 @@ async fn lifecycle(app: &TestApp, cookie: &str, action: &str) -> (StatusCode, Va
     (status, body)
 }
 
-/// Poll /api/server/status until `state` reaches `target` (bounded).
+/// Poll the status WS snapshot until `state` reaches `target` (bounded).
 async fn wait_for_state(app: &TestApp, cookie: &str, target: &str, iterations: usize) -> Value {
     for _ in 0..iterations {
         let status = get_status(app, cookie).await;

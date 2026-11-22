@@ -241,9 +241,11 @@ async fn report(sender: &mut WsSink, message: String) {
 }
 
 /// Console commands are logged, not audited: raw stdin text is not an API
-/// action. `/stop` gets a warning because it stops the game server.
+/// action. `/stop` gets a warning because it stops the game server. The
+/// trailing newline the client sends as line framing is not part of the
+/// command.
 fn log_command(command: &str) {
-    if command == "/stop" {
+    if command.trim_end_matches(['\n', '\r']) == "/stop" {
         tracing::warn!("ws/console: forwarding /stop to the server");
         return;
     }

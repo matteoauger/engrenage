@@ -26,8 +26,30 @@ pub enum ServerState {
     Unknown,
 }
 
+/// The boot-time autostart outcome, serialized as stable snake_case codes.
+/// `not_attempted` covers both "flag off" and "has not run yet". Defined
+/// here because the status stream carries it; the engrenage layer maps
+/// its manager outcome onto it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutostartState {
+    /// Autostart did not run (flag off) or has not run yet.
+    NotAttempted,
+    /// Autostart started the server.
+    Started,
+    /// Autostart skipped: no version was assigned at boot.
+    SkippedNoVersion,
+    /// Autostart attempted a start and it failed (see
+    /// `StatusMessage::Status::autostart_message`).
+    Failed,
+}
+
 /// A message on the status channel: the current server state, broadcast on
 /// every observed state or pid change.
+///
+/// The assignment/autostart extras are populated by the engrenage status
+/// stream (they are manager-level facts, not supervisor facts); a plain
+/// `From<&ServerStatus>` conversion leaves them out.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(
     tag = "type",
@@ -49,6 +71,15 @@ pub enum StatusMessage {
         /// Technical detail (e.g. the failure message of a failed state).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
+        /// The currently assigned game version, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        assigned_version: Option<String>,
+        /// The boot-time autostart outcome for this manager's lifetime.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        autostart: Option<AutostartState>,
+        /// Technical detail, present only when autostart is `failed`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        autostart_message: Option<String>,
     },
 }
 
@@ -121,8 +152,10 @@ pub enum ConsoleMessage {
     },
 }
 
-/// A message from a WebSocket client into the console: one input line to
-/// forward to the game server's stdin.
+/// A message from a WebSocket client into the console: one chunk of text to
+/// forward to the game server's stdin, exactly as given (the client owns
+/// the line framing — line-oriented servers act once the chunk carries its
+/// trailing newline).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(
     tag = "type",
@@ -130,7 +163,7 @@ pub enum ConsoleMessage {
     rename_all_fields = "camelCase"
 )]
 pub enum ConsoleInput {
-    /// Client input to forward verbatim (with a trailing newline).
+    /// Client input to forward verbatim.
     Input {
         /// The input text.
         data: String,
@@ -158,8 +191,44 @@ mod tests {
             pid: Some(4242),
             uptime_ms: Some(12_345),
             detail: Some("detail".to_owned()),
+            assigned_version: Some("1.22.7".to_owned()),
+            autostart: Some(AutostartState::Started),
+            autostart_message: None,
         };
         assert_eq!(roundtrip(&message), message);
+    }
+
+    /// The status extras are omitted when unset: a supervisor-only
+    /// conversion (no assignment context) serializes without them.
+    #[test]
+    fn status_message_should_skip_unset_extras() {
+        let json = serde_json::to_string(&StatusMessage::Status {
+            state: ServerState::Stopped,
+            pid: None,
+            uptime_ms: None,
+            detail: None,
+            assigned_version: None,
+            autostart: None,
+            autostart_message: None,
+        })
+        .expect("serialization failed");
+        assert_eq!(
+            json, r#"{"type":"status","state":"stopped"}"#,
+            "extras must not appear on the wire when unset: {json}"
+        );
+        let parsed: StatusMessage = serde_json::from_str(&json).expect("deserialization failed");
+        assert_eq!(
+            parsed,
+            StatusMessage::Status {
+                state: ServerState::Stopped,
+                pid: None,
+                uptime_ms: None,
+                detail: None,
+                assigned_version: None,
+                autostart: None,
+                autostart_message: None,
+            }
+        );
     }
 
     /// Every console message survives a JSON round-trip unchanged.

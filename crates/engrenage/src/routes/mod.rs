@@ -50,7 +50,6 @@ pub fn build_router(state: AppState) -> Router {
         .nest(
             "/server",
             Router::new()
-                .route("/status", get(server_handlers::status))
                 .route("/start", post(server_handlers::start))
                 .route("/stop", post(server_handlers::stop))
                 .route("/restart", post(server_handlers::restart))

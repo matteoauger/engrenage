@@ -9,6 +9,7 @@
 //! assigned-version state. The process control itself lives in the
 //! `gameserver` crate and must stay ignorant of all of it.
 
+use std::sync::Mutex as StdMutex;
 use std::sync::{
     Arc, RwLock,
     atomic::{AtomicU8, Ordering},
@@ -36,6 +37,13 @@ pub struct ServerManager {
     /// operation and releases it afterwards, so contended status reads can
     /// report the phase instead of blocking on the slot guard.
     phase: AtomicU8,
+    /// The most recent status read that actually observed the slot, kept
+    /// so a contended read (guard momentarily taken, phase idle) can
+    /// answer with the last observation instead of `Unknown`. Contention
+    /// windows are microsecond-scale collisions between the status
+    /// readers; "the last thing we saw ≤250ms ago" is the honest answer,
+    /// and a flapping `Unknown` would reach clients as bogus transitions.
+    last_status: StdMutex<Option<ServerStatus>>,
     /// What the boot-time autostart did, set once at boot and kept in
     /// memory only (never persisted — it describes this manager's boot,
     /// not a durable state). `None` means the autostart was not attempted
@@ -109,6 +117,7 @@ impl ServerManager {
         Self {
             slot: Mutex::new(None),
             phase: AtomicU8::new(Phase::Idle as u8),
+            last_status: StdMutex::new(None),
             autostart_outcome: RwLock::new(None),
         }
     }
@@ -151,6 +160,7 @@ impl ServerManager {
     ///
     /// Returns `Ok(None)` when the guard is momentarily taken, keeping that
     /// distinct from a hard error, which the caller still reports as such.
+    /// Every successful observation is cached for contended reads.
     fn read_slot_nonblocking(&self) -> Result<Option<ServerStatus>, ManagerError> {
         let Ok(mut slot) = self.slot.try_lock() else {
             return Ok(None);
@@ -159,10 +169,33 @@ impl ServerManager {
             Some(process) => {
                 // `poll_status` is the sync core of the async `status()` (no
                 // awaits): safe to run inline under a short-lived guard.
-                Ok(Some(process.poll_status()?))
+                let status = process.poll_status()?;
+                self.cache_status(status.clone());
+                Ok(Some(status))
             }
-            _ => Ok(Some(ServerStatus::Stopped)),
+            _ => {
+                self.cache_status(ServerStatus::Stopped);
+                Ok(Some(ServerStatus::Stopped))
+            }
         }
+    }
+
+    /// Remember one observed status for contended reads. A poisoned lock
+    /// is recovered: the stored value is a plain enum a clone cannot have
+    /// corrupted.
+    fn cache_status(&self, status: ServerStatus) {
+        *self
+            .last_status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status);
+    }
+
+    /// The cached last observation, if any.
+    fn cached_status(&self) -> Option<ServerStatus> {
+        self.last_status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Current process status.
@@ -170,16 +203,22 @@ impl ServerManager {
     /// Never blocks on a lifecycle operation: the slot is read with
     /// `try_lock`, and while a start / stop / restart owns the slot the
     /// declared phase is reported from the phase atomic instead. When the
-    /// guard is taken with the phase idle (another cheap reader holding it),
-    /// [`ServerStatus::Unknown`] is returned immediately rather than
-    /// blocking or inventing a state. An empty slot reads as stopped.
+    /// guard is taken with the phase idle (another cheap reader holding
+    /// it), the last observed status is returned — a microsecond-scale
+    /// collision is not "state unknowable", and flapping `Unknown` frames
+    /// would reach status clients as bogus transitions. `Unknown` only
+    /// applies when nothing was ever read. An empty slot reads as stopped.
     pub fn status(&self) -> Result<ServerStatus, ManagerError> {
         match self.read_slot_nonblocking() {
             Ok(Some(status)) => Ok(status),
             // Slot owned by a lifecycle operation: report its phase; if the
             // phase is idle, only another cheap reader holds the guard and
-            // no honest answer is available without waiting.
-            Ok(None) => Ok(self.phase().as_status().unwrap_or(ServerStatus::Unknown)),
+            // the last observation is the honest immediate answer.
+            Ok(None) => Ok(self
+                .phase()
+                .as_status()
+                .or_else(|| self.cached_status())
+                .unwrap_or(ServerStatus::Unknown)),
             Err(err) => Err(err),
         }
     }
@@ -268,9 +307,10 @@ impl ServerManager {
         .await
     }
 
-    /// Forward one verbatim console line to the running server's stdin
-    /// (terminal passthrough, `ChildServerProcess::console_write` appends
-    /// the newline; the command-API validator is not applied).
+    /// Forward one verbatim console chunk to the running server's stdin
+    /// (terminal passthrough; the caller owns the line framing — the text
+    /// is written exactly as given; the command-API validator is not
+    /// applied).
     ///
     /// Awaits the slot mutex — exactly why the slot became a tokio Mutex:
     /// the WebSocket handler holds nothing else while the lock resolves.
@@ -393,10 +433,11 @@ mod tests {
     }
 
     /// Contention with no claimed phase means only another cheap reader
-    /// holds the guard; the honest immediate answer is "unknown", not a
-    /// blocked call.
+    /// holds the guard; the honest immediate answer is the last observed
+    /// status, not a blocked call. With nothing ever observed, `Unknown`
+    /// is the only truthful answer left.
     #[tokio::test]
-    async fn contended_status_should_report_unknown_without_phase() {
+    async fn contended_status_should_report_unknown_without_prior_read() {
         let manager = ServerManager::new();
         let _guard = manager.lock_slot().await;
 
@@ -406,6 +447,18 @@ mod tests {
             began.elapsed() < Duration::from_secs(1),
             "status must not block on a contended guard"
         );
+    }
+
+    /// Contended reads never flap to `Unknown` once a status was observed:
+    /// the last observation stands in for the microsecond-scale guard
+    /// collision, and status clients see no bogus transitions.
+    #[tokio::test]
+    async fn contended_status_should_report_last_observed_status() {
+        let manager = ServerManager::new();
+        assert_eq!(manager.status().unwrap(), ServerStatus::Stopped);
+
+        let _guard = manager.lock_slot().await;
+        assert_eq!(manager.status().unwrap(), ServerStatus::Stopped);
     }
 
     /// Assignment and deletion guards refuse from the instant a lifecycle

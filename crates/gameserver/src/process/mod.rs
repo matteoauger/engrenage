@@ -39,7 +39,7 @@ pub trait ServerProcess {
 }
 
 /// Represents the server process status
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ServerStatus {
     /// Not running
     Stopped,

@@ -133,6 +133,11 @@ impl From<&ServerStatus> for StatusMessage {
             pid,
             uptime_ms,
             detail,
+            // Supervisor-level conversions stay assignment-agnostic: the
+            // engrenage status stream populates the extras.
+            assigned_version: None,
+            autostart: None,
+            autostart_message: None,
         }
     }
 }
@@ -185,6 +190,9 @@ mod tests {
                 pid: None,
                 uptime_ms: None,
                 detail: None,
+                assigned_version: None,
+                autostart: None,
+                autostart_message: None,
             }
         );
 
@@ -196,6 +204,9 @@ mod tests {
                 pid: Some(4242),
                 uptime_ms: Some(100),
                 detail: None,
+                assigned_version: None,
+                autostart: None,
+                autostart_message: None,
             }
         );
     }
@@ -215,6 +226,9 @@ mod tests {
                 pid: None,
                 uptime_ms: None,
                 detail: None,
+                assigned_version: None,
+                autostart: None,
+                autostart_message: None,
             }
         );
 

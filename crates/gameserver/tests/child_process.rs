@@ -293,7 +293,10 @@ async fn console_typed_stop_should_report_stopping_and_converge_to_stopped() {
     process.start().await.expect("start");
     wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
 
-    process.console_write("/stop").await.expect("console write");
+    process
+        .console_write("/stop\n")
+        .await
+        .expect("console write");
 
     // The phase is marked as soon as the line was delivered; the fixture
     // takes ~300ms to exit, so `Stopping` is observable.
@@ -377,7 +380,7 @@ async fn failed_console_write_should_not_report_stopping() {
         Duration::from_secs(3),
     )
     .await;
-    let _ = process.console_write("/stop").await;
+    let _ = process.console_write("/stop\n").await;
 
     // The process is alive, so status keeps reporting running.
     wait_for_status(&mut process, &assert_running, Duration::from_secs(2)).await;

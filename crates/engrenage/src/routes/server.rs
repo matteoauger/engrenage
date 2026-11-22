@@ -1,7 +1,9 @@
 //! `/api/server` endpoints: the assigned game version and the server
-//! process lifecycle (start / stop / restart / status). Handlers only
-//! extract input, delegate to `lifecycle` and shape responses; the audit
-//! trail is written here because only the handler knows the acting user.
+//! process lifecycle (start / stop / restart). Status is served over the
+//! `/api/server/ws/status` WebSocket stream — there is no HTTP status
+//! route. Handlers only extract input, delegate to `lifecycle` and shape
+//! responses; the audit trail is written here because only the handler
+//! knows the acting user.
 
 use axum::{
     Extension, Json,
@@ -117,15 +119,8 @@ impl ServerStatusResponse {
     }
 }
 
-/// `GET /api/server/status` - lifecycle state, assignment, pid and uptime.
-pub async fn status(State(state): State<AppState>) -> Result<Json<ServerStatusResponse>, AppError> {
-    let assigned_version = server_state::assigned_version(&state).await?;
-    let response = ServerStatusResponse::build(&state, assigned_version)?;
-    Ok(Json(response))
-}
-
 /// `POST /api/server/start` - start the assigned version (non-blocking: the
-/// caller observes `starting`/`running` via subsequent status reads).
+/// caller observes `starting`/`running` on the status WebSocket stream).
 pub async fn start(
     State(state): State<AppState>,
     Extension(ctx): Extension<SessionContext>,

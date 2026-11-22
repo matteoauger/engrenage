@@ -102,7 +102,7 @@ async fn ws_console_should_stream_history_then_live_output_on_late_connect() {
     ws_send(
         &mut ws,
         &serde_json::to_string(&bridge::protocol::ConsoleInput::Input {
-            data: "late-connect".to_owned(),
+            data: "late-connect\n".to_owned(),
         })
         .unwrap(),
     )
@@ -136,7 +136,7 @@ async fn ws_console_should_forward_input_to_child_stdin() {
     ws_send(
         &mut ws,
         &serde_json::to_string(&bridge::protocol::ConsoleInput::Input {
-            data: "echo-test".to_owned(),
+            data: "echo-test\n".to_owned(),
         })
         .unwrap(),
     )
@@ -180,7 +180,7 @@ async fn ws_console_should_reject_oversized_input_with_error_and_keep_connection
     ws_send(
         &mut ws,
         &serde_json::to_string(&bridge::protocol::ConsoleInput::Input {
-            data: "after-big".to_owned(),
+            data: "after-big\n".to_owned(),
         })
         .unwrap(),
     )
@@ -210,7 +210,7 @@ async fn ws_console_should_keep_connection_open_on_malformed_frame() {
     ws_send(
         &mut ws,
         &serde_json::to_string(&bridge::protocol::ConsoleInput::Input {
-            data: "still-alive".to_owned(),
+            data: "still-alive\n".to_owned(),
         })
         .unwrap(),
     )
