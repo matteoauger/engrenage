@@ -11,7 +11,8 @@
 //! once the cap is hit the oldest bytes are dropped and replays start
 //! mid-session.
 
-use std::os::unix::fs::MetadataExt;
+use std::io::Read;
+use std::os::fd::{AsFd, AsRawFd};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -43,13 +44,64 @@ const HISTORY_MAX_BYTES: usize = 1024 * 1024;
 /// cap is saturated.
 const HISTORY_TRIM_TO_BYTES: usize = 768 * 1024;
 
-/// `(device, inode)` identity of a capture file. Two polls on the same path
-/// with different identities mean the file was deleted and recreated
-/// between them (a new session started) — even when the new file already
-/// grew past the last read offset, which the length-shrink check cannot
-/// detect.
-fn file_id_of(metadata: &std::fs::Metadata) -> (u64, u64) {
-    (metadata.dev(), metadata.ino())
+/// `(device, inode, birth time)` identity of a capture file. Two polls on
+/// the same path with different identities mean the file was deleted and
+/// recreated between them (a new session started) — even when the new file
+/// already grew past the last read offset, which the length-shrink check
+/// cannot detect.
+///
+/// The inode alone is not enough: ext4 (the CI runners' filesystem) reuses
+/// freed inode numbers, so a delete-then-recreate in the same directory can
+/// land on the *same* `(dev, ino)`. The birth time is bumped by every
+/// recreation and untouched by appends, which closes that gap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileId {
+    dev: u64,
+    ino: u64,
+    /// Creation time as `(secs, nanos)`, or [`NO_BTIME`] when the kernel
+    /// or filesystem does not report it.
+    btime: (i64, u32),
+}
+
+/// Sentinel for filesystems without birth-time support, degrading the
+/// identity to the old device+inode comparison.
+const NO_BTIME: (i64, u32) = (-1, 0);
+
+/// Identity of an open file, via `statx` on the descriptor itself
+/// (`AT_EMPTY_PATH`) so it always pairs with the bytes read through it.
+///
+/// `None` when `statx` is unavailable or reports no basic stats — the tail
+/// loop then falls back to the length-shrink check alone instead of
+/// failing.
+fn file_id_of(file: &impl AsFd) -> Option<FileId> {
+    // SAFETY: `st` is a plain-C struct zero-initialized before the call
+    // (a valid bit pattern, fully initialized by the zeroing); `fd` comes
+    // from a live `File`; the empty pathname is only meaningful with
+    // `AT_EMPTY_PATH`, which stats the descriptor itself; and the fields
+    // are read back only after a success return.
+    let mut st: libc::statx = unsafe { std::mem::zeroed() };
+    let rc = unsafe {
+        libc::statx(
+            file.as_fd().as_raw_fd(),
+            c"".as_ptr(),
+            libc::AT_EMPTY_PATH,
+            libc::STATX_BASIC_STATS | libc::STATX_BTIME,
+            &mut st,
+        )
+    };
+    if rc != 0 || st.stx_mask & libc::STATX_BASIC_STATS == 0 {
+        return None;
+    }
+    let btime = if st.stx_mask & libc::STATX_BTIME != 0 {
+        (st.stx_btime.tv_sec, st.stx_btime.tv_nsec)
+    } else {
+        NO_BTIME
+    };
+    Some(FileId {
+        dev: (u64::from(st.stx_dev_major) << 32) | u64::from(st.stx_dev_minor),
+        ino: st.stx_ino,
+        btime,
+    })
 }
 
 /// Locks the history buffer, recovering from a poisoned mutex.
@@ -98,16 +150,20 @@ impl ConsoleBridge {
         // Pair the offset with the identity of the file it is read from: a
         // later poll observing a different identity (the capture file
         // recreated by `gameserver` for a new session) resets instead of
-        // reading at a stale offset. Stat *before* the read so a file
-        // recreated in between is detected (different identity) instead of
-        // silently pairing a stale offset with fresh content.
-        let initial_id = std::fs::metadata(&log_path).ok().map(|m| file_id_of(&m));
+        // reading at a stale offset. Identity and bytes come from the *same*
+        // descriptor, so a recreation cannot slip between two path-based
+        // calls and pair a stale offset with fresh content.
         // Load existing content into history: a missing file means no
         // session ran yet (empty history), any other read failure is fatal
         // for the bridge setup.
-        let initial = match std::fs::read(&log_path) {
-            Ok(bytes) => bytes,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        let (initial_id, initial) = match std::fs::File::open(&log_path) {
+            Ok(mut file) => {
+                let id = file_id_of(&file);
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)?;
+                (id, bytes)
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (None, Vec::new()),
             Err(err) => return Err(err.into()),
         };
         let offset = initial.len() as u64;
@@ -174,7 +230,7 @@ impl Drop for ConsoleBridge {
 async fn tail_task(
     log_path: PathBuf,
     mut offset: u64,
-    mut file_id: Option<(u64, u64)>,
+    mut file_id: Option<FileId>,
     output_tx: broadcast::Sender<ConsoleMessage>,
     history: Arc<StdMutex<Vec<u8>>>,
     cancel: CancellationToken,
@@ -200,19 +256,19 @@ async fn tail_task(
             }
         };
         let file_len = metadata.len();
-        let id = file_id_of(&metadata);
+        let id = file_id_of(&file);
 
         // The capture file shrank below the last offset (truncated in
-        // place) or its identity changed (deleted and recreated, covering
-        // the truncate-then-regrow case the shrink check alone cannot
-        // see): a new session started. Reset offset and history, keep
-        // tailing.
-        if file_id != Some(id) || file_len < offset {
+        // place) or its identity changed (deleted and recreated — birth
+        // time catching even a reused inode, covering the truncate-then-
+        // regrow case the shrink check alone cannot see): a new session
+        // started. Reset offset and history, keep tailing.
+        if file_id != id || file_len < offset {
             offset = 0;
             carry.clear();
             lock_history(&history).clear();
         }
-        file_id = Some(id);
+        file_id = id;
 
         if file_len <= offset {
             continue;
@@ -324,6 +380,30 @@ mod tests {
             panic!("expected an Output message")
         };
         assert_eq!(data, "world\n");
+    }
+
+    /// The identity behind the reset decision: an append must not change it
+    /// (a false reset would clear the history and re-broadcast everything),
+    /// while a delete + recreate must — even when the filesystem reuses the
+    /// freed inode number (the exact ext4 CI failure mode).
+    #[test]
+    fn file_id_should_change_on_recreation_and_stay_on_append() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let path = tmp.path().join("capture");
+        std::fs::write(&path, b"session one").expect("writing the capture");
+        let created = file_id_of(&std::fs::File::open(&path).expect("opening the capture"))
+            .expect("statx on a regular file");
+
+        append(&path, b" more output\n");
+        let appended = file_id_of(&std::fs::File::open(&path).expect("reopening the capture"))
+            .expect("statx on a regular file");
+        assert_eq!(appended, created, "an append must not change the identity");
+
+        std::fs::remove_file(&path).expect("removing the capture");
+        std::fs::write(&path, b"session one").expect("recreating the capture");
+        let recreated = file_id_of(&std::fs::File::open(&path).expect("opening the recreation"))
+            .expect("statx on a regular file");
+        assert_ne!(recreated, created, "a recreation must change the identity");
     }
 
     /// Content already in the file at spawn time is loaded into the history

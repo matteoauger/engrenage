@@ -51,10 +51,11 @@ impl ServerProcess for ChildServerProcess {
         // The console capture file catches stdout/stderr (including failures
         // that happen before any server log file exists). It is recreated on
         // every start (deleted first): a new session starts a fresh capture
-        // with a fresh file identity, which is the console bridge's reset
-        // signal that survives the new session outgrowing the old file size
-        // between polls. One handle is cloned so both stdout and stderr
-        // share the same write offset.
+        // with a fresh file identity — inode *and* birth time, since ext4
+        // happily reuses just-freed inode numbers — which is the console
+        // bridge's reset signal that survives the new session outgrowing the
+        // old file size between polls. One handle is cloned so both stdout
+        // and stderr share the same write offset.
         let logs_dir = PathBuf::from(&self.config.data_dir).join("Logs");
         fs::create_dir_all(&logs_dir)?;
         let console_path = logs_dir.join("manager-console.out");

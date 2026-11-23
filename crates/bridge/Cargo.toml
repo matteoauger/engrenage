@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 gameserver = { path = "../gameserver" }
+libc.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "fs", "time"] }

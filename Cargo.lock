@@ -202,6 +202,7 @@ name = "bridge"
 version = "0.1.0"
 dependencies = [
  "gameserver",
+ "libc",
  "serde",
  "serde_json",
  "tempfile",
