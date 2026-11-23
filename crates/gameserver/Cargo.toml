@@ -10,5 +10,6 @@ tracing.workspace = true
 tokio = { workspace = true, features = ["process", "io-util", "time"] }
 
 [dev-dependencies]
+libc.workspace = true
 tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt"] }

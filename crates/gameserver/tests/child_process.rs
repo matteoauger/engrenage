@@ -6,7 +6,8 @@ use gameserver::error::ServerError;
 use gameserver::process::{ChildServerProcess, ServerProcess, ServerStatus};
 use nix::sys::signal;
 use nix::unistd::Pid;
-use std::os::unix::fs::MetadataExt;
+use std::os::fd::{AsFd, AsRawFd};
+use std::path::Path;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
@@ -222,10 +223,44 @@ async fn graceful_stop_should_escalate_to_sigkill_past_stop_timeout() {
     ));
 }
 
-/// Every start must delete and recreate the console capture file so it
-/// gets a fresh file identity (`dev`, `ino`): the console bridge resets on
-/// identity change, the only reset signal that survives a new session
-/// outgrowing the old file size between polls.
+/// The file identity the console bridge compares across polls (see
+/// `bridge::console`): `(dev, ino, birth time)` from `statx`. Inode numbers
+/// alone are not a valid expectation — ext4 reuses just-freed ones (the CI
+/// runners proved it) — the birth time is what survives a delete-and-
+/// recreate and drives the bridge's reset decision.
+fn capture_identity(path: &Path) -> (u64, u64, (i64, u32)) {
+    let file = std::fs::File::open(path).expect("opening the capture for its identity");
+    // SAFETY: `st` is a plain-C struct zero-initialized before the call;
+    // the fd comes from a live `File`; the empty pathname is only valid
+    // with `AT_EMPTY_PATH` (stats the descriptor itself); the fields are
+    // only read after a success return.
+    let mut st: libc::statx = unsafe { std::mem::zeroed() };
+    let rc = unsafe {
+        libc::statx(
+            file.as_fd().as_raw_fd(),
+            c"".as_ptr(),
+            libc::AT_EMPTY_PATH,
+            libc::STATX_BASIC_STATS | libc::STATX_BTIME,
+            &mut st,
+        )
+    };
+    assert_eq!(rc, 0, "statx must be available on the test filesystem");
+    assert_ne!(
+        st.stx_mask & libc::STATX_BTIME,
+        0,
+        "the test filesystem must report btime"
+    );
+    (
+        (u64::from(st.stx_dev_major) << 32) | u64::from(st.stx_dev_minor),
+        st.stx_ino,
+        (st.stx_btime.tv_sec, st.stx_btime.tv_nsec),
+    )
+}
+
+/// Every start must delete and recreate the console capture file so the
+/// bridge sees a fresh file identity (inode *and* birth time): that is the
+/// reset signal that survives a new session outgrowing the old file size
+/// between polls — and inode reuse notwithstanding.
 #[tokio::test]
 async fn start_should_give_the_console_capture_a_fresh_identity() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
@@ -233,17 +268,16 @@ async fn start_should_give_the_console_capture_a_fresh_identity() {
 
     process.start().await.expect("first start");
     wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
-    let first = std::fs::metadata(&console_log).expect("console log metadata");
+    let first = capture_identity(&console_log);
 
     process.stop().await.expect("stop");
 
     process.start().await.expect("second start");
     wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
-    let second = std::fs::metadata(&console_log).expect("console log metadata");
+    let second = capture_identity(&console_log);
 
     assert_ne!(
-        (first.dev(), first.ino()),
-        (second.dev(), second.ino()),
+        first, second,
         "the console capture must be recreated, not truncated, per start"
     );
 
