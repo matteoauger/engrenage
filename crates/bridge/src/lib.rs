@@ -1,6 +1,5 @@
-//! I/O bridging between the game server process and the WebSocket
-//! consumers. Purely async (tokio), no HTTP framework, no knowledge of the
-//! engrenage application (no app state, no config, no database types).
+//! I/O bridging for WebSocket consumers. Purely async (tokio), no HTTP
+//! framework, and no knowledge of application or server-service state.
 //!
 //! Owns three things:
 //!
@@ -8,8 +7,8 @@
 //! - [`console`] / [`session`]: session-log tailing + history + broadcast,
 //! - [`status`]: the boot-level status-change broadcast.
 //!
-//! The crate depends on `gameserver` only for the [`ServerStatus`] type
-//! contract; it never spawns or drives the process itself.
+//! Status polling accepts protocol snapshots from its caller; this crate
+//! owns the wire types and fan-out but not server lifecycle policy.
 
 pub mod console;
 pub mod error;

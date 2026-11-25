@@ -14,14 +14,12 @@ use serde::Serialize;
 use serde_json::json;
 
 use db::audit;
-use db::game_versions::DownloadRow;
 
 use crate::auth::session::SessionContext;
-use crate::error::{AppError, ErrorCode};
-use crate::lifecycle::server_state;
+use crate::error::AppError;
 use crate::state::AppState;
-use crate::versions;
-use crate::versions::state::{self, VersionEntry};
+use gameserver::versions;
+use gameserver::versions::state::{self, VersionEntry};
 
 /// One entry of `GET /api/versions`.
 #[derive(Serialize)]
@@ -59,7 +57,7 @@ pub struct DownloadInfo {
 impl DownloadInfo {
     /// Shape the HTTP view of a download row. The state is serialized
     /// through its SQL representation so the wire contract stays stable.
-    fn from_row(row: &DownloadRow, file_present: bool) -> Self {
+    fn from_status(row: &state::DownloadStatus, file_present: bool) -> Self {
         Self {
             state: row.state.as_str().to_owned(),
             bytes: row.bytes,
@@ -88,7 +86,7 @@ pub struct InstallInfo {
 }
 
 pub async fn list(State(state): State<AppState>) -> Result<Json<serde_json::Value>, AppError> {
-    let entries = state::list(&state).await?;
+    let entries = state::list(&state.services.server).await?;
 
     let items: Vec<VersionInfo> = entries
         .into_iter()
@@ -105,7 +103,7 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<serde_json::Valu
                 channel: version.channel,
                 source: version.source,
                 discovered_at: version.discovered_at,
-                download: download.map(|row| DownloadInfo::from_row(&row, tarball_present)),
+                download: download.map(|row| DownloadInfo::from_status(&row, tarball_present)),
                 install: install.map(|row| InstallInfo {
                     state: row.state.as_str().to_owned(),
                     error: row.error,
@@ -124,7 +122,7 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<serde_json::Valu
 /// Force a feed refresh out-of-band (the loop refreshes on startup and
 /// every six hours by default).
 pub async fn refresh(State(state): State<AppState>) -> Result<Json<serde_json::Value>, AppError> {
-    let count = versions::refresh(&state).await?;
+    let count = versions::refresh(&state.services.server).await?;
     Ok(Json(json!({ "count": count })))
 }
 
@@ -136,7 +134,7 @@ pub async fn start_download(
     State(state): State<AppState>,
     Path(version): Path<String>,
 ) -> Result<Response, AppError> {
-    versions::start_download(&state, &version).await?;
+    versions::start_download(&state.services.server, &version).await?;
     Ok((StatusCode::ACCEPTED, Json(json!({ "state": "queued" }))).into_response())
 }
 
@@ -146,15 +144,13 @@ pub async fn download_status(
     State(state): State<AppState>,
     Path(version): Path<String>,
 ) -> Result<Json<DownloadInfo>, AppError> {
-    let row = state::find_download(&state, &version)
+    let row = state::find_download(&state.services.server, &version)
         .await?
         .ok_or_else(|| AppError::NotFound("no download for this version".to_owned()))?;
 
-    let file_present = downloader::GameVersion::parse(&version)
-        .map(|parsed| versions::tarball_present(&state.config.get(), &parsed))
-        .unwrap_or(false);
+    let file_present = state.services.server.tarball_present(&version);
 
-    Ok(Json(DownloadInfo::from_row(&row, file_present)))
+    Ok(Json(DownloadInfo::from_status(&row, file_present)))
 }
 
 /// Housekeeping: remove a downloaded tarball together with its runner
@@ -166,37 +162,7 @@ pub async fn delete_download(
     Extension(ctx): Extension<SessionContext>,
     Path(version): Path<String>,
 ) -> Result<StatusCode, AppError> {
-    // The assignment gate lives here (not in `versions`) because
-    // `server_state` already imports `versions` — the reverse dependency
-    // would be a cycle.
-    //
-    // This gate plus `assign_version`'s runner-folder check is a
-    // non-atomic check-then-act on both sides: a concurrent
-    // `PUT /api/server/version` for this same version can pass its own
-    // folder check and write the assignment between our
-    // `assigned_version` read here and `delete_tarball` removing the
-    // files, leaving an assigned version without a runner folder.
-    // Accepted for a single-admin tool (the realistic concurrency is two
-    // browser tabs): reassigning or re-downloading recovers, and
-    // `assigned_version` tolerates the resulting stored state rather
-    // than failing on it.
-    let assigned = server_state::assigned_version(&state).await?;
-    if assigned.as_deref() == Some(version.as_str()) {
-        // Deleting the assigned version is doubly refused while the server
-        // is running: the error names the action to take first.
-        if state.services.server.is_busy() {
-            return Err(AppError::Conflict(
-                ErrorCode::ServerRunning,
-                format!("stop the server before deleting version '{version}'"),
-            ));
-        }
-        return Err(AppError::Conflict(
-            ErrorCode::VersionInUse,
-            format!("version '{version}' is the assigned server version"),
-        ));
-    }
-
-    versions::delete_tarball(&state, &version).await?;
+    versions::delete_tarball(&state.services.server, &version).await?;
     audit::record(
         &state.db,
         "version_delete",

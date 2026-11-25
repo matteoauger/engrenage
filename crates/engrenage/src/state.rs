@@ -1,16 +1,12 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context;
-use downloader::Downloader;
 use tokio::sync::watch;
 
 use bridge::session::Session;
 use bridge::status::StatusBridge;
-use gameserver::process::ServerStatus;
-
-use crate::lifecycle::ServerManager;
-use crate::lifecycle::spawn_session_supervisor;
 use db::Db;
+use gameserver::{GameServer, ServerStatus};
 
 /// Single-producer, many-consumer channel holding the current console
 /// session: engrenage lifecycle code produces (`start`/`restart` set a
@@ -99,17 +95,12 @@ impl Default for SessionSlot {
     }
 }
 
-/// Shared services that outlive individual requests: the version
-/// downloader, the game server process manager, the console session slot
-/// and the boot-level status broadcast. Grouped so callers that need only
-/// persistence (config + db) never have to see download or process
-/// machinery.
+/// Shared runtime services: the gameserver domain service and WebSocket
+/// session/status adapters.
 #[derive(Clone)]
 pub struct Services {
-    /// Version discovery + tarball downloads (see `versions`).
-    pub downloader: Arc<Downloader>,
-    /// The running game server process (see `lifecycle::server_manager`).
-    pub server: Arc<ServerManager>,
+    /// Version, installation, assignment, and process-lifecycle operations.
+    pub server: Arc<GameServer>,
     /// The current console session (`None` when no server session is open).
     pub session: SessionSlot,
     /// Boot-level status broadcast (see `bridge::status`): spawned once,
@@ -124,9 +115,6 @@ pub struct AppState {
     /// write path (see `config::ConfigStore`). Reads are cheap clones.
     pub config: Arc<config::ConfigStore>,
     pub db: Arc<Db>,
-    /// Downloader runtime settings (feed/CDN URLs, refresh cadence). Not
-    /// user-editable and outside the TOML model; tests inject a local mock.
-    pub downloader_settings: downloader::Settings,
     pub services: Arc<Services>,
 }
 
@@ -136,42 +124,58 @@ impl AppState {
         db: Db,
         downloader_settings: downloader::Settings,
     ) -> anyhow::Result<Self> {
-        // The shared downloader instance for all version work; an invalid
-        // `cdn_base_url` fails fast here so a broken setting can never boot.
-        let downloader = Downloader::new(
-            downloader_settings.clone(),
-            config_store.get().downloads_dir(),
-        )
-        .context("invalid downloader configuration")?;
+        let config = Arc::new(config_store);
+        let db = Arc::new(db);
+        let server = Arc::new(
+            GameServer::new(Arc::clone(&config), Arc::clone(&db), downloader_settings)
+                .context("building gameserver services")?,
+        );
 
-        let server = Arc::new(ServerManager::new());
-
-        // Boot-level status source: the bridge must stay engrenage-agnostic
-        // (no ManagerError), so manager failures map to `Unknown` inside
-        // the closure. One allocation; called from a single poll task.
+        // The bridge consumes protocol snapshots, not gameserver internals.
         let status_server = Arc::clone(&server);
-        let status_fn: Box<dyn Fn() -> ServerStatus + Send> =
-            Box::new(move || status_server.status().unwrap_or(ServerStatus::Unknown));
+        let status_fn: Box<dyn Fn() -> bridge::protocol::StatusMessage + Send> =
+            Box::new(move || {
+                let status = status_server.status().unwrap_or(ServerStatus::Unknown);
+                crate::server_status::to_message(&status)
+            });
         let status_bridge = Arc::new(StatusBridge::spawn(status_fn));
 
         let services = Arc::new(Services {
-            downloader: Arc::new(downloader),
             server,
             session: SessionSlot::new(),
             status_bridge,
         });
-        // External-exit supervisor: clears the session slot when the
-        // process dies without engrenage having stopped it (crash,
-        // console-typed stop). Boot-level, like the status bridge.
         spawn_session_supervisor(Arc::clone(&services));
 
         Ok(Self {
-            config: Arc::new(config_store),
-            db: Arc::new(db),
-            downloader_settings,
+            config,
+            db,
             services,
         })
     }
+}
+
+/// Clear the console session when the process exits outside an API stop.
+fn spawn_session_supervisor(services: Arc<Services>) {
+    const SUPERVISOR_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
+
+    let session = services.session.clone();
+    let server = Arc::clone(&services.server);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(SUPERVISOR_INTERVAL).await;
+            let Some(current) = session.current() else {
+                continue;
+            };
+            if matches!(
+                server.status(),
+                Ok(ServerStatus::Stopped | ServerStatus::Failed { .. })
+            ) && session.clear_if_current(&current)
+            {
+                tracing::debug!("session supervisor: server is gone, clearing session");
+            }
+        }
+    });
 }
 
 #[cfg(test)]

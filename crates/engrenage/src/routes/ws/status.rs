@@ -22,13 +22,10 @@ use axum::{
 use futures_util::StreamExt;
 use tokio::sync::broadcast;
 
-use bridge::protocol::{AutostartState, StatusMessage};
-use gameserver::process::ServerStatus;
-
-use crate::lifecycle::server_manager::AutostartOutcome;
-use crate::lifecycle::server_state;
 use crate::routes::ws::common::send_text;
 use crate::state::AppState;
+use bridge::protocol::StatusMessage;
+use gameserver::ServerStatus;
 
 /// `GET /api/server/ws/status` — WebSocket upgrade for the status stream.
 pub async fn handler(State(state): State<AppState>, ws: WebSocketUpgrade) -> Response {
@@ -118,12 +115,12 @@ async fn enriched_status(state: &AppState) -> StatusMessage {
         .server
         .status()
         .unwrap_or(ServerStatus::Unknown);
-    enrich_broadcast(StatusMessage::from(&status), state).await
+    enrich_broadcast(crate::server_status::to_message(&status), state).await
 }
 
 /// Fill the assignment/autostart extras of a supervisor-level message.
-/// The broadcast channel only ever carries plain supervisor conversions
-/// (`From<&ServerStatus>`), so overwriting the extras here is always a
+/// The broadcast channel only carries un-enriched status snapshots, so
+/// overwriting the extras here is always a
 /// fill, never a clobber of meaningful values.
 async fn enrich_broadcast(mut message: StatusMessage, state: &AppState) -> StatusMessage {
     // `StatusMessage` has a single variant, so this destructure is
@@ -137,16 +134,15 @@ async fn enrich_broadcast(mut message: StatusMessage, state: &AppState) -> Statu
 
     // An unreadable assignment reads as unassigned rather than failing
     // the stream: the next tick retries, and the state fields stay live.
-    *assigned_version = server_state::assigned_version(state).await.unwrap_or(None);
+    *assigned_version = state
+        .services
+        .server
+        .assigned_version()
+        .await
+        .unwrap_or(None);
 
     let outcome = state.services.server.autostart_outcome();
-    (*autostart, *autostart_message) = match outcome.as_ref() {
-        Some(AutostartOutcome::Started) => (Some(AutostartState::Started), None),
-        Some(AutostartOutcome::SkippedNoVersion) => (Some(AutostartState::SkippedNoVersion), None),
-        Some(AutostartOutcome::Failed { message }) => {
-            (Some(AutostartState::Failed), Some(message.clone()))
-        }
-        None => (Some(AutostartState::NotAttempted), None),
-    };
+    let (status, autostart_detail) = crate::server_status::autostart_outcome(outcome.as_ref());
+    (*autostart, *autostart_message) = (Some(status), autostart_detail);
     message
 }

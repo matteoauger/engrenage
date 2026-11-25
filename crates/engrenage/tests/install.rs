@@ -437,10 +437,10 @@ async fn startup_recovery_releases_stale_slots() {
         downloader::Settings::default(),
     )
     .unwrap();
-    engrenage::versions::recover_interrupted(&state)
+    gameserver::versions::recover_interrupted(&state.services.server)
         .await
         .unwrap();
-    engrenage::install::recover_interrupted(&state)
+    gameserver::install::recover_interrupted(&state.services.server)
         .await
         .unwrap();
 

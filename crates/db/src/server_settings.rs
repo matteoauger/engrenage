@@ -1,5 +1,5 @@
 //! Server settings repository: the single-row table holding which game
-//! version the (future) server lifecycle should run. The only module
+//! version the server lifecycle should run. The only module
 //! containing SQL for the settings domain (see `lib.rs` for the layout
 //! rules).
 //!

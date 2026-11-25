@@ -1,13 +1,7 @@
 //! Manager owning the running game server process.
 //!
-//! Sits between the routes and the `gameserver` crate: it owns the process
-//! slot, resolves the launch configuration from the application config and
-//! the currently assigned version, and exposes cheap status checks to the
-//! guards (assignment / deletion refuse while the server is busy).
-//!
-//! This is application wiring: it knows the engrenage config and the
-//! assigned-version state. The process control itself lives in the
-//! `gameserver` crate and must stay ignorant of all of it.
+//! Owns the child process and resolves launch configuration from the
+//! assigned, installed server version.
 
 use std::sync::Mutex as StdMutex;
 use std::sync::{
@@ -17,14 +11,42 @@ use std::sync::{
 use std::time::Duration;
 
 use downloader::GameVersion;
-use gameserver::config::ServerConfig as LaunchConfig;
-use gameserver::process::{ChildServerProcess, ServerProcess, ServerStatus};
+use system::config::ProcessConfig as LaunchConfig;
+use system::process::{ChildServerProcess, ProcessStatus};
 use tokio::sync::Mutex;
 
 use crate::install;
 use crate::lifecycle::error::ManagerError;
 use crate::lifecycle::server_state;
-use crate::state::AppState;
+use crate::state::GameServer;
+
+/// Lifecycle-level status exposed to the API and status stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerStatus {
+    /// No server process is active.
+    Stopped,
+    /// A server process is starting.
+    Starting,
+    /// A server process is running.
+    Running { pid: u32, uptime: Option<Duration> },
+    /// The server process exited unsuccessfully.
+    Failed { message: String },
+    /// A server shutdown has been requested.
+    Stopping,
+    /// No supervisor observation is available yet.
+    Unknown,
+}
+
+impl From<ProcessStatus> for ServerStatus {
+    fn from(status: ProcessStatus) -> Self {
+        match status {
+            ProcessStatus::Stopped => Self::Stopped,
+            ProcessStatus::Running { pid, uptime } => Self::Running { pid, uptime },
+            ProcessStatus::Failed { message } => Self::Failed { message },
+            ProcessStatus::Stopping => Self::Stopping,
+        }
+    }
+}
 
 pub struct ServerManager {
     /// The current process, or `None` before the first start. A finalized
@@ -169,7 +191,7 @@ impl ServerManager {
             Some(process) => {
                 // `poll_status` is the sync core of the async `status()` (no
                 // awaits): safe to run inline under a short-lived guard.
-                let status = process.poll_status()?;
+                let status: ServerStatus = process.poll_status()?.into();
                 self.cache_status(status.clone());
                 Ok(Some(status))
             }
@@ -269,14 +291,14 @@ impl ServerManager {
     /// The `Starting` phase is claimed before the async prelude and released
     /// on every exit path, so guards refuse concurrent assignment from the
     /// instant the operation begins — not only once it reaches the slot.
-    pub async fn start(self: Arc<Self>, state: &AppState) -> Result<(), ManagerError> {
+    pub async fn start(self: Arc<Self>, state: &GameServer) -> Result<(), ManagerError> {
         let config = resolve_launch_config(state);
         self.run_phased(Phase::Starting, config, async move |manager, config| {
             let mut slot = manager.lock_slot().await;
             // A finalized session is replaced; a live one is refused.
             if let Some(existing) = slot.as_mut() {
-                match existing.status().await? {
-                    ServerStatus::Stopped | ServerStatus::Failed { .. } => {}
+                match existing.status()? {
+                    ProcessStatus::Stopped | ProcessStatus::Failed { .. } => {}
                     _ => return Err(ManagerError::Running),
                 }
             }
@@ -337,24 +359,19 @@ impl ServerManager {
     /// The phase is claimed as `Stopping` for the whole locked section and
     /// moves to `Starting` for the spawn half, keeping status reads honest
     /// without ever blocking them.
-    pub async fn restart(self: Arc<Self>, state: &AppState) -> Result<(), ManagerError> {
+    pub async fn restart(self: Arc<Self>, state: &GameServer) -> Result<(), ManagerError> {
         let config = resolve_launch_config(state);
         self.run_phased(Phase::Stopping, config, async move |manager, config| {
             let mut slot = manager.lock_slot().await;
             let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
-            match process.status().await? {
-                ServerStatus::Running { .. } => {}
+            match process.status()? {
+                ProcessStatus::Running { .. } => {}
                 // Starting / stopping: refuse rather than race the phase.
-                ServerStatus::Starting | ServerStatus::Stopping => {
+                ProcessStatus::Stopping => {
                     return Err(ManagerError::Running);
                 }
-                ServerStatus::Stopped | ServerStatus::Failed { .. } => {
+                ProcessStatus::Stopped | ProcessStatus::Failed { .. } => {
                     return Err(ManagerError::NotRunning);
-                }
-                ServerStatus::Unknown => {
-                    return Err(ManagerError::Internal(anyhow::anyhow!(
-                        "supervisor state unknown"
-                    )));
                 }
             }
             process.stop().await?;
@@ -377,7 +394,7 @@ impl Default for ServerManager {
 /// Resolve the launch configuration from the application config and the
 /// currently assigned version. Fails when nothing is assigned or the runner
 /// folder is not on disk.
-async fn resolve_launch_config(state: &AppState) -> Result<LaunchConfig, ManagerError> {
+async fn resolve_launch_config(state: &GameServer) -> Result<LaunchConfig, ManagerError> {
     let version_name = server_state::assigned_version(state)
         .await?
         .ok_or(ManagerError::NotConfigured)?;
@@ -391,11 +408,11 @@ async fn resolve_launch_config(state: &AppState) -> Result<LaunchConfig, Manager
     Ok(build_launch_config(&config, &version))
 }
 
-fn build_launch_config(config: &crate::config::Config, version: &GameVersion) -> LaunchConfig {
+fn build_launch_config(config: &config::Config, version: &GameVersion) -> LaunchConfig {
     LaunchConfig {
         port: Some(config.server.port),
-        runner_dir: config.runner_folder(&version.name()).display().to_string(),
-        data_dir: config.server_data_dir().display().to_string(),
+        runner_dir: config.runner_folder(&version.name()),
+        data_dir: config.server_data_dir(),
         child_command: config.server.child_command.clone(),
         stop_timeout: Duration::from_secs(config.server.stop_timeout_secs),
     }

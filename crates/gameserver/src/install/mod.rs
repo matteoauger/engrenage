@@ -1,5 +1,5 @@
 //! Runner-folder extraction orchestration: turns a downloaded server
-//! tarball into `runners/<version>/` for the (future) server lifecycle.
+//! tarball into `runners/<version>/` for the server lifecycle.
 //!
 //! Mirrors `versions` (claim a lifecycle slot in the DB, run the work as
 //! a background task, record the outcome) but depends only on `config`
@@ -11,13 +11,13 @@
 pub mod error;
 pub mod state;
 
-use anyhow::Result;
 use downloader::GameVersion;
 
-use crate::config::Config;
-use crate::state::AppState;
+use config::Config;
 
-use self::error::{JobKind, StartJobError};
+use crate::state::GameServer;
+
+use self::error::{JobKind, RecoveryError, StartJobError};
 
 /// Whether `version` is extracted into its runner folder right now.
 pub fn installed_present(config: &Config, version: &GameVersion) -> bool {
@@ -29,7 +29,7 @@ pub fn installed_present(config: &Config, version: &GameVersion) -> bool {
 /// reads as installed without running again (the row is reconciled to
 /// `done`), and the freshly downloaded tarball is consumed right away —
 /// the folder is the product, the archive is never double-stored.
-pub async fn start_install(state: &AppState, version_name: &str) -> Result<(), StartJobError> {
+pub async fn start_install(state: &GameServer, version_name: &str) -> Result<(), StartJobError> {
     let version = GameVersion::parse(version_name)
         .ok_or_else(|| StartJobError::InvalidVersion(version_name.to_owned()))?;
     let config = state.config.get();
@@ -63,7 +63,7 @@ pub async fn start_install(state: &AppState, version_name: &str) -> Result<(), S
 /// atomically into the runner folder, record the outcome, then consume
 /// the tarball either way — the folder is the product; a failed
 /// extraction leaves only the failed row (repair = re-download).
-async fn run_install(state: AppState, version: GameVersion, name: String) {
+async fn run_install(state: GameServer, version: GameVersion, name: String) {
     if let Err(err) = state::mark_running(&state, &name).await {
         tracing::warn!(error = ?err, version = %name, "could not mark installation running");
     }
@@ -116,7 +116,7 @@ async fn consume_tarball(config: &Config, version: &GameVersion) {
 /// Startup recovery: installations can only be leftovers from a previous
 /// process, so mark their rows failed (re-claimable) and sweep the temp
 /// directories of interrupted extractions.
-pub async fn recover_interrupted(state: &AppState) -> Result<u64> {
+pub async fn recover_interrupted(state: &GameServer) -> Result<u64, RecoveryError> {
     let reset = state::reset_stale(state).await?;
     if reset > 0 {
         tracing::warn!(count = reset, "marked interrupted installations as failed");
@@ -128,7 +128,7 @@ pub async fn recover_interrupted(state: &AppState) -> Result<u64> {
 /// Remove leftover extraction temp dirs (`runners/.tmp-…`) from a
 /// previous process. They hold partial extractions whose rename never
 /// happened; re-downloading the version is the way to re-create them.
-async fn sweep_temp_dirs(config: &Config) -> Result<()> {
+async fn sweep_temp_dirs(config: &Config) -> Result<(), RecoveryError> {
     let dir = config.runners_dir();
     if !dir.is_dir() {
         return Ok(());

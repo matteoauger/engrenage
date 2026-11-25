@@ -1,10 +1,10 @@
+mod api_errors;
 pub mod auth;
 pub mod error;
-pub mod install;
 pub mod lifecycle;
 pub mod routes;
+mod server_status;
 pub mod state;
-pub mod versions;
 
 /// Re-export of the `config` crate as a module so `engrenage::config::…`
 /// paths (crate code and integration tests) keep resolving unchanged.
@@ -83,14 +83,14 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     // Queued/running downloads and installations can only be leftovers
     // from a previous process; release their slots before anything can
     // claim them.
-    versions::recover_interrupted(&state)
+    gameserver::versions::recover_interrupted(&state.services.server)
         .await
         .context("recovering interrupted downloads")?;
-    install::recover_interrupted(&state)
+    gameserver::install::recover_interrupted(&state.services.server)
         .await
         .context("recovering interrupted installations")?;
 
-    versions::spawn_refresh_loop(state.clone());
+    gameserver::versions::spawn_refresh_loop((*state.services.server).clone());
 
     // Boot-time autostart of the assigned game server (`[server]
     // autostart_gameserver`), fire-and-forget: a slow or failing start
@@ -120,7 +120,7 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
     let stop_task = tokio::spawn(async move {
         stop_shutdown.await;
         tracing::info!("stopping the game server");
-        match Arc::clone(&services.server).stop().await {
+        match services.server.stop().await {
             Err(ManagerError::NotRunning) => tracing::debug!("game server was not running"),
             Err(err) => tracing::warn!("game server stop failed: {err}"),
             _ => tracing::info!("game server stopped"),

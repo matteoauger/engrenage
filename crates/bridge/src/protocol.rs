@@ -6,10 +6,9 @@
 //! which frames the WebSocket messages.
 
 /// The supervisor state of the game server process, as reported on the
-/// status channel. Mirrors [`gameserver::process::ServerStatus`] minus the
-/// payload details (uptime is a separate field, failure detail goes into
-/// `detail`).
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+/// status channel. Uptime is a separate field, and failure detail goes into
+/// `detail`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServerState {
     /// The server is not running.
@@ -48,8 +47,7 @@ pub enum AutostartState {
 /// every observed state or pid change.
 ///
 /// The assignment/autostart extras are populated by the engrenage status
-/// stream (they are manager-level facts, not supervisor facts); a plain
-/// `From<&ServerStatus>` conversion leaves them out.
+/// stream (they are manager-level facts, not supervisor facts).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(
     tag = "type",

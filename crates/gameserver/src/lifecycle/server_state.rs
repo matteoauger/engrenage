@@ -1,5 +1,5 @@
-//! Assigned server game version: which extracted runner folder the
-//! (future) server lifecycle should run.
+//! Assigned server game version: which extracted runner folder the server
+//! lifecycle should run.
 //!
 //! Sits between the routes and the stores: `db::server_settings` persists
 //! the choice, `versions::state` knows the feed-discovered versions and
@@ -8,15 +8,16 @@
 use db::DbError;
 use downloader::GameVersion;
 
-use crate::db::server_settings;
 use crate::install;
 use crate::lifecycle::error::AssignError;
-use crate::state::AppState;
+use crate::state::GameServer;
+
+use db::server_settings;
 
 /// The currently assigned version, or `None`. A stored name that no longer
 /// parses is treated (and logged) as unassigned — the key is only written
 /// through `assign_version`, so this is defense against out-of-band edits.
-pub async fn assigned_version(state: &AppState) -> Result<Option<String>, DbError> {
+pub async fn assigned_version(state: &GameServer) -> Result<Option<String>, DbError> {
     let Some(name) = server_settings::current_version(&state.db).await? else {
         return Ok(None);
     };
@@ -31,7 +32,7 @@ pub async fn assigned_version(state: &AppState) -> Result<Option<String>, DbErro
 /// name. Refuses anything that is not a known game version with its
 /// runner folder on disk right now (extraction happens when the tarball
 /// is downloaded, so a version without a folder is not usable yet).
-pub async fn assign_version(state: &AppState, version_name: &str) -> Result<String, AssignError> {
+pub async fn assign_version(state: &GameServer, version_name: &str) -> Result<String, AssignError> {
     let version = GameVersion::parse(version_name)
         .ok_or_else(|| AssignError::Invalid(version_name.to_owned()))?;
 
@@ -58,11 +59,12 @@ pub async fn assign_version(state: &AppState, version_name: &str) -> Result<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
+    use config::{Config, ConfigStore};
     use db::game_versions;
     use std::path::PathBuf;
+    use std::sync::Arc;
 
-    fn test_state() -> (AppState, PathBuf) {
+    fn test_state() -> (GameServer, PathBuf) {
         // An atomic counter keeps parallel test runs off the same temp
         // path (timestamps would collide within the same millisecond).
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -72,14 +74,14 @@ mod tests {
             std::process::id()
         ));
         std::fs::create_dir_all(&data_dir).unwrap();
-        let db = crate::db::Db::open(&data_dir.join("engrenage.db")).unwrap();
+        let db = db::Db::open(&data_dir.join("engrenage.db")).unwrap();
         let config = Config {
             data_dir: data_dir.clone(),
             ..Config::default()
         };
-        let state = AppState::new(
-            config::ConfigStore::from_config(config),
-            db,
+        let state = GameServer::new(
+            Arc::new(ConfigStore::from_config(config)),
+            Arc::new(db),
             downloader::Settings::default(),
         )
         .unwrap();

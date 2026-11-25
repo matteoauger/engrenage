@@ -201,7 +201,6 @@ dependencies = [
 name = "bridge"
 version = "0.1.0"
 dependencies = [
- "gameserver",
  "libc",
  "serde",
  "serde_json",
@@ -491,6 +490,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "system",
  "tar",
  "tempfile",
  "thiserror",
@@ -643,8 +643,11 @@ dependencies = [
 name = "gameserver"
 version = "0.1.0"
 dependencies = [
- "libc",
- "nix",
+ "anyhow",
+ "config",
+ "db",
+ "downloader",
+ "system",
  "tempfile",
  "thiserror",
  "tokio",
@@ -1783,6 +1786,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "system"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "nix",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

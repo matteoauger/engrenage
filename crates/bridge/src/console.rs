@@ -2,7 +2,7 @@
 //! history and broadcasts live output chunks.
 //!
 //! The file `<data_dir>/Logs/manager-console.out` is the single source for
-//! both history and live output (written by `gameserver`, recreated at each
+//! both history and live output (written by `system`, recreated at each
 //! start). The bridge stays dumb about session semantics: it follows the
 //! file, resets on truncation or recreation, and decodes bytes to lossy
 //! UTF-8 — the session-slot meaning lives one level up in engrenage.
@@ -149,7 +149,7 @@ impl ConsoleBridge {
     pub fn spawn(log_path: PathBuf) -> Result<Self, BridgeError> {
         // Pair the offset with the identity of the file it is read from: a
         // later poll observing a different identity (the capture file
-        // recreated by `gameserver` for a new session) resets instead of
+        // recreated by `system` for a new session) resets instead of
         // reading at a stale offset. Identity and bytes come from the *same*
         // descriptor, so a recreation cannot slip between two path-based
         // calls and pair a stale offset with fresh content.

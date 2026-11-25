@@ -17,66 +17,14 @@ use serde_json::json;
 use crate::auth::session::SessionContext;
 use crate::error::AppError;
 use crate::lifecycle::error::ManagerError;
-use crate::lifecycle::server_state;
 use crate::state::AppState;
+use bridge::protocol::{AutostartState, ServerState, StatusMessage};
 use db::audit;
-use gameserver::process::ServerStatus;
-
-use crate::lifecycle::server_manager::AutostartOutcome;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssignInput {
     pub version: String,
-}
-
-/// The lifecycle state, serialized lowercase to match the client contract.
-#[derive(Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ServerState {
-    Stopped,
-    Starting,
-    Running,
-    Stopping,
-    Failed,
-    Unknown,
-}
-
-impl From<&ServerStatus> for ServerState {
-    fn from(status: &ServerStatus) -> Self {
-        match status {
-            ServerStatus::Stopped => ServerState::Stopped,
-            ServerStatus::Starting => ServerState::Starting,
-            ServerStatus::Running { .. } => ServerState::Running,
-            ServerStatus::Stopping => ServerState::Stopping,
-            ServerStatus::Failed { .. } => ServerState::Failed,
-            ServerStatus::Unknown => ServerState::Unknown,
-        }
-    }
-}
-
-/// The boot-time autostart outcome, serialized as stable snake_case
-/// codes. `not_attempted` covers both "flag off" and "has not run yet".
-#[derive(Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AutostartState {
-    NotAttempted,
-    Started,
-    SkippedNoVersion,
-    Failed,
-}
-
-impl AutostartState {
-    /// Map the manager's outcome (`None` = not attempted) onto the
-    /// serialized state plus the failure message, when there is one.
-    fn from_outcome(outcome: Option<&AutostartOutcome>) -> (Self, Option<String>) {
-        match outcome {
-            Some(AutostartOutcome::Started) => (Self::Started, None),
-            Some(AutostartOutcome::SkippedNoVersion) => (Self::SkippedNoVersion, None),
-            Some(AutostartOutcome::Failed { message }) => (Self::Failed, Some(message.clone())),
-            None => (Self::NotAttempted, None),
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -96,19 +44,18 @@ pub struct ServerStatusResponse {
 impl ServerStatusResponse {
     fn build(state: &AppState, assigned_version: Option<String>) -> Result<Self, ManagerError> {
         let status = state.services.server.status()?;
-        let (pid, uptime_ms, detail) = match &status {
-            ServerStatus::Running { pid, uptime } => (
-                Some(*pid),
-                uptime.map(|uptime| uptime.as_millis() as u64),
-                None,
-            ),
-            ServerStatus::Failed { message } => (None, None, Some(message.clone())),
-            _ => (None, None, None),
-        };
+        let StatusMessage::Status {
+            state: status,
+            pid,
+            uptime_ms,
+            detail,
+            ..
+        } = crate::server_status::to_message(&status);
         let outcome = state.services.server.autostart_outcome();
-        let (autostart, autostart_message) = AutostartState::from_outcome(outcome.as_ref());
+        let (autostart, autostart_message) =
+            crate::server_status::autostart_outcome(outcome.as_ref());
         Ok(Self {
-            state: ServerState::from(&status),
+            state: status,
             assigned_version,
             pid,
             uptime_ms,
@@ -128,7 +75,7 @@ pub async fn start(
     crate::lifecycle::start_and_seed(&state).await?;
 
     audit::record(&state.db, "server_start", &ctx.username, None).await;
-    let assigned_version = server_state::assigned_version(&state).await?;
+    let assigned_version = state.services.server.assigned_version().await?;
     let response = ServerStatusResponse::build(&state, assigned_version)?;
     Ok(Json(response))
 }
@@ -141,7 +88,7 @@ pub async fn stop(
     crate::lifecycle::stop_and_clear(&state).await?;
 
     audit::record(&state.db, "server_stop", &ctx.username, None).await;
-    let assigned_version = server_state::assigned_version(&state).await?;
+    let assigned_version = state.services.server.assigned_version().await?;
     let response = ServerStatusResponse::build(&state, assigned_version)?;
     Ok(Json(response))
 }
@@ -155,7 +102,7 @@ pub async fn restart(
     crate::lifecycle::restart_and_seed(&state).await?;
 
     audit::record(&state.db, "server_restart", &ctx.username, None).await;
-    let assigned_version = server_state::assigned_version(&state).await?;
+    let assigned_version = state.services.server.assigned_version().await?;
     let response = ServerStatusResponse::build(&state, assigned_version)?;
     Ok(Json(response))
 }
@@ -164,7 +111,7 @@ pub async fn restart(
 pub async fn get_assigned_version(
     State(state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let version = server_state::assigned_version(&state).await?;
+    let version = state.services.server.assigned_version().await?;
     Ok(Json(json!({ "version": version })))
 }
 
@@ -177,7 +124,7 @@ pub async fn assign_version(
     Extension(ctx): Extension<SessionContext>,
     Json(input): Json<AssignInput>,
 ) -> Result<Response, AppError> {
-    let name = server_state::assign_version(&state, &input.version).await?;
+    let name = state.services.server.assign_version(&input.version).await?;
 
     audit::record(
         &state.db,

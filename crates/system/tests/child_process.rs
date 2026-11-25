@@ -1,14 +1,14 @@
 //! Integration tests for `ChildServerProcess`, run against the fake Vintage
 //! Story server fixture (`scripts/fixtures/fake-vs-server.sh`).
 
-use gameserver::config::ServerConfig;
-use gameserver::error::ServerError;
-use gameserver::process::{ChildServerProcess, ServerProcess, ServerStatus};
 use nix::sys::signal;
 use nix::unistd::Pid;
 use std::os::fd::{AsFd, AsRawFd};
 use std::path::Path;
 use std::time::{Duration, Instant};
+use system::config::ProcessConfig;
+use system::error::ProcessError;
+use system::process::{ChildServerProcess, ProcessStatus};
 use tempfile::TempDir;
 
 const FIXTURE: &str = concat!(
@@ -21,11 +21,11 @@ fn test_config(
     tmp: &TempDir,
     child_command: Option<Vec<String>>,
     stop_timeout: Duration,
-) -> ServerConfig {
-    ServerConfig {
+) -> ProcessConfig {
+    ProcessConfig {
         port: Some(42420),
-        runner_dir: tmp.path().join("runners").display().to_string(),
-        data_dir: tmp.path().join("data").display().to_string(),
+        runner_dir: tmp.path().join("runners"),
+        data_dir: tmp.path().join("data"),
         stop_timeout,
         child_command,
     }
@@ -47,12 +47,12 @@ fn make_server(mode: Option<&str>, stop_timeout: Duration) -> (TempDir, ChildSer
 
 async fn wait_for_status(
     process: &mut ChildServerProcess,
-    target: &dyn Fn(&ServerStatus) -> bool,
+    target: &dyn Fn(&ProcessStatus) -> bool,
     timeout: Duration,
-) -> ServerStatus {
+) -> ProcessStatus {
     let deadline = Instant::now() + timeout;
     loop {
-        let status = process.status().await.expect("status");
+        let status = process.status().expect("status");
         if target(&status) {
             return status;
         }
@@ -64,8 +64,8 @@ async fn wait_for_status(
     }
 }
 
-fn assert_running(status: &ServerStatus) -> bool {
-    matches!(status, ServerStatus::Running { .. })
+fn assert_running(status: &ProcessStatus) -> bool {
+    matches!(status, ProcessStatus::Running { .. })
 }
 
 /// Waits until the fixture log contains `needle`.
@@ -104,7 +104,7 @@ async fn started_server_should_report_running() {
     process.start().await.expect("start");
 
     let status = wait_for_status(&mut process, &assert_running, Duration::from_secs(2)).await;
-    let ServerStatus::Running { pid, .. } = status else {
+    let ProcessStatus::Running { pid, .. } = status else {
         panic!("expected Running, got {status:?}")
     };
     assert!(pid > 0);
@@ -144,11 +144,11 @@ async fn stop_should_be_graceful_and_clear_state() {
         "graceful stop must not wait for the deadline, took {elapsed:?}"
     );
 
+    assert!(matches!(process.status().unwrap(), ProcessStatus::Stopped));
     assert!(matches!(
-        process.status().await.unwrap(),
-        ServerStatus::Stopped
+        process.stop().await,
+        Err(ProcessError::NotRunning)
     ));
-    assert!(matches!(process.stop().await, Err(ServerError::NotRunning)));
 }
 
 #[tokio::test]
@@ -173,7 +173,7 @@ async fn missing_runner_should_be_rejected() {
 
     assert!(matches!(
         process.start().await,
-        Err(ServerError::RunnerNotFound)
+        Err(ProcessError::RunnerNotFound)
     ));
 }
 
@@ -187,11 +187,11 @@ async fn status_should_report_failed_when_child_exits_unexpectedly() {
 
     let status = wait_for_status(
         &mut process,
-        &|s| matches!(s, ServerStatus::Failed { .. }),
+        &|s| matches!(s, ProcessStatus::Failed { .. }),
         Duration::from_secs(2),
     )
     .await;
-    let ServerStatus::Failed { message } = status else {
+    let ProcessStatus::Failed { message } = status else {
         panic!("expected Failed, got {status:?}")
     };
     assert!(message.contains("exit code"));
@@ -217,10 +217,7 @@ async fn graceful_stop_should_escalate_to_sigkill_past_stop_timeout() {
         "escalation must use the configured timeout, not the old 20s, took {elapsed:?}"
     );
 
-    assert!(matches!(
-        process.status().await.unwrap(),
-        ServerStatus::Stopped
-    ));
+    assert!(matches!(process.status().unwrap(), ProcessStatus::Stopped));
 }
 
 /// The file identity the console bridge compares across polls (see
@@ -292,7 +289,7 @@ async fn double_start_should_be_rejected() {
 
     assert!(matches!(
         process.start().await,
-        Err(ServerError::AlreadyRunning)
+        Err(ProcessError::AlreadyRunning)
     ));
 
     process.stop().await.expect("stop");
@@ -309,13 +306,16 @@ async fn typed_stop_command_should_converge_to_stopped() {
     process.send_command("/stop").await.expect("send");
     wait_for_status(
         &mut process,
-        &|s| matches!(s, ServerStatus::Stopped),
+        &|s| matches!(s, ProcessStatus::Stopped),
         Duration::from_secs(3),
     )
     .await;
 
     // The observed exit finalized the session state: no child handle left.
-    assert!(matches!(process.stop().await, Err(ServerError::NotRunning)));
+    assert!(matches!(
+        process.stop().await,
+        Err(ProcessError::NotRunning)
+    ));
 }
 
 /// A console-typed /stop (terminal passthrough) marks the stopping phase
@@ -336,19 +336,22 @@ async fn console_typed_stop_should_report_stopping_and_converge_to_stopped() {
     // takes ~300ms to exit, so `Stopping` is observable.
     wait_for_status(
         &mut process,
-        &|s| matches!(s, ServerStatus::Stopping),
+        &|s| matches!(s, ProcessStatus::Stopping),
         Duration::from_secs(2),
     )
     .await;
     wait_for_status(
         &mut process,
-        &|s| matches!(s, ServerStatus::Stopped),
+        &|s| matches!(s, ProcessStatus::Stopped),
         Duration::from_secs(3),
     )
     .await;
 
     // The observed exit finalized the session state: no child handle left.
-    assert!(matches!(process.stop().await, Err(ServerError::NotRunning)));
+    assert!(matches!(
+        process.stop().await,
+        Err(ProcessError::NotRunning)
+    ));
 }
 
 /// A broken stdin pipe must surface as the typed `Io` variant, not a
@@ -369,7 +372,7 @@ async fn send_command_should_propagate_io_error_as_io_variant() {
 
     assert!(matches!(
         process.send_command("/stop").await,
-        Err(ServerError::Io(_))
+        Err(ProcessError::Io(_))
     ));
 }
 
@@ -392,8 +395,8 @@ async fn failed_send_command_should_not_report_stopping() {
     // The process is alive, so status keeps reporting running.
     wait_for_status(&mut process, &assert_running, Duration::from_secs(2)).await;
     assert!(matches!(
-        process.status().await.unwrap(),
-        ServerStatus::Running { .. }
+        process.status().unwrap(),
+        ProcessStatus::Running { .. }
     ));
 
     process.stop().await.expect("stop");
@@ -419,8 +422,8 @@ async fn failed_console_write_should_not_report_stopping() {
     // The process is alive, so status keeps reporting running.
     wait_for_status(&mut process, &assert_running, Duration::from_secs(2)).await;
     assert!(matches!(
-        process.status().await.unwrap(),
-        ServerStatus::Running { .. }
+        process.status().unwrap(),
+        ProcessStatus::Running { .. }
     ));
 
     process.stop().await.expect("stop");
@@ -432,14 +435,14 @@ async fn commands_should_be_guarded() {
 
     assert!(matches!(
         process.send_command("/help").await,
-        Err(ServerError::NotRunning)
+        Err(ProcessError::NotRunning)
     ));
 
     process.start().await.expect("start");
     wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
     assert!(matches!(
         process.send_command("").await,
-        Err(ServerError::CommandError(_))
+        Err(ProcessError::CommandError(_))
     ));
 
     process.stop().await.expect("stop");
@@ -453,8 +456,8 @@ async fn drop_should_kill_a_live_child() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
     process.start().await.expect("start");
     wait_until_ready(tmp.path().join("data").as_path(), Duration::from_secs(3)).await;
-    let status = process.status().await.expect("status");
-    let ServerStatus::Running { pid, .. } = status else {
+    let status = process.status().expect("status");
+    let ProcessStatus::Running { pid, .. } = status else {
         panic!("expected Running, got {status:?}")
     };
 

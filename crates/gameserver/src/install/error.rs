@@ -1,12 +1,22 @@
-//! Errors of the installation feature, mapped to HTTP status by the routes.
+//! Errors produced by server-version installation workflows.
 //!
 //! Also hosts [`StartJobError`], shared by both background acquisition
 //! jobs (download and extraction): the type lives here because `versions`
 //! already depends on `install`, keeping every cross-module import in the
 //! existing dependency direction.
 
-use crate::error::{AppError, ErrorCode};
 use db::DbError;
+
+/// Failure while recovering interrupted installation work at boot.
+#[derive(Debug, thiserror::Error)]
+pub enum RecoveryError {
+    /// SQLite could not reset stale installation rows.
+    #[error(transparent)]
+    Persistence(#[from] DbError),
+    /// A leftover temporary extraction directory could not be inspected.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
 
 /// Which acquisition job a shared error refers to; selects the client
 /// error code (`download_already_running` vs `install_already_running`).
@@ -26,7 +36,7 @@ impl std::fmt::Display for JobKind {
 }
 
 /// Why starting a background acquisition job (download or extraction)
-/// failed; mapped to HTTP status by the routes.
+/// failed.
 #[derive(Debug, thiserror::Error)]
 pub enum StartJobError {
     #[error("invalid version '{0}'")]
@@ -36,24 +46,4 @@ pub enum StartJobError {
     /// Persistence failure (SQLite errors, corrupt state column).
     #[error(transparent)]
     Internal(#[from] DbError),
-}
-
-impl From<StartJobError> for AppError {
-    fn from(err: StartJobError) -> Self {
-        match err {
-            StartJobError::InvalidVersion(name) => AppError::BadRequest(
-                ErrorCode::InvalidVersion,
-                format!("invalid version '{name}'"),
-            ),
-            StartJobError::AlreadyRunning(JobKind::Download) => AppError::Conflict(
-                ErrorCode::DownloadAlreadyRunning,
-                "download already queued or running".to_owned(),
-            ),
-            StartJobError::AlreadyRunning(JobKind::Install) => AppError::Conflict(
-                ErrorCode::InstallAlreadyRunning,
-                "installation already queued or running".to_owned(),
-            ),
-            StartJobError::Internal(err) => AppError::Internal(err.into()),
-        }
-    }
 }

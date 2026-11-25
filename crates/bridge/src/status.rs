@@ -1,16 +1,14 @@
-//! `StatusBridge`: polls the server status and broadcasts it on change.
+//! `StatusBridge`: polls status snapshots and broadcasts changed snapshots.
 //!
 //! Boot-level singleton: spawned once at boot and running for the process
 //! lifetime, independent of any session — clients can connect before any
-//! server start. The status source is a boxed closure returning a plain
-//! [`ServerStatus`] (not `Result`): the bridge must not know engrenage's
-//! error types, so engrenage maps its failures to `ServerStatus::Unknown`
-//! inside the closure. One allocation at boot; boxing is fine here since a
-//! generic parameter would infect every downstream type for zero gain.
+//! server start. The status source is a boxed closure returning a protocol
+//! snapshot, keeping the bridge independent of server-service types and
+//! errors. One allocation at boot; boxing avoids propagating a generic
+//! closure parameter through the app state.
 
 use std::time::Duration;
 
-use gameserver::process::ServerStatus;
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 
@@ -35,13 +33,13 @@ pub struct StatusBridge {
 }
 
 impl StatusBridge {
-    /// Spawns the status bridge around the given status source.
+    /// Spawns the status bridge around the given status snapshot source.
     ///
-    /// The closure must be cheap and non-blocking —
-    /// `ServerManager::status()` guarantees that (a `try_lock` + `try_wait`).
+    /// The closure must be cheap and non-blocking. The caller maps failures
+    /// to an `Unknown` status snapshot.
     /// Must be called with a tokio runtime available (it spawns the poll
     /// task).
-    pub fn spawn(status_fn: Box<dyn Fn() -> ServerStatus + Send>) -> Self {
+    pub fn spawn(status_fn: Box<dyn Fn() -> StatusMessage + Send>) -> Self {
         let (tx, _rx) = broadcast::channel(STATUS_CHANNEL_SIZE);
         let cancel = CancellationToken::new();
         let task = tokio::spawn(poll_task(status_fn, tx.clone(), cancel.clone()));
@@ -72,7 +70,7 @@ impl Drop for StatusBridge {
 /// excluded from change detection (clients tick it locally from the
 /// snapshot value).
 async fn poll_task(
-    status_fn: Box<dyn Fn() -> ServerStatus + Send>,
+    status_fn: Box<dyn Fn() -> StatusMessage + Send>,
     tx: broadcast::Sender<StatusMessage>,
     cancel: CancellationToken,
 ) {
@@ -87,7 +85,7 @@ async fn poll_task(
         let status = status_fn();
         let key = BroadcastKey::of(&status);
         if last_key.as_ref() != Some(&key) {
-            let _ = tx.send(StatusMessage::from(&status));
+            let _ = tx.send(status);
             last_key = Some(key);
         }
     }
@@ -95,50 +93,14 @@ async fn poll_task(
 
 /// Everything broadcast-worthy about a status, with uptime stripped out.
 #[derive(Debug, PartialEq, Eq)]
-struct BroadcastKey(u8, Option<u32>, Option<String>);
+struct BroadcastKey(ServerState, Option<u32>, Option<String>);
 
 impl BroadcastKey {
-    fn of(status: &ServerStatus) -> Self {
-        match status {
-            ServerStatus::Stopped => Self(0, None, None),
-            ServerStatus::Starting => Self(1, None, None),
-            ServerStatus::Running { pid, .. } => Self(2, Some(*pid), None),
-            ServerStatus::Stopping => Self(3, None, None),
-            ServerStatus::Failed { message } => Self(4, None, Some(message.clone())),
-            ServerStatus::Unknown => Self(5, None, None),
-        }
-    }
-}
-
-impl From<&ServerStatus> for StatusMessage {
-    fn from(status: &ServerStatus) -> Self {
-        let (state, pid, uptime_ms, detail) = match status {
-            ServerStatus::Stopped => (ServerState::Stopped, None, None, None),
-            ServerStatus::Starting => (ServerState::Starting, None, None, None),
-            ServerStatus::Running { pid, uptime } => (
-                ServerState::Running,
-                Some(*pid),
-                uptime.map(|d| d.as_millis() as u64),
-                None,
-            ),
-            ServerStatus::Stopping => (ServerState::Stopping, None, None, None),
-            ServerStatus::Failed { message } => {
-                (ServerState::Failed, None, None, Some(message.clone()))
-            }
-            ServerStatus::Unknown => (ServerState::Unknown, None, None, None),
-        };
-
-        StatusMessage::Status {
-            state,
-            pid,
-            uptime_ms,
-            detail,
-            // Supervisor-level conversions stay assignment-agnostic: the
-            // engrenage status stream populates the extras.
-            assigned_version: None,
-            autostart: None,
-            autostart_message: None,
-        }
+    fn of(message: &StatusMessage) -> Self {
+        let StatusMessage::Status {
+            state, pid, detail, ..
+        } = message;
+        Self(state.clone(), *pid, detail.clone())
     }
 }
 
@@ -156,13 +118,21 @@ mod tests {
     /// Builds a fake status source: 0 → stopped, any other value → running
     /// with that value as pid and a frozen uptime (excluded from change
     /// detection, so it must not trigger broadcasts).
-    fn status_source(counter: Arc<AtomicU32>) -> Box<dyn Fn() -> ServerStatus + Send> {
-        Box::new(move || match counter.load(Ordering::SeqCst) {
-            0 => ServerStatus::Stopped,
-            pid => ServerStatus::Running {
+    fn status_source(counter: Arc<AtomicU32>) -> Box<dyn Fn() -> StatusMessage + Send> {
+        Box::new(move || {
+            let (state, pid, uptime_ms) = match counter.load(Ordering::SeqCst) {
+                0 => (ServerState::Stopped, None, None),
+                pid => (ServerState::Running, Some(pid), Some(100)),
+            };
+            StatusMessage::Status {
+                state,
                 pid,
-                uptime: Some(Duration::from_millis(100)),
-            },
+                uptime_ms,
+                detail: None,
+                assigned_version: None,
+                autostart: None,
+                autostart_message: None,
+            }
         })
     }
 
@@ -215,7 +185,7 @@ mod tests {
     /// uptime locally from the snapshot value.
     #[tokio::test]
     async fn status_bridge_should_not_broadcast_when_unchanged() {
-        let bridge = StatusBridge::spawn(Box::new(|| ServerStatus::Stopped));
+        let bridge = StatusBridge::spawn(status_source(Arc::new(AtomicU32::new(0))));
         let mut receiver = bridge.subscribe();
 
         // Setup: the first poll broadcasts the initial state.

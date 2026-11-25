@@ -24,6 +24,7 @@ config = { path = "../config" }
 downloader = { path = "../downloader" }
 gameserver = { path = "../gameserver" }
 bridge = { path = "../bridge" }
+system = { path = "../system" }
 
 [dev-dependencies]
 flate2 = "1"

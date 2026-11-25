@@ -13,14 +13,13 @@ pub mod state;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use anyhow::Result;
 use downloader::GameVersion;
 
 use crate::install;
 use crate::install::error::{JobKind, StartJobError};
-use crate::state::AppState;
+use crate::state::GameServer;
 
-use self::error::DeleteTarballError;
+use self::error::{DeleteTarballError, RefreshError};
 
 /// Progress rows are persisted at most once per this many bytes.
 const PROGRESS_CHUNK: u64 = 1_000_000;
@@ -35,7 +34,7 @@ fn should_report_progress(previous: u64, bytes: u64) -> bool {
 }
 
 /// Whether the tarball for `version` is already on disk.
-pub fn tarball_present(config: &crate::config::Config, version: &GameVersion) -> bool {
+pub fn tarball_present(config: &config::Config, version: &GameVersion) -> bool {
     config
         .downloads_dir()
         .join(version.server_filename())
@@ -47,8 +46,13 @@ pub fn tarball_present(config: &crate::config::Config, version: &GameVersion) ->
 ///
 /// Feed failures are fatal for the refresh; the loop logs them and retries
 /// on the next tick.
-pub async fn refresh(state: &AppState) -> Result<usize> {
-    let versions = state.services.downloader.refresh_versions().await?;
+pub async fn refresh(state: &GameServer) -> Result<usize, RefreshError> {
+    let versions = state
+        .services
+        .downloader
+        .refresh_versions()
+        .await
+        .map_err(RefreshError::Downloader)?;
 
     state::record_feed_versions(state, &versions).await?;
 
@@ -58,16 +62,25 @@ pub async fn refresh(state: &AppState) -> Result<usize> {
 
 /// Remove a downloaded tarball *together with* its runner folder and
 /// both lifecycle rows, so the version reads as neither downloaded nor
-/// installed. The caller (route) is responsible for refusing the
-/// assigned version.
+/// installed. Assignment and active-server guards are part of this service's
+/// deletion policy.
 pub async fn delete_tarball(
-    state: &AppState,
+    state: &GameServer,
     version_name: &str,
 ) -> Result<(), DeleteTarballError> {
     let version = GameVersion::parse(version_name)
         .ok_or_else(|| DeleteTarballError::InvalidVersion(version_name.to_owned()))?;
+    let name = version.name();
 
-    let row = state::find_download(state, &version.name())
+    let assigned = crate::lifecycle::server_state::assigned_version(state).await?;
+    if assigned.as_deref() == Some(name.as_str()) {
+        if state.services.server.is_busy() {
+            return Err(DeleteTarballError::ServerRunning(name));
+        }
+        return Err(DeleteTarballError::VersionInUse(name));
+    }
+
+    let row = state::find_download(state, &name)
         .await?
         .ok_or(DeleteTarballError::NotFound)?;
 
@@ -77,7 +90,7 @@ pub async fn delete_tarball(
 
     // Refuse while an extraction of this version is in flight too: it
     // would recreate the runner folder after the cascade removed it.
-    if let Some(install_row) = install::state::find_installation(state, &version.name()).await?
+    if let Some(install_row) = install::state::find_installation(state, &name).await?
         && install_row.state.is_in_flight()
     {
         return Err(DeleteTarballError::InFlight);
@@ -94,24 +107,24 @@ pub async fn delete_tarball(
     {
         return Err(err.into());
     }
-    state::delete_download_row(state, &version.name()).await?;
+    state::delete_download_row(state, &name).await?;
 
     // Cascade to the runner side. Both halves tolerate absence: the row
     // and the folder are deleted state, not sources of truth.
-    install::state::delete_installation(state, &version.name()).await?;
-    let folder = state.config.get().runner_folder(&version.name());
+    install::state::delete_installation(state, &name).await?;
+    let folder = state.config.get().runner_folder(&name);
     if let Err(err) = tokio::fs::remove_dir_all(&folder).await
         && err.kind() != std::io::ErrorKind::NotFound
     {
         return Err(err.into());
     }
 
-    tracing::info!(version = %version.name(), "downloaded tarball and runner folder deleted");
+    tracing::info!(version = %name, "downloaded tarball and runner folder deleted");
     Ok(())
 }
 
 /// Claim the download slot for a version and start the background task.
-pub async fn start_download(state: &AppState, version_name: &str) -> Result<(), StartJobError> {
+pub async fn start_download(state: &GameServer, version_name: &str) -> Result<(), StartJobError> {
     let version = GameVersion::parse(version_name)
         .ok_or_else(|| StartJobError::InvalidVersion(version_name.to_owned()))?;
 
@@ -139,7 +152,7 @@ pub async fn start_download(state: &AppState, version_name: &str) -> Result<(), 
 
 /// The background half of a download: mark running, stream with throttled
 /// progress updates, record the outcome. Runs as its own task.
-async fn run_download(state: AppState, version: GameVersion, name: String) {
+async fn run_download(state: GameServer, version: GameVersion, name: String) {
     if let Err(err) = state::mark_download_running(&state, &name).await {
         tracing::warn!(error = ?err, version = %name, "could not mark download running");
     }
@@ -229,7 +242,7 @@ async fn run_download(state: AppState, version: GameVersion, name: String) {
 
 /// Startup recovery: downloads can only be leftovers from a previous
 /// process, so mark them failed (and therefore re-claimable).
-pub async fn recover_interrupted(state: &AppState) -> Result<u64> {
+pub async fn recover_interrupted(state: &GameServer) -> Result<u64, db::DbError> {
     let reset = state::reset_stale_downloads(state).await?;
     if reset > 0 {
         tracing::warn!(count = reset, "marked interrupted downloads as failed");
@@ -239,7 +252,7 @@ pub async fn recover_interrupted(state: &AppState) -> Result<u64> {
 
 /// Periodic feed refresh loop; `refresh_interval_secs == 0` disables the
 /// ticker (the startup refresh still runs).
-pub fn spawn_refresh_loop(state: AppState) {
+pub fn spawn_refresh_loop(state: GameServer) {
     let interval = state.downloader_settings.refresh_interval_secs;
     tokio::spawn(async move {
         let _ = refresh(&state).await.inspect_err(|err| {

@@ -1,11 +1,8 @@
-//! Errors of the server crate: process control and console commands.
-//! The `Display` messages are the canonical English texts; the dashboard
-//! maps the variants to HTTP status (see
-//! `crates/engrenage/src/vsserver/error.rs`).
+//! Errors produced by operating-system process control.
 
 /// Represents an error regarding server running.
 #[derive(Debug, thiserror::Error)]
-pub enum ServerError {
+pub enum ProcessError {
     /// Indicates that no runner (i.e server executable) was found.
     #[error("runner executable not found")]
     RunnerNotFound,
