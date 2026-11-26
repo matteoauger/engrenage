@@ -22,16 +22,13 @@ fn temp_db_path(label: &str) -> std::path::PathBuf {
 /// Highest schema version a fully-migrated database carries.
 const CURRENT_VERSION: i64 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
-async fn schema_version(db: &Db) -> i64 {
-    db.with_conn(|conn| {
-        conn.query_row(
-            "SELECT COALESCE(MAX(version), 0) FROM schema_version",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(Into::into)
-    })
-    .await
+fn schema_version(path: &std::path::Path) -> i64 {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_version",
+        [],
+        |row| row.get(0),
+    )
     .unwrap()
 }
 
@@ -70,7 +67,7 @@ async fn fresh_database_applies_all_migrations() {
     let path = temp_db_path("fresh");
     let db = Db::open(&path).unwrap();
 
-    assert_eq!(schema_version(&db).await, CURRENT_VERSION);
+    assert_eq!(schema_version(&path), CURRENT_VERSION);
     // Migration 3's table is reachable and empty through its repository.
     assert_eq!(server_settings::current_version(&db).await.unwrap(), None);
 
@@ -90,7 +87,7 @@ async fn reopening_is_idempotent_and_preserves_data() {
 
     // Re-open: no migration re-runs, no error, data intact.
     let db = Db::open(&path).unwrap();
-    assert_eq!(schema_version(&db).await, CURRENT_VERSION);
+    assert_eq!(schema_version(&path), CURRENT_VERSION);
     assert_eq!(
         server_settings::current_version(&db).await.unwrap(),
         Some("1.22.7".to_owned())
@@ -106,7 +103,7 @@ async fn pre_v3_database_upgrades_and_preserves_rows() {
 
     let db = Db::open(&path).unwrap();
 
-    assert_eq!(schema_version(&db).await, CURRENT_VERSION);
+    assert_eq!(schema_version(&path), CURRENT_VERSION);
     // Pre-existing rows survive; the fresh migration-3 table starts empty.
     let versions = game_versions::list_versions(&db).await.unwrap();
     assert_eq!(versions.len(), 1);

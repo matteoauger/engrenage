@@ -151,7 +151,7 @@ async fn patch_persists_to_the_config_file() {
     // The audit row records both changed values.
     let row: String = app
         .db
-        .with_conn(|conn| {
+        .with_conn_for_test(|conn| {
             Ok(conn.query_row(
                 "SELECT detail FROM audit_log WHERE event = ?1",
                 ["settings_update"],
@@ -291,7 +291,7 @@ async fn patch_records_an_audit_row() {
 
     let row: String = app
         .db
-        .with_conn(|conn| {
+        .with_conn_for_test(|conn| {
             Ok(conn.query_row(
                 "SELECT username || '|' || detail FROM audit_log WHERE event = ?1",
                 ["settings_update"],

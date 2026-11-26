@@ -123,7 +123,7 @@ pub async fn app_with_session(
 pub async fn seed_admin_and_login(app: &TestApp) -> String {
     let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
     let db = app.db.clone();
-    db.with_conn(move |conn| {
+    db.with_conn_for_test(move |conn| {
         conn.execute(
             "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
              VALUES ('admin', ?1, 0, 0)",
@@ -228,7 +228,7 @@ pub async fn ws_next_text(ws: &mut WsStream) -> Option<String> {
 /// `child_command`, so the folder does not need a real executable.
 pub async fn assign_version(app: &TestApp, cookie: &str, version: &str) {
     app.db
-        .with_conn({
+        .with_conn_for_test({
             let version = version.to_owned();
             move |conn| {
                 conn.execute(

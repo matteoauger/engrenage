@@ -814,7 +814,7 @@ async fn refresh_with_unreachable_feed_is_internal_error() {
         let app = test_app_with_config(config, downloader);
         let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
         let db = app.db.clone();
-        db.with_conn(move |conn| {
+        db.with_conn_for_test(move |conn| {
             conn.execute(
                 "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
                  VALUES ('admin', ?1, 0, 0)",

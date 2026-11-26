@@ -27,6 +27,7 @@ bridge = { path = "../bridge" }
 system = { path = "../system" }
 
 [dev-dependencies]
+db = { path = "../db", features = ["test-support"] }
 flate2 = "1"
 tar = "0.4"
 tempfile = "3"

@@ -137,7 +137,7 @@ async fn wait_for_install_terminal(app: &TestApp, cookie: &str, version: &str) {
 async fn assign_audit_rows(app: &TestApp, version: &str) -> i64 {
     let db = app.db.clone();
     let version = version.to_owned();
-    db.with_conn(move |conn| {
+    db.with_conn_for_test(move |conn| {
         conn.query_row(
             "SELECT COUNT(*) FROM audit_log WHERE event = 'version_assign' AND detail = ?1",
             [&version],
@@ -207,7 +207,7 @@ async fn assign_overwrites_previous_assignment() {
 
     let db = app.db.clone();
     let rows: i64 = db
-        .with_conn(|conn| {
+        .with_conn_for_test(|conn| {
             conn.query_row("SELECT COUNT(*) FROM server_settings", [], |row| row.get(0))
                 .map_err(Into::into)
         })

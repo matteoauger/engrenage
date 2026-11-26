@@ -81,7 +81,7 @@ async fn login_success_sets_cookie_and_flags_password_change() {
     let app = test_app();
     let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
     let db = app.db.clone();
-    db.with_conn(move |conn| {
+    db.with_conn_for_test(move |conn| {
         conn.execute(
             "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
              VALUES ('admin', ?1, 1, 0)",
@@ -116,7 +116,7 @@ async fn me_works_with_valid_session() {
     let app = test_app();
     let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
     let db = app.db.clone();
-    db.with_conn(move |conn| {
+    db.with_conn_for_test(move |conn| {
         conn.execute(
             "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
              VALUES ('admin', ?1, 0, 0)",
@@ -157,7 +157,7 @@ async fn change_password_clears_flag_and_revokes_other_sessions() {
     let app = test_app();
     let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
     let db = app.db.clone();
-    db.with_conn(move |conn| {
+    db.with_conn_for_test(move |conn| {
         conn.execute(
             "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
              VALUES ('admin', ?1, 1, 0)",
@@ -236,7 +236,7 @@ async fn logout_invalidates_session() {
     let app = test_app();
     let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
     let db = app.db.clone();
-    db.with_conn(move |conn| {
+    db.with_conn_for_test(move |conn| {
         conn.execute(
             "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
              VALUES ('admin', ?1, 0, 0)",
@@ -288,7 +288,7 @@ async fn bootstrap_creates_admin_exactly_once() {
 
     let count = app
         .db
-        .with_conn(|conn| {
+        .with_conn_for_test(|conn| {
             Ok(conn.query_row("SELECT COUNT(*) FROM accounts", [], |row| {
                 row.get::<_, i64>(0)
             })?)
@@ -303,7 +303,7 @@ async fn change_password_rejects_common_passwords() {
     let app = test_app();
     let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
     let db = app.db.clone();
-    db.with_conn(move |conn| {
+    db.with_conn_for_test(move |conn| {
         conn.execute(
             "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
              VALUES ('admin', ?1, 1, 0)",
@@ -365,7 +365,7 @@ async fn login_rejects_oversized_username_without_audit_write() {
     // The rejection must happen before any audit write lands.
     let audit_rows = app
         .db
-        .with_conn(|conn| {
+        .with_conn_for_test(|conn| {
             Ok(conn.query_row(
                 "SELECT COUNT(*) FROM audit_log WHERE username = ?1",
                 [long_username],

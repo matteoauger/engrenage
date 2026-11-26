@@ -175,7 +175,7 @@ async fn assign_while_running_is_rejected() {
     wait_for_state(&app, &cookie, "running", 40).await;
 
     app.db
-        .with_conn(|conn| {
+        .with_conn_for_test(|conn| {
             conn.execute(
                 "INSERT OR IGNORE INTO game_versions (name, channel, source, discovered_at)
                  VALUES ('1.22.0', 'stable', 'manual', 0)",
@@ -238,7 +238,7 @@ async fn lifecycle_actions_are_audited() {
 
     let rows: Vec<(String, String)> = app
         .db
-        .with_conn(|conn| {
+        .with_conn_for_test(|conn| {
             let mut stmt =
                 conn.prepare("SELECT event, username FROM audit_log WHERE event LIKE 'server_%'")?;
             let rows = stmt
@@ -373,7 +373,7 @@ async fn session_slot_should_clear_when_status_reports_stopped_or_failed() {
 /// COALESCEd: the audit table allows NULL usernames and details).
 async fn audit_rows(app: &TestApp, event: &str) -> Vec<String> {
     app.db
-        .with_conn({
+        .with_conn_for_test({
             let event = event.to_owned();
             move |conn| {
                 let mut rows = Vec::new();
@@ -462,7 +462,7 @@ async fn autostart_with_a_missing_runner_folder_fails() {
     // Seed the assignment directly (the API refuses versions whose
     // runner folder is not on disk) without creating the folder.
     app.db
-        .with_conn(|conn| {
+        .with_conn_for_test(|conn| {
             conn.execute(
                 "INSERT OR IGNORE INTO game_versions (name, channel, source, discovered_at)
                  VALUES ('1.22.7', 'stable', 'manual', 0)",

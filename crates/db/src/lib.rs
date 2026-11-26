@@ -74,7 +74,28 @@ impl Db {
     }
 
     /// Run a closure with the connection on a blocking thread.
-    pub async fn with_conn<T, F>(&self, f: F) -> Result<T, DbError>
+    pub(crate) async fn with_conn<T, F>(&self, f: F) -> Result<T, DbError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T, DbError> + Send + 'static,
+    {
+        self.run_with_conn(f).await
+    }
+
+    /// Run a raw database closure from integration tests that seed or inspect
+    /// persistence state. This API is available only with the
+    /// `test-support` feature; production code should use typed repositories.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub async fn with_conn_for_test<T, F>(&self, f: F) -> Result<T, DbError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T, DbError> + Send + 'static,
+    {
+        self.run_with_conn(f).await
+    }
+
+    async fn run_with_conn<T, F>(&self, f: F) -> Result<T, DbError>
     where
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T, DbError> + Send + 'static,
