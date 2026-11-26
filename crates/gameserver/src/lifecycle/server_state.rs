@@ -36,6 +36,8 @@ pub async fn assign_version(state: &GameServer, version_name: &str) -> Result<St
     let version = GameVersion::parse(version_name)
         .ok_or_else(|| AssignError::Invalid(version_name.to_owned()))?;
 
+    let _coordination = state.lock_version_state().await;
+
     let known = crate::versions::state::find_version(state, &version.name()).await?;
     if known.is_none() {
         return Err(AssignError::Unknown(version.name()));
@@ -64,6 +66,11 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
+    const FAKE_SERVER: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scripts/fixtures/fake-vs-server.sh"
+    );
+
     fn test_state() -> (GameServer, PathBuf) {
         // An atomic counter keeps parallel test runs off the same temp
         // path (timestamps would collide within the same millisecond).
@@ -85,6 +92,14 @@ mod tests {
             downloader::Settings::default(),
         )
         .unwrap();
+        (state, data_dir)
+    }
+
+    fn test_state_with_server() -> (GameServer, PathBuf) {
+        let (state, data_dir) = test_state();
+        let mut config = state.config.get();
+        config.server.child_command = Some(vec![FAKE_SERVER.to_owned()]);
+        state.config.set(config).unwrap();
         (state, data_dir)
     }
 
@@ -187,6 +202,61 @@ mod tests {
             assigned_version(&state).await.unwrap(),
             Some("1.22.7".to_owned())
         );
+    }
+
+    #[tokio::test]
+    async fn start_and_assignment_share_version_coordination() {
+        let (state, data_dir) = test_state_with_server();
+        for version in ["1.22.7", "1.22.0"] {
+            game_versions::insert_version_if_absent(
+                &state.db,
+                version.to_owned(),
+                "stable".to_owned(),
+                "manual".to_owned(),
+            )
+            .await
+            .unwrap();
+            std::fs::create_dir_all(data_dir.join("runners").join(version)).unwrap();
+        }
+        server_settings::assign(&state.db, "1.22.7".to_owned())
+            .await
+            .unwrap();
+
+        // Hold the shared gate so start claims its phase and queues first.
+        // The assignment then queues behind the launch configuration read.
+        let gate = state.lock_version_state().await;
+        let start_state = state.clone();
+        let start = tokio::spawn(async move { start_state.start().await });
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            while !state.is_busy() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("start should claim its phase before waiting for the gate");
+
+        let assign_state = state.clone();
+        let (queued_tx, queued_rx) = tokio::sync::oneshot::channel();
+        let assign = tokio::spawn(async move {
+            let _ = queued_tx.send(());
+            assign_version(&assign_state, "1.22.0").await
+        });
+        queued_rx.await.unwrap();
+        tokio::task::yield_now().await;
+        drop(gate);
+
+        tokio::time::timeout(std::time::Duration::from_secs(5), start)
+            .await
+            .expect("start should complete")
+            .unwrap()
+            .unwrap();
+        assert!(matches!(assign.await.unwrap(), Err(AssignError::Running)));
+        assert_eq!(
+            assigned_version(&state).await.unwrap(),
+            Some("1.22.7".to_owned())
+        );
+
+        state.stop().await.unwrap();
     }
 
     /// A downloaded tarball alone does not pass the gate: extraction

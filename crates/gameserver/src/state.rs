@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use downloader::Downloader;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::lifecycle::ServerManager;
 
@@ -13,6 +14,10 @@ pub struct GameServer {
     pub(crate) db: Arc<db::Db>,
     pub(crate) downloader_settings: downloader::Settings,
     pub(crate) services: Services,
+    /// Serializes version mutations with launch configuration resolution.
+    /// Shared across cloned service handles and never held while the child
+    /// process itself is starting or stopping.
+    coordination: Arc<Mutex<()>>,
 }
 
 #[derive(Clone)]
@@ -39,7 +44,14 @@ impl GameServer {
                 downloader: Arc::new(downloader),
                 server: Arc::new(ServerManager::new()),
             },
+            coordination: Arc::new(Mutex::new(())),
         })
+    }
+
+    /// Exclusively coordinate operations that inspect or mutate version
+    /// assignment, acquisition, installation, or deletion state.
+    pub(crate) async fn lock_version_state(&self) -> OwnedMutexGuard<()> {
+        Arc::clone(&self.coordination).lock_owned().await
     }
 
     /// The server's current process/lifecycle status.

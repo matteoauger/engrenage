@@ -72,6 +72,8 @@ pub async fn delete_tarball(
         .ok_or_else(|| DeleteTarballError::InvalidVersion(version_name.to_owned()))?;
     let name = version.name();
 
+    let _coordination = state.lock_version_state().await;
+
     let assigned = crate::lifecycle::server_state::assigned_version(state).await?;
     if assigned.as_deref() == Some(name.as_str()) {
         if state.services.server.is_busy() {
@@ -127,6 +129,8 @@ pub async fn delete_tarball(
 pub async fn start_download(state: &GameServer, version_name: &str) -> Result<(), StartJobError> {
     let version = GameVersion::parse(version_name)
         .ok_or_else(|| StartJobError::InvalidVersion(version_name.to_owned()))?;
+
+    let _coordination = state.lock_version_state().await;
 
     // The FK on `downloads` needs the version row; manual requests keep
     // their own source and never overwrite a known version's source.
@@ -200,6 +204,10 @@ async fn run_download(state: GameServer, version: GameVersion, name: String) {
                 tracing::warn!(version = %name, "progress writer task failed: {join_err}");
             }
 
+            // Keep deletion out of the short terminal transition and the
+            // automatic extraction claim: it otherwise could remove the
+            // completed archive between these two lifecycle rows.
+            let _coordination = state.lock_version_state().await;
             if let Err(err) =
                 state::mark_download_done(&state, &name, record.bytes as i64, record.sha256).await
             {
@@ -211,7 +219,7 @@ async fn run_download(state: GameServer, version: GameVersion, name: String) {
             // tarball goes straight into its runner folder. A failure to
             // *start* the job is logged but does not fail the download —
             // the install lifecycle reports progress independently.
-            if let Err(err) = install::start_install(&state, &name).await {
+            if let Err(err) = install::start_install_under_gate(&state, &name).await {
                 match err {
                     StartJobError::AlreadyRunning(JobKind::Install) => {
                         tracing::debug!(version = %name, "installation already in flight");
@@ -230,6 +238,7 @@ async fn run_download(state: GameServer, version: GameVersion, name: String) {
                 tracing::warn!(version = %name, "progress writer task failed: {join_err}");
             }
 
+            let _coordination = state.lock_version_state().await;
             let message = format!("{err:#}");
             if let Err(mark_err) = state::mark_download_failed(&state, &name, message.clone()).await
             {

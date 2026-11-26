@@ -292,7 +292,14 @@ impl ServerManager {
     /// on every exit path, so guards refuse concurrent assignment from the
     /// instant the operation begins — not only once it reaches the slot.
     pub async fn start(self: Arc<Self>, state: &GameServer) -> Result<(), ManagerError> {
-        let config = resolve_launch_config(state);
+        // Claim the lifecycle phase before waiting on version coordination:
+        // assignments and deletions that arrive after this point must see
+        // the start as in flight. Once the gate is held, the resolved
+        // version cannot be changed or removed before configuration is read.
+        let config = async {
+            let _coordination = state.lock_version_state().await;
+            resolve_launch_config(state).await
+        };
         self.run_phased(Phase::Starting, config, async move |manager, config| {
             let mut slot = manager.lock_slot().await;
             // A finalized session is replaced; a live one is refused.
@@ -360,7 +367,10 @@ impl ServerManager {
     /// moves to `Starting` for the spawn half, keeping status reads honest
     /// without ever blocking them.
     pub async fn restart(self: Arc<Self>, state: &GameServer) -> Result<(), ManagerError> {
-        let config = resolve_launch_config(state);
+        let config = async {
+            let _coordination = state.lock_version_state().await;
+            resolve_launch_config(state).await
+        };
         self.run_phased(Phase::Stopping, config, async move |manager, config| {
             let mut slot = manager.lock_slot().await;
             let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;

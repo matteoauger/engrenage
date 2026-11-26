@@ -32,6 +32,17 @@ pub fn installed_present(config: &Config, version: &GameVersion) -> bool {
 /// `done`), and the freshly downloaded tarball is consumed right away —
 /// the folder is the product, the archive is never double-stored.
 pub async fn start_install(state: &GameServer, version_name: &str) -> Result<(), StartJobError> {
+    let _coordination = state.lock_version_state().await;
+    start_install_under_gate(state, version_name).await
+}
+
+/// Start extraction while the caller holds the shared version-state gate.
+/// The download worker uses this to make the download-done → install-claim
+/// handoff indivisible with respect to deletion.
+pub(crate) async fn start_install_under_gate(
+    state: &GameServer,
+    version_name: &str,
+) -> Result<(), StartJobError> {
     let version = GameVersion::parse(version_name)
         .ok_or_else(|| StartJobError::InvalidVersion(version_name.to_owned()))?;
     let config = state.config.get();
@@ -73,7 +84,9 @@ async fn run_install(state: GameServer, version: GameVersion, name: String) {
     let config = state.config.get();
     let tarball = config.downloads_dir().join(version.server_filename());
     let dest = config.runner_folder(&version.name());
-    match downloader::extract_tar_gz(&tarball, &dest).await {
+    let extraction = downloader::extract_tar_gz(&tarball, &dest).await;
+    let _coordination = state.lock_version_state().await;
+    match extraction {
         Ok(extracted) => {
             if let Err(err) = state::mark_done(&state, &name, extracted.bytes as i64).await {
                 tracing::warn!(error = ?err, version = %name, "could not mark installation done");
