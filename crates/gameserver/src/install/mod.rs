@@ -17,7 +17,9 @@ use config::Config;
 
 use crate::state::GameServer;
 
-use self::error::{JobKind, RecoveryError, StartJobError};
+use crate::jobs::{JobKind, StartJobError};
+
+use self::error::RecoveryError;
 
 /// Whether `version` is extracted into its runner folder right now.
 pub fn installed_present(config: &Config, version: &GameVersion) -> bool {

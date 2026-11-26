@@ -5,6 +5,7 @@
 //! operating-system process control lives in `system`.
 
 pub mod install;
+pub mod jobs;
 pub mod lifecycle;
 pub mod state;
 pub mod versions;

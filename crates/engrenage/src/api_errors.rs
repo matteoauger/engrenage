@@ -84,9 +84,9 @@ impl From<gameserver::lifecycle::error::AssignError> for AppError {
     }
 }
 
-impl From<gameserver::install::error::StartJobError> for AppError {
-    fn from(err: gameserver::install::error::StartJobError) -> Self {
-        use gameserver::install::error::{JobKind, StartJobError};
+impl From<gameserver::jobs::StartJobError> for AppError {
+    fn from(err: gameserver::jobs::StartJobError) -> Self {
+        use gameserver::jobs::{JobKind, StartJobError};
 
         match err {
             StartJobError::InvalidVersion(name) => AppError::BadRequest(

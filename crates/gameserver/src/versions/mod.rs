@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use downloader::GameVersion;
 
 use crate::install;
-use crate::install::error::{JobKind, StartJobError};
+use crate::jobs::{JobKind, StartJobError};
 use crate::state::GameServer;
 
 use self::error::{DeleteTarballError, RefreshError};

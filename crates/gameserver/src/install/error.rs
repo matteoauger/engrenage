@@ -7,6 +7,8 @@
 
 use db::DbError;
 
+pub use crate::jobs::{JobKind, StartJobError};
+
 /// Failure while recovering interrupted installation work at boot.
 #[derive(Debug, thiserror::Error)]
 pub enum RecoveryError {
@@ -16,34 +18,4 @@ pub enum RecoveryError {
     /// A leftover temporary extraction directory could not be inspected.
     #[error(transparent)]
     Io(#[from] std::io::Error),
-}
-
-/// Which acquisition job a shared error refers to; selects the client
-/// error code (`download_already_running` vs `install_already_running`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum JobKind {
-    Download,
-    Install,
-}
-
-impl std::fmt::Display for JobKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            JobKind::Download => "download",
-            JobKind::Install => "installation",
-        })
-    }
-}
-
-/// Why starting a background acquisition job (download or extraction)
-/// failed.
-#[derive(Debug, thiserror::Error)]
-pub enum StartJobError {
-    #[error("invalid version '{0}'")]
-    InvalidVersion(String),
-    #[error("{0} already queued or running")]
-    AlreadyRunning(JobKind),
-    /// Persistence failure (SQLite errors, corrupt state column).
-    #[error(transparent)]
-    Internal(#[from] DbError),
 }
