@@ -82,44 +82,50 @@ pub async fn delete_tarball(
         return Err(DeleteTarballError::VersionInUse(name));
     }
 
-    let row = state::find_download(state, &name)
-        .await?
-        .ok_or(DeleteTarballError::NotFound)?;
-
-    if row.state.is_in_flight() {
+    let download = state::find_download(state, &name).await?;
+    if download
+        .as_ref()
+        .is_some_and(|row| row.state.is_in_flight())
+    {
         return Err(DeleteTarballError::InFlight);
     }
 
     // Refuse while an extraction of this version is in flight too: it
     // would recreate the runner folder after the cascade removed it.
-    if let Some(install_row) = install::state::find_installation(state, &name).await?
+    let installation = install::state::find_installation(state, &name).await?;
+    if let Some(install_row) = installation.as_ref()
         && install_row.state.is_in_flight()
     {
         return Err(DeleteTarballError::InFlight);
     }
 
-    let tarball = state
-        .config
-        .get()
-        .downloads_dir()
-        .join(version.server_filename());
-    // A vanished file is not an error: the row is what needs cleaning up.
+    let config = state.config.get();
+    let tarball = config.downloads_dir().join(version.server_filename());
+    let folder = config.runner_folder(&name);
+    let tarball_exists = tokio::fs::try_exists(&tarball).await?;
+    let folder_exists = tokio::fs::try_exists(&folder).await?;
+    if download.is_none() && installation.is_none() && !tarball_exists && !folder_exists {
+        return Err(DeleteTarballError::NotFound);
+    }
+
+    // Remove filesystem artifacts before lifecycle rows. If an I/O failure
+    // occurs, the rows remain as evidence that a later delete can retry.
     if let Err(err) = tokio::fs::remove_file(&tarball).await
         && err.kind() != std::io::ErrorKind::NotFound
     {
         return Err(err.into());
     }
-    state::delete_download_row(state, &name).await?;
-
-    // Cascade to the runner side. Both halves tolerate absence: the row
-    // and the folder are deleted state, not sources of truth.
-    install::state::delete_installation(state, &name).await?;
-    let folder = state.config.get().runner_folder(&name);
     if let Err(err) = tokio::fs::remove_dir_all(&folder).await
         && err.kind() != std::io::ErrorKind::NotFound
     {
         return Err(err.into());
     }
+
+    // Rows are removed only after both filesystem operations succeed.
+    // Repository deletes tolerate a row already removed by an earlier
+    // partial attempt.
+    state::delete_download_row(state, &name).await?;
+    install::state::delete_installation(state, &name).await?;
 
     tracing::info!(version = %name, "downloaded tarball and runner folder deleted");
     Ok(())

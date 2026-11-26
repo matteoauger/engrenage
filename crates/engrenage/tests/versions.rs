@@ -464,6 +464,32 @@ async fn delete_tarball_resets_version_to_not_downloaded() {
 }
 
 #[tokio::test]
+async fn delete_tarball_retries_after_download_row_was_removed() {
+    let (app, cookie) = app_with_session(mock_upstream().await).await;
+    download_to_done(&app, &cookie, "1.22.7").await;
+    wait_for_install_terminal(&app, &cookie, "1.22.7").await;
+    let folder = app.data_dir.join("runners/1.22.7");
+    assert!(folder.exists());
+
+    // Simulate an earlier delete attempt that removed the download row but
+    // failed before removing the installation row and runner folder.
+    engrenage::db::game_versions::delete_download(&app.db, "1.22.7".to_owned())
+        .await
+        .unwrap();
+
+    let response = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert!(!folder.exists());
+}
+
+#[tokio::test]
 async fn delete_tarball_of_assigned_version_is_conflict() {
     let (app, cookie) = app_with_session(mock_upstream().await).await;
     download_to_done(&app, &cookie, "1.22.7").await;
