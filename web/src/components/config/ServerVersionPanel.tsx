@@ -1,20 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleArrowUp } from '@fortawesome/free-solid-svg-icons'
 
 import { apiGet, apiPost, apiPut } from '../../api/client'
 import { endpoints } from '../../api/endpoints'
-import type { AssignedVersionResponse, VersionsResponse } from '../../api/types'
+import type {
+    AssignedVersionResponse,
+    VersionJobState,
+    VersionsResponse,
+} from '../../api/types'
 import { localizeKnownApiError } from '../../api/errors'
 import { compareVersionNames } from '../../lib/version'
-import type { Channel } from '../../lib/channels'
+import { useVersionSelection } from '../../hooks/useVersionSelection'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../toast'
 import { ChannelSelect } from './ChannelSelect'
 import { VersionSelect } from './VersionSelect'
 import { Panel } from '../ui/Panel'
+import { ConfigQueryState } from './ConfigQueryState'
 
 /**
  * Server version management: pick a channel and a version, download it
@@ -40,11 +45,7 @@ export function ServerVersionPanel() {
     const { push } = useToast()
     const queryClient = useQueryClient()
 
-    const [channelOverride, setChannelOverride] = useState<Channel | null>(null)
-    const [versionOverride, setVersionOverride] = useState<string | null>(null)
     const [confirmDowngrade, setConfirmDowngrade] = useState(false)
-    const [savePending, setSavePending] = useState(false)
-    const [downloadPending, setDownloadPending] = useState(false)
 
     const assignedQuery = useQuery({
         queryKey: ['server-version'],
@@ -73,26 +74,9 @@ export function ServerVersionPanel() {
     })
 
     const versions = versionsQuery.data?.versions ?? []
-    const assignedRow = assigned
-        ? versions.find((version) => version.name === assigned)
-        : undefined
-
-    const channel =
-        channelOverride ??
-        (assignedRow?.channel as Channel | undefined) ??
-        'stable'
-    // Effective selection, newest-first: an explicit user choice, else the
-    // assigned version, else the channel's newest version (which is what a
-    // native select displays anyway — the state must agree with it).
-    const newestInChannel =
-        versions.find((version) => version.channel === channel)?.name ?? null
-    const selectedVersion = versionOverride ?? assigned ?? newestInChannel
-    const channelVersions = versions.filter(
-        (version) => version.channel === channel
-    )
-    const selected = versions.find(
-        (version) => version.name === selectedVersion
-    )
+    const selection = useVersionSelection(versions, assigned)
+    const { assignedRow, channel, channelVersions, selected, selectedVersion } =
+        selection
     const download = selected?.download
     const install = selected?.install
     const isDownloading =
@@ -125,7 +109,7 @@ export function ServerVersionPanel() {
     // Toast when a download of the selected version transitions from
     // in-flight to a terminal state. A ref supplies the transition edge;
     // reloads mid-download start from a clean slate (no toast).
-    const lastDownloadState = useRef<string | null>(null)
+    const lastDownloadState = useRef<VersionJobState | null>(null)
     useEffect(() => {
         const state = download?.state ?? null
         if (state === lastDownloadState.current) return
@@ -153,7 +137,7 @@ export function ServerVersionPanel() {
     }, [download, selectedVersion, push, t])
 
     // Same transition pattern for the install (extraction) lifecycle.
-    const lastInstallState = useRef<string | null>(null)
+    const lastInstallState = useRef<VersionJobState | null>(null)
     useEffect(() => {
         const state = install?.state ?? null
         if (state === lastInstallState.current) return
@@ -178,33 +162,44 @@ export function ServerVersionPanel() {
         }
     }, [install, selectedVersion, push, t])
 
-    function onChannelChange(next: Channel) {
-        setChannelOverride(next)
-        // Link the version dropdown to the channel: preselect its newest
-        // version (the API returns versions newest-first).
-        const newest = versions.find((version) => version.channel === next)
-        setVersionOverride(newest?.name ?? null)
-    }
-
-    async function startDownload() {
-        if (!selectedVersion) return
-        setDownloadPending(true)
-        try {
-            await apiPost(endpoints.versions.download(selectedVersion), {})
-            // The download row is inserted synchronously server-side; a
-            // refetch picks it up so the button locks on `queued` at once.
-            await queryClient.invalidateQueries({ queryKey: ['versions'] })
-        } catch (err) {
+    const downloadMutation = useMutation({
+        mutationFn: (version: string) =>
+            apiPost(endpoints.versions.download(version), {}),
+        onSuccess: () =>
+            queryClient.invalidateQueries({ queryKey: ['versions'] }),
+        onError: (err, version) =>
             push({
                 variant: 'error',
-                title: t('config.downloadErrorToast', {
-                    version: selectedVersion,
-                }),
+                title: t('config.downloadErrorToast', { version }),
                 detail: localizeKnownApiError(t, err),
+            }),
+    })
+
+    const assignMutation = useMutation({
+        mutationFn: (version: string) =>
+            apiPut(endpoints.server.assignedVersion, { version }),
+        onSuccess: async (_response, version) => {
+            push({
+                variant: 'success',
+                title: t('config.saveSuccessToast', { version }),
             })
-        } finally {
-            setDownloadPending(false)
-        }
+            await Promise.all([
+                queryClient.invalidateQueries({
+                    queryKey: ['server-version'],
+                }),
+                queryClient.invalidateQueries({ queryKey: ['versions'] }),
+            ])
+        },
+        onError: (err) =>
+            push({
+                variant: 'error',
+                title: t('config.saveErrorToast'),
+                detail: localizeKnownApiError(t, err),
+            }),
+    })
+
+    function startDownload() {
+        if (selectedVersion) downloadMutation.mutate(selectedVersion)
     }
 
     function save() {
@@ -224,42 +219,21 @@ export function ServerVersionPanel() {
      */
     function cancelDialog() {
         setConfirmDowngrade(false)
-        setChannelOverride(null)
-        setVersionOverride(null)
+        selection.reset()
     }
 
-    async function assign() {
+    function assign() {
         if (!selectedVersion) return
         // Both dialog paths (confirm and the direct save) must close it.
         setConfirmDowngrade(false)
-        setSavePending(true)
-        try {
-            await apiPut(endpoints.server.assignedVersion, {
-                version: selectedVersion,
-            })
-            push({
-                variant: 'success',
-                title: t('config.saveSuccessToast', {
-                    version: selectedVersion,
-                }),
-            })
-            await queryClient.invalidateQueries({
-                queryKey: ['server-version'],
-            })
-            await queryClient.invalidateQueries({ queryKey: ['versions'] })
-        } catch (err) {
-            push({
-                variant: 'error',
-                title: t('config.saveErrorToast'),
-                detail: localizeKnownApiError(t, err),
-            })
-        } finally {
-            setSavePending(false)
-        }
+        assignMutation.mutate(selectedVersion)
     }
 
     const downloadDisabled =
-        !selectedVersion || isDownloading || isExtracting || downloadPending
+        !selectedVersion ||
+        isDownloading ||
+        isExtracting ||
+        downloadMutation.isPending
 
     // Save waits out any download/extraction of the selected version:
     // assigning mid-job would race the runner folder into place.
@@ -269,7 +243,31 @@ export function ServerVersionPanel() {
         selectedVersion === assigned ||
         isDownloading ||
         isExtracting ||
-        savePending
+        assignMutation.isPending
+
+    const hasData =
+        assignedQuery.data !== undefined && versionsQuery.data !== undefined
+    const queryPending =
+        !hasData && (assignedQuery.isPending || versionsQuery.isPending)
+    const queryError =
+        !hasData && (assignedQuery.isError || versionsQuery.isError)
+
+    if (!hasData) {
+        return (
+            <Panel title={t('config.serverVersionTitle')}>
+                <ConfigQueryState
+                    pending={queryPending}
+                    error={queryError}
+                    onRetry={() => {
+                        void Promise.all([
+                            assignedQuery.refetch(),
+                            versionsQuery.refetch(),
+                        ])
+                    }}
+                />
+            </Panel>
+        )
+    }
 
     return (
         <Panel
@@ -313,7 +311,7 @@ export function ServerVersionPanel() {
                     </span>
                     <ChannelSelect
                         value={channel}
-                        onChange={onChannelChange}
+                        onChange={selection.onChannelChange}
                         ariaLabel={t('config.channelLabel')}
                     />
                 </div>
@@ -338,7 +336,7 @@ export function ServerVersionPanel() {
                     <VersionSelect
                         value={selectedVersion}
                         versions={channelVersions}
-                        onChange={setVersionOverride}
+                        onChange={selection.onVersionChange}
                         ariaLabel={t('config.versionLabel')}
                     />
                 </div>
