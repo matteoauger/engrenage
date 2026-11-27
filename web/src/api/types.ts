@@ -3,12 +3,14 @@
  *  see the AGENTS.md note on the API client. */
 
 /** One entry of `GET /api/versions`. */
+export type VersionChannel = 'stable' | 'pre' | 'unstable'
+export type VersionSource = 'feed' | 'manual'
+export type VersionJobState = 'queued' | 'running' | 'done' | 'failed'
+
 export interface VersionInfo {
     name: string
-    /** `stable` | `pre` | `unstable` */
-    channel: string
-    /** `feed` | `manual` */
-    source: string
+    channel: VersionChannel
+    source: VersionSource
     discoveredAt: number
     /** Present once a download was ever requested for this version. */
     download?: DownloadInfo
@@ -18,8 +20,7 @@ export interface VersionInfo {
 
 /** Download lifecycle details (`GET /api/versions/{version}/download`). */
 export interface DownloadInfo {
-    /** `queued` | `running` | `done` | `failed` */
-    state: string
+    state: VersionJobState
     bytes: number | null
     sha256: string | null
     error: string | null
@@ -34,8 +35,7 @@ export interface DownloadInfo {
  * runner folder), embedded in `VersionInfo`.
  */
 export interface InstallInfo {
-    /** `queued` | `running` | `done` | `failed` */
-    state: string
+    state: VersionJobState
     error: string | null
     startedAt: number | null
     finishedAt: number | null
