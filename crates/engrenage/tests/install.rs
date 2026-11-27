@@ -6,19 +6,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::{
-    Router,
-    body::Body,
-    extract::Path as AxumPath,
-    http::{Request, StatusCode, header},
-    response::IntoResponse,
-    routing::get,
+    Router, extract::Path as AxumPath, http::StatusCode, response::IntoResponse, routing::get,
 };
 use serde_json::json;
-use tower::ServiceExt;
 
 mod common;
 
-use common::{TestApp, body_string, test_app_with_config};
+use common::{TestApp, body_string};
 
 /// Build a small real tar.gz whose single entry is `credits.txt` with
 /// `marker` as content — distinct markers let tests verify which archive
@@ -93,60 +87,8 @@ async fn mock_upstream(corrupt_first: Option<Arc<AtomicBool>>) -> String {
 }
 
 /// App wired to the mock feed + a seeded admin session cookie.
-/// `runners_dir` overrides `[server].runners_dir` when given.
-async fn app_with_session(base: String, runners_dir: Option<String>) -> (TestApp, String) {
-    let server = engrenage::config::ServerConfig {
-        runners_dir: runners_dir.map(std::path::PathBuf::from),
-    };
-    let config = engrenage::config::Config {
-        downloader: engrenage::config::DownloaderConfig {
-            feed_url: format!("{base}/feed"),
-            cdn_base_url: base.clone(),
-            ..engrenage::config::DownloaderConfig::default()
-        },
-        server,
-        ..engrenage::config::Config::default()
-    };
-    let app = test_app_with_config(config);
-
-    let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
-    let db = app.db.clone();
-    db.with_conn(move |conn| {
-        conn.execute(
-            "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
-             VALUES ('admin', ?1, 0, 0)",
-            [&hash],
-        )
-        .unwrap();
-        Ok(())
-    })
-    .await
-    .unwrap();
-
-    let login = send(
-        app.router.clone(),
-        "POST",
-        "/api/auth/login",
-        Some(json!({"username": "admin", "password": "correct-horse"}).to_string()),
-        None,
-    )
-    .await;
-    assert_eq!(login.status(), StatusCode::OK);
-    let cookie = login
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .find_map(|value| {
-            let value = value.to_str().ok()?;
-            let rest = value.strip_prefix("engrenage_session=")?;
-            Some(format!(
-                "engrenage_session={}",
-                rest.split(';').next().unwrap_or_default()
-            ))
-        })
-        .expect("session cookie");
-
-    (app, cookie)
+async fn app_with_session(base: String) -> (TestApp, String) {
+    common::app_with_session(base, None).await
 }
 
 async fn send(
@@ -156,15 +98,7 @@ async fn send(
     body: Option<String>,
     cookie: Option<&str>,
 ) -> axum::response::Response {
-    let mut builder = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(header::CONTENT_TYPE, "application/json");
-    if let Some(cookie) = cookie {
-        builder = builder.header(header::COOKIE, cookie);
-    }
-    let body = Body::from(body.unwrap_or_default());
-    router.oneshot(builder.body(body).unwrap()).await.unwrap()
+    common::send(router, method, uri, body, cookie).await
 }
 
 /// Download `version` and wait until the download row reaches `done`.
@@ -231,8 +165,7 @@ async fn wait_for_install_state(
 
 /// The runner folder for `version` under `app`'s configured runners dir.
 fn runner_folder(app: &TestApp, version: &str) -> std::path::PathBuf {
-    app.config
-        .runner_folder(&downloader::GameVersion::parse(version).unwrap())
+    app.config.runner_folder(version)
 }
 
 /// The tarball path for `version` under `app`'s configured downloads dir.
@@ -244,9 +177,23 @@ fn tarball_path(app: &TestApp, version: &str) -> std::path::PathBuf {
     )
 }
 
+/// Wait until the background install task consumed the tarball: the row
+/// flips to its terminal state *before* the file is removed, so tests
+/// asserting on-disk consumption must wait out that window.
+async fn wait_for_tarball_consumed(app: &TestApp, version: &str) {
+    let tarball = tarball_path(app, version);
+    for _ in 0..200 {
+        if !tarball.exists() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("tarball of {version} was never consumed");
+}
+
 #[tokio::test]
 async fn download_triggers_extraction_and_assign_switches() {
-    let (app, cookie) = app_with_session(mock_upstream(None).await, None).await;
+    let (app, cookie) = app_with_session(mock_upstream(None).await).await;
     download_to_done(&app, &cookie, "1.22.7").await;
 
     // Extraction follows the download automatically: no assign involved.
@@ -262,7 +209,9 @@ async fn download_triggers_extraction_and_assign_switches() {
     );
     assert_eq!(folder, app.data_dir.join("runners/1.22.7"), "{folder:?}");
 
-    // The tarball is consumed at extraction time: no double storage.
+    // The tarball is consumed at extraction time: no double storage
+    // (the row flips to done before the file is removed — wait it out).
+    wait_for_tarball_consumed(&app, "1.22.7").await;
     assert!(!tarball_path(&app, "1.22.7").exists());
 
     // Assigning the fully extracted version is a plain switch.
@@ -291,11 +240,8 @@ async fn download_triggers_extraction_and_assign_switches() {
 async fn failed_extraction_refuses_assign_until_redownloaded() {
     // First tarball request (the download) serves corrupt bytes: the
     // download "succeeds", the auto-extract of what it stored fails.
-    let (app, cookie) = app_with_session(
-        mock_upstream(Some(Arc::new(AtomicBool::new(true)))).await,
-        None,
-    )
-    .await;
+    let (app, cookie) =
+        app_with_session(mock_upstream(Some(Arc::new(AtomicBool::new(true)))).await).await;
     download_to_done(&app, &cookie, "1.22.7").await;
 
     let install = wait_for_install_state(&app, &cookie, "1.22.7", "failed").await;
@@ -306,6 +252,7 @@ async fn failed_extraction_refuses_assign_until_redownloaded() {
     );
     assert!(!runner_folder(&app, "1.22.7").exists());
     // The tarball is consumed on failure too: repair is re-download.
+    wait_for_tarball_consumed(&app, "1.22.7").await;
     assert!(!tarball_path(&app, "1.22.7").exists());
 
     // The folder gate refuses the assignment (extraction is part of the
@@ -345,7 +292,7 @@ async fn failed_extraction_refuses_assign_until_redownloaded() {
 
 #[tokio::test]
 async fn reassign_when_installed_is_idempotent() {
-    let (app, cookie) = app_with_session(mock_upstream(None).await, None).await;
+    let (app, cookie) = app_with_session(mock_upstream(None).await).await;
     download_to_done(&app, &cookie, "1.22.7").await;
     let first = wait_for_install_state(&app, &cookie, "1.22.7", "done").await;
 
@@ -366,36 +313,8 @@ async fn reassign_when_installed_is_idempotent() {
 }
 
 #[tokio::test]
-async fn runners_dir_config_override_is_respected() {
-    // The override is used verbatim (relative paths resolve against the
-    // working directory, like `downloads_dir`), so the test passes an
-    // absolute path outside the app's data dir and cleans it up itself.
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let custom =
-        std::env::temp_dir().join(format!("engrenage-runners-{}-{nanos}", std::process::id()));
-
-    let (app, cookie) = app_with_session(
-        mock_upstream(None).await,
-        Some(custom.to_string_lossy().into_owned()),
-    )
-    .await;
-    download_to_done(&app, &cookie, "1.22.7").await;
-
-    wait_for_install_state(&app, &cookie, "1.22.7", "done").await;
-
-    let folder = runner_folder(&app, "1.22.7");
-    assert_eq!(folder, custom.join("1.22.7"), "{folder:?}");
-    assert!(folder.join("credits.txt").exists());
-
-    std::fs::remove_dir_all(&custom).unwrap();
-}
-
-#[tokio::test]
 async fn delete_cascades_to_runner_folder() {
-    let (app, cookie) = app_with_session(mock_upstream(None).await, None).await;
+    let (app, cookie) = app_with_session(mock_upstream(None).await).await;
     download_to_done(&app, &cookie, "1.22.7").await;
     download_to_done(&app, &cookie, "1.22.0").await;
     wait_for_install_state(&app, &cookie, "1.22.7", "done").await;
@@ -452,7 +371,7 @@ async fn delete_cascades_to_runner_folder() {
 
 #[tokio::test]
 async fn delete_conflicts_while_install_in_flight() {
-    let (app, cookie) = app_with_session(mock_upstream(None).await, None).await;
+    let (app, cookie) = app_with_session(mock_upstream(None).await).await;
     download_to_done(&app, &cookie, "1.22.7").await;
 
     // Wait out the download's auto-extract, then clear the install row
@@ -484,7 +403,7 @@ async fn delete_conflicts_while_install_in_flight() {
 
 #[tokio::test]
 async fn startup_recovery_releases_stale_slots() {
-    let (app, cookie) = app_with_session(mock_upstream(None).await, None).await;
+    let (app, cookie) = app_with_session(mock_upstream(None).await).await;
 
     // Seed stale rows the way a previous crashed process would leave
     // them: a queued download and a queued installation, plus a leftover
@@ -512,11 +431,16 @@ async fn startup_recovery_releases_stale_slots() {
 
     // Boot recovery: both lanes release their slots, the temp dir is
     // swept.
-    let state = engrenage::state::AppState::new(app.config.clone(), app.db.clone()).unwrap();
-    engrenage::versions::recover_interrupted(&state)
+    let state = engrenage::state::AppState::new(
+        engrenage::config::ConfigStore::from_config(app.config.clone()),
+        app.db.clone(),
+        downloader::Settings::default(),
+    )
+    .unwrap();
+    gameserver::versions::recover_interrupted(&state.services.server)
         .await
         .unwrap();
-    engrenage::install::recover_interrupted(&state)
+    gameserver::install::recover_interrupted(&state.services.server)
         .await
         .unwrap();
 
@@ -524,7 +448,10 @@ async fn startup_recovery_releases_stale_slots() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(download.state, "failed");
+    assert_eq!(
+        download.state,
+        engrenage::db::game_versions::DownloadState::Failed
+    );
     assert_eq!(download.error.as_deref(), Some("interrupted by restart"));
 
     let installation =
@@ -532,7 +459,10 @@ async fn startup_recovery_releases_stale_slots() {
             .await
             .unwrap()
             .unwrap();
-    assert_eq!(installation.state, "failed");
+    assert_eq!(
+        installation.state,
+        engrenage::db::installations::InstallState::Failed
+    );
     assert_eq!(
         installation.error.as_deref(),
         Some("interrupted by restart")

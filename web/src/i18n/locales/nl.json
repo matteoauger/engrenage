@@ -1,6 +1,7 @@
 {
     "common": {
         "loading": "laden…",
+        "loadFailed": "Deze gegevens konden niet worden geladen.",
         "retry": "opnieuw proberen",
         "reload": "Herladen",
         "previous": "Vorige",
@@ -61,12 +62,37 @@
         "checking": "controleren…",
         "reachable": "bereikbaar",
         "unreachable": "onbereikbaar",
-        "serverPlaceholder": "serverlevenscyclus komt in v0.2.0",
         "playersPlaceholder": "spelersbeheer komt in v0.5.0",
+        "serverNoVersion": "geen versie toegewezen",
+        "serverAssignedVersion": "versie {{version}}",
+        "serverUptime": "actief gedurende {{uptime}}",
+        "serverStates": {
+            "stopped": "gestopt",
+            "starting": "start",
+            "running": "actief",
+            "stopping": "stopt",
+            "failed": "mislukt",
+            "unknown": "onbekend"
+        },
+        "serverStart": "Start",
+        "serverRestart": "Herstart",
+        "serverStop": "Stop",
+        "serverConfirmStopTitle": "Server stoppen?",
+        "serverConfirmStopBody": "De wereld wordt opgeslagen en de server wordt afgesloten. Verbonden spelers worden losgekoppeld.",
+        "serverConfirmRestartTitle": "Server herstarten?",
+        "serverConfirmRestartBody": "De wereld wordt opgeslagen, de server wordt afgesloten en opnieuw gestart. Verbonden spelers worden losgekoppeld.",
+        "serverStartToast": "Server gestart",
+        "serverStopToast": "Server gestopt",
+        "serverFailedToast": "De server is onverwacht gestopt",
+        "autostartFailedToast": "De gameserver kon niet automatisch worden gestart",
+        "autostartSkippedToast": "Er is geen serverversie toegewezen: autostart overgeslagen",
+        "serverActionErrorToast": "Serveractie mislukt",
         "emptyTitle": "Nog niets anders hier",
         "emptyBody": "Het dashboard vult zich naarmate mijlpalen landen — zie de roadmap.",
         "backendUnreachableToast": "Backend onbereikbaar",
-        "unknownError": "Onbekende fout"
+        "unknownError": "Onbekende fout",
+        "wsConnected": "Live statusstroom verbonden",
+        "wsDisconnected": "Live statusstroom losgekoppeld"
     },
     "config": {
         "title": "Configuratie",
@@ -98,6 +124,27 @@
         "saveSuccessToast": "Serverversie ingesteld op {{version}}.",
         "saveErrorToast": "Kon de serverversie niet instellen.",
         "updateAvailable": "Update beschikbaar"
+    },
+    "serverSettings": {
+        "title": "Serverinstellingen van Vintage Story",
+        "saveSuccessToast": "Instellingen opgeslagen.",
+        "saveErrorToast": "De instellingen konden niet worden opgeslagen.",
+        "autostart": {
+            "label": "Autostart",
+            "description": "Start de gameserver van Vintage Story automatisch op wanneer engrenage opstart."
+        },
+        "port": {
+            "label": "Poort",
+            "description": "Poort waarop de gameserver luistert.",
+            "invalid": "De poort moet een getal tussen 1 en 65535 zijn."
+        },
+        "restart": {
+            "title": "Herstart nodig",
+            "body": "De instellingen zijn opgeslagen. De server moet opnieuw worden gestart zodat sommige van de wijzigingen van kracht worden.",
+            "confirm": "Nu herstarten",
+            "later": "Later"
+        },
+        "restartToast": "De server wordt opnieuw gestart om de nieuwe instellingen toe te passen."
     },
     "downgrade": {
         "title": "Downgrade bevestigen",
@@ -138,10 +185,22 @@
         "versionNotDownloaded": "Deze versie is nog niet gedownload",
         "versionNotInstalled": "Deze versie is nog niet uitgepakt",
         "versionInUse": "Deze versie is in gebruik en kan niet worden verwijderd",
+        "serverRunning": "De server is actief — stop deze eerst",
+        "serverNotRunning": "De server is niet actief",
+        "serverNotConfigured": "Er is geen versie aan de server toegewezen",
         "notFoundTitle": "Pagina niet gevonden",
         "notFoundBody": "De pagina die je zoekt bestaat niet."
     },
     "table": {
         "pageOf": "Pagina {{current}} van {{total}}"
+    },
+    "console": {
+        "title": "Console",
+        "subtitle": "Interactieve serverconsole — opdrachten gaan rechtstreeks naar de server.",
+        "connecting": "Verbinden…",
+        "connectingNote": "automatisch opnieuw proberen",
+        "notRunning": "Server draait niet",
+        "notRunningHint": "Start de server vanaf het dashboard om de console te gebruiken.",
+        "errorToast": "Consolefout"
     }
 }

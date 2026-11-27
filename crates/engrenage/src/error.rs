@@ -28,6 +28,9 @@ pub enum ErrorCode {
     VersionNotDownloaded,
     VersionNotInstalled,
     VersionInUse,
+    ServerRunning,
+    ServerNotRunning,
+    ServerNotConfigured,
     BadRequest,
     NotFound,
     Conflict,
@@ -54,6 +57,16 @@ pub enum AppError {
 
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
+}
+
+/// Persistence failures are internal by construction: there is no
+/// client-recoverable action for a SQLite error or a corrupt state
+/// column, so they land on the same fixed 500 response (the detail is
+/// logged in `into_response`).
+impl From<db::DbError> for AppError {
+    fn from(err: db::DbError) -> Self {
+        AppError::Internal(err.into())
+    }
 }
 
 impl AppError {

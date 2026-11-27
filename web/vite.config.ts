@@ -13,7 +13,8 @@ export default defineConfig({
     server: {
         proxy: {
             // Frontend dev server forwards API calls to the axum backend.
-            '/api': 'http://127.0.0.1:8080',
+            // ws: true forwards WebSocket upgrades (/api/server/ws/*).
+            '/api': { target: 'http://127.0.0.1:8080', ws: true },
             '/health': 'http://127.0.0.1:8080',
         },
     },

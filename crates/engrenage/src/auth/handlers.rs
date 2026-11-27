@@ -1,6 +1,6 @@
-//! Endpoint handlers only: extract input, delegate to the store/session/
-//! policy modules, shape responses. SQL and cross-cutting concerns live in
-//! the sibling modules.
+//! Endpoint handlers only: extract input, delegate to the `state`
+//! façade / policy modules, shape responses. Persistence and cross-cutting
+//! concerns live in the sibling modules.
 
 use anyhow::Result;
 use axum::{
@@ -12,11 +12,11 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::auth::state;
 use crate::auth::{
     blocking, crypto, password_policy,
-    session::{self, COOKIE_NAME, SessionContext},
+    session::{COOKIE_NAME, SessionContext},
 };
-use crate::db::{accounts, audit};
 use crate::error::{AppError, ErrorCode};
 use crate::state::AppState;
 
@@ -29,7 +29,7 @@ pub struct AccountInfo {
 }
 
 /// Binds unauthenticated writes: a rejected oversized username never
-/// reaches the account lookup or `audit::record`.
+/// reaches the account lookup or the audit trail.
 const MAX_USERNAME_LEN: usize = 64;
 
 #[derive(Deserialize)]
@@ -58,7 +58,7 @@ pub async fn login(
         ));
     }
 
-    let account = accounts::find_by_username(db, &input.username).await?;
+    let account = state::find_account_by_username(db, &input.username).await?;
 
     // Verify even for unknown users (against a dummy hash) so response timing
     // does not leak account existence. Any crypto error fails closed.
@@ -74,20 +74,20 @@ pub async fn login(
     match (account, password_ok) {
         (Some(account), Ok(true)) => {
             let token = crypto::generate_session_token()?;
-            session::create(db, account.id, &token).await?;
-            audit::record(db, "login", &account.username, None).await;
+            state::create_session(db, account.id, &token).await?;
+            state::record_event(db, "login", &account.username, None).await;
 
             let response = Json(AccountInfo {
                 username: account.username.clone(),
                 must_change_password: account.must_change_password,
             })
             .into_response();
-            with_session_cookie(response, &token, session::HARD_CAP_SECS)
+            with_session_cookie(response, &token, state::HARD_CAP_SECS)
         }
         // Wrong password, unknown user, or crypto failure: same response,
         // but the audit detail distinguishes a server-side crypto fault.
         (Some(_), Err(err)) => {
-            audit::record(
+            state::record_event(
                 db,
                 "login_failed",
                 &input.username,
@@ -100,7 +100,7 @@ pub async fn login(
             ))
         }
         _ => {
-            audit::record(db, "login_failed", &input.username, None).await;
+            state::record_event(db, "login_failed", &input.username, None).await;
             Err(AppError::Unauthorized(
                 ErrorCode::InvalidCredentials,
                 "invalid credentials".to_owned(),
@@ -120,8 +120,8 @@ pub async fn logout(
     State(state): State<AppState>,
     Extension(ctx): Extension<SessionContext>,
 ) -> Result<Response, AppError> {
-    session::revoke_by_token_hash(&state.db, &ctx.token_hash).await?;
-    audit::record(&state.db, "logout", &ctx.username, None).await;
+    state::revoke_session(&state.db, &ctx.token_hash).await?;
+    state::record_event(&state.db, "logout", &ctx.username, None).await;
 
     let response = Json(json!({ "status": "ok" })).into_response();
     with_session_cookie(response, "", 0)
@@ -135,9 +135,9 @@ pub async fn change_password(
     password_policy::validate_new_password(&input.new_password)
         .map_err(|reason| AppError::BadRequest(reason.code(), reason.to_string()))?;
 
-    let current_hash = accounts::find_password_hash(&state.db, ctx.account_id).await?;
+    let current_hash = state::find_password_hash(&state.db, ctx.account_id).await?;
     if !blocking::verify_password(input.current_password.clone(), current_hash).await? {
-        audit::record(&state.db, "password_change_failed", &ctx.username, None).await;
+        state::record_event(&state.db, "password_change_failed", &ctx.username, None).await;
         return Err(AppError::BadRequest(
             ErrorCode::CurrentPasswordIncorrect,
             "current password is incorrect".to_owned(),
@@ -145,11 +145,11 @@ pub async fn change_password(
     }
 
     let new_hash = blocking::hash_password(input.new_password.clone()).await?;
-    accounts::update_password(&state.db, ctx.account_id, new_hash).await?;
+    state::update_password(&state.db, ctx.account_id, new_hash).await?;
 
     // A changed password invalidates every other session of this account.
-    session::revoke_all_for_account_except(&state.db, ctx.account_id, ctx.session_id).await?;
-    audit::record(&state.db, "password_changed", &ctx.username, None).await;
+    state::revoke_other_sessions(&state.db, ctx.account_id, ctx.session_id).await?;
+    state::record_event(&state.db, "password_changed", &ctx.username, None).await;
 
     Ok(Json(json!({ "status": "ok" })))
 }

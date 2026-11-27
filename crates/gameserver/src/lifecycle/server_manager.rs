@@ -1,0 +1,538 @@
+//! Manager owning the running game server process.
+//!
+//! Owns the child process and resolves launch configuration from the
+//! assigned, installed server version.
+
+use std::sync::Mutex as StdMutex;
+use std::sync::{
+    Arc, RwLock,
+    atomic::{AtomicU8, Ordering},
+};
+use std::time::Duration;
+
+use downloader::GameVersion;
+use system::config::ProcessConfig as LaunchConfig;
+use system::process::{ChildServerProcess, ProcessStatus};
+use tokio::sync::Mutex;
+
+use crate::install;
+use crate::lifecycle::error::ManagerError;
+use crate::lifecycle::server_state;
+use crate::state::GameServer;
+
+/// Lifecycle-level status exposed to the API and status stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerStatus {
+    /// No server process is active.
+    Stopped,
+    /// A server process is starting.
+    Starting,
+    /// A server process is running.
+    Running { pid: u32, uptime: Option<Duration> },
+    /// The server process exited unsuccessfully.
+    Failed { message: String },
+    /// A server shutdown has been requested.
+    Stopping,
+    /// No supervisor observation is available yet.
+    Unknown,
+}
+
+impl From<ProcessStatus> for ServerStatus {
+    fn from(status: ProcessStatus) -> Self {
+        match status {
+            ProcessStatus::Stopped => Self::Stopped,
+            ProcessStatus::Running { pid, uptime } => Self::Running { pid, uptime },
+            ProcessStatus::Failed { message } => Self::Failed { message },
+            ProcessStatus::Stopping => Self::Stopping,
+        }
+    }
+}
+
+pub struct ServerManager {
+    /// The current process, or `None` before the first start. A finalized
+    /// session (stopped / exit observed) stays in the slot until the next
+    /// start replaces it — that is what makes externally-caused exits
+    /// observable through `status()`.
+    slot: Mutex<Option<ChildServerProcess>>,
+    /// Lifecycle phase currently being driven through the slot (`AtomicU8`
+    /// encoding of [`Phase`]). A start/stop/restart claims it for the whole
+    /// operation and releases it afterwards, so contended status reads can
+    /// report the phase instead of blocking on the slot guard.
+    phase: AtomicU8,
+    /// The most recent status read that actually observed the slot, kept
+    /// so a contended read (guard momentarily taken, phase idle) can
+    /// answer with the last observation instead of `Unknown`. Contention
+    /// windows are microsecond-scale collisions between the status
+    /// readers; "the last thing we saw ≤250ms ago" is the honest answer,
+    /// and a flapping `Unknown` would reach clients as bogus transitions.
+    last_status: StdMutex<Option<ServerStatus>>,
+    /// What the boot-time autostart did, set once at boot and kept in
+    /// memory only (never persisted — it describes this manager's boot,
+    /// not a durable state). `None` means the autostart was not attempted
+    /// (the flag is off) or has not run yet.
+    autostart_outcome: RwLock<Option<AutostartOutcome>>,
+}
+
+/// The outcome of the boot-time autostart, surfaced on the status
+/// endpoint so a skipped or failed boot start is not mistaken for an
+/// ordinary stopped server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AutostartOutcome {
+    /// The assigned server was started successfully.
+    Started,
+    /// Nothing is assigned; no start was attempted.
+    SkippedNoVersion,
+    /// The start attempt failed (`message` carries the technical detail).
+    Failed { message: String },
+}
+
+/// The lifecycle phase a status read may observe without owning the slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Idle = 0,
+    Starting = 1,
+    Stopping = 2,
+}
+
+impl Phase {
+    fn from_u8(value: u8) -> Self {
+        match value {
+            1 => Phase::Starting,
+            2 => Phase::Stopping,
+            _ => Phase::Idle,
+        }
+    }
+
+    /// The status reported while the slot is owned by an operation in this
+    /// phase; `None` for the idle phase (real status must be read then).
+    fn as_status(self) -> Option<ServerStatus> {
+        match self {
+            Phase::Idle => None,
+            Phase::Starting => Some(ServerStatus::Starting),
+            Phase::Stopping => Some(ServerStatus::Stopping),
+        }
+    }
+}
+
+/// Claims the phase for the duration of one lifecycle operation and always
+/// resets it to `Idle` on drop — covering the normal return, `?`
+/// early-returns, a panicking operation, and cancellation of the calling
+/// future mid-await. Mid-operation phase moves (restart switching to
+/// `Starting`) are plain stores: the guard only resets to `Idle` at the end.
+struct PhaseGuard<'a>(&'a AtomicU8);
+
+impl<'a> PhaseGuard<'a> {
+    fn new(phase: &'a AtomicU8, value: Phase) -> Self {
+        phase.store(value as u8, Ordering::Release);
+        Self(phase)
+    }
+}
+
+impl Drop for PhaseGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(Phase::Idle as u8, Ordering::Release);
+    }
+}
+
+impl ServerManager {
+    pub fn new() -> Self {
+        Self {
+            slot: Mutex::new(None),
+            phase: AtomicU8::new(Phase::Idle as u8),
+            last_status: StdMutex::new(None),
+            autostart_outcome: RwLock::new(None),
+        }
+    }
+
+    /// The boot-time autostart outcome, `None` when not attempted (or not
+    /// yet run). A poisoned lock is recovered: the stored value is a plain
+    /// enum a clone cannot have corrupted.
+    pub fn autostart_outcome(&self) -> Option<AutostartOutcome> {
+        self.autostart_outcome
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Record the boot-time autostart outcome. Called once from the boot
+    /// path; later calls simply overwrite (the last one wins, which no
+    /// caller produces today).
+    pub(crate) fn set_autostart_outcome(&self, outcome: AutostartOutcome) {
+        *self
+            .autostart_outcome
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(outcome);
+    }
+
+    async fn lock_slot(&self) -> tokio::sync::MutexGuard<'_, Option<ChildServerProcess>> {
+        // tokio mutexes do not poison: a panic in the guard section cannot
+        // corrupt the wrapped value, so locking is infallible.
+        self.slot.lock().await
+    }
+
+    fn phase(&self) -> Phase {
+        Phase::from_u8(self.phase.load(Ordering::Acquire))
+    }
+
+    fn set_phase(&self, phase: Phase) {
+        self.phase.store(phase as u8, Ordering::Release);
+    }
+
+    /// Reads the slot status without ever waiting on the guard.
+    ///
+    /// Returns `Ok(None)` when the guard is momentarily taken, keeping that
+    /// distinct from a hard error, which the caller still reports as such.
+    /// Every successful observation is cached for contended reads.
+    fn read_slot_nonblocking(&self) -> Result<Option<ServerStatus>, ManagerError> {
+        let Ok(mut slot) = self.slot.try_lock() else {
+            return Ok(None);
+        };
+        match slot.as_mut() {
+            Some(process) => {
+                // `poll_status` is the sync core of the async `status()` (no
+                // awaits): safe to run inline under a short-lived guard.
+                let status: ServerStatus = process.poll_status()?.into();
+                self.cache_status(status.clone());
+                Ok(Some(status))
+            }
+            _ => {
+                self.cache_status(ServerStatus::Stopped);
+                Ok(Some(ServerStatus::Stopped))
+            }
+        }
+    }
+
+    /// Remember one observed status for contended reads. A poisoned lock
+    /// is recovered: the stored value is a plain enum a clone cannot have
+    /// corrupted.
+    fn cache_status(&self, status: ServerStatus) {
+        *self
+            .last_status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status);
+    }
+
+    /// The cached last observation, if any.
+    fn cached_status(&self) -> Option<ServerStatus> {
+        self.last_status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Current process status.
+    ///
+    /// Never blocks on a lifecycle operation: the slot is read with
+    /// `try_lock`, and while a start / stop / restart owns the slot the
+    /// declared phase is reported from the phase atomic instead. When the
+    /// guard is taken with the phase idle (another cheap reader holding
+    /// it), the last observed status is returned — a microsecond-scale
+    /// collision is not "state unknowable", and flapping `Unknown` frames
+    /// would reach status clients as bogus transitions. `Unknown` only
+    /// applies when nothing was ever read. An empty slot reads as stopped.
+    pub fn status(&self) -> Result<ServerStatus, ManagerError> {
+        match self.read_slot_nonblocking() {
+            Ok(Some(status)) => Ok(status),
+            // Slot owned by a lifecycle operation: report its phase; if the
+            // phase is idle, only another cheap reader holds the guard and
+            // the last observation is the honest immediate answer.
+            Ok(None) => Ok(self
+                .phase()
+                .as_status()
+                .or_else(|| self.cached_status())
+                .unwrap_or(ServerStatus::Unknown)),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Whether lifecycle-coupled actions (assign / delete) must be refused.
+    /// Also true while a lifecycle operation is in flight (phase claimed),
+    /// so a concurrent assignment cannot slip in before the operation
+    /// reaches the slot.
+    pub fn is_busy(&self) -> bool {
+        if !matches!(self.phase(), Phase::Idle) {
+            return true;
+        }
+        matches!(
+            self.status(),
+            Ok(ServerStatus::Running { .. } | ServerStatus::Starting | ServerStatus::Stopping)
+        )
+    }
+
+    /// Run one lifecycle operation with its phase claimed: set `phase`
+    /// *before* the async `prelude` (so guards refuse concurrent assignment
+    /// from the instant the operation begins), await `op` inline with the
+    /// prelude's value, and reset to idle once the operation ends — whatever
+    /// the exit path (the [`PhaseGuard`] covers `?` returns, panics and
+    /// cancellation alike).
+    ///
+    /// The operation receives a clone of the manager so it can drive the
+    /// slot (and, like `restart`, move the phase mid-operation).
+    async fn run_phased<P, T, F>(
+        self: &Arc<Self>,
+        phase: Phase,
+        prelude: P,
+        op: F,
+    ) -> Result<(), ManagerError>
+    where
+        P: std::future::Future<Output = Result<T, ManagerError>>,
+        F: AsyncFnOnce(Arc<Self>, T) -> Result<(), ManagerError>,
+    {
+        let _guard = PhaseGuard::new(&self.phase, phase);
+        let value = prelude.await?;
+        op(Arc::clone(self), value).await
+    }
+
+    /// Start the assigned version. The launch configuration is resolved
+    /// *before* the slot is taken (the assigned version can change while
+    /// stopped), and the slot guard + spawn are one section: two concurrent
+    /// starts can never both spawn.
+    ///
+    /// The `Starting` phase is claimed before the async prelude and released
+    /// on every exit path, so guards refuse concurrent assignment from the
+    /// instant the operation begins — not only once it reaches the slot.
+    pub async fn start(self: Arc<Self>, state: &GameServer) -> Result<(), ManagerError> {
+        // Claim the lifecycle phase before waiting on version coordination:
+        // assignments and deletions that arrive after this point must see
+        // the start as in flight. Once the gate is held, the resolved
+        // version cannot be changed or removed before configuration is read.
+        let config = async {
+            let _coordination = state.lock_version_state().await;
+            resolve_launch_config(state).await
+        };
+        self.run_phased(Phase::Starting, config, async move |manager, config| {
+            let mut slot = manager.lock_slot().await;
+            // A finalized session is replaced; a live one is refused.
+            if let Some(existing) = slot.as_mut() {
+                match existing.status()? {
+                    ProcessStatus::Stopped | ProcessStatus::Failed { .. } => {}
+                    _ => return Err(ManagerError::Running),
+                }
+            }
+            let mut process = ChildServerProcess::new(config);
+            process.start().await?;
+            *slot = Some(process);
+            Ok(())
+        })
+        .await
+    }
+
+    /// Gracefully stop the running server (bounded by the stop policy).
+    ///
+    /// The `Stopping` phase is claimed before the slot is taken, so status
+    /// reads report `Stopping` for the whole graceful window instead of
+    /// hanging on the slot guard.
+    pub async fn stop(self: Arc<Self>) -> Result<(), ManagerError> {
+        self.run_phased(
+            Phase::Stopping,
+            std::future::ready(Ok(())),
+            async move |manager, ()| {
+                let mut slot = manager.lock_slot().await;
+                let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
+                process.stop().await?;
+                Ok(())
+            },
+        )
+        .await
+    }
+
+    /// Forward one verbatim console chunk to the running server's stdin
+    /// (terminal passthrough; the caller owns the line framing — the text
+    /// is written exactly as given; the command-API validator is not
+    /// applied).
+    ///
+    /// Awaits the slot mutex — exactly why the slot became a tokio Mutex:
+    /// the WebSocket handler holds nothing else while the lock resolves.
+    /// Refuses while a manager stop owns the phase; an empty slot is
+    /// `NotRunning`.
+    pub async fn console_write(&self, line: &str) -> Result<(), ManagerError> {
+        // The slot guard is taken *before* the phase read: a stop claims its
+        // phase before locking the slot, so reading the phase while the slot
+        // is held cannot race a stop that begins between check and write.
+        let mut slot = self.lock_slot().await;
+        if matches!(self.phase(), Phase::Stopping) {
+            return Err(ManagerError::ShuttingDown);
+        }
+
+        let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
+        process.console_write(line).await?;
+        Ok(())
+    }
+
+    /// Restart: stop, then start the currently assigned version. The target
+    /// configuration is resolved *before* stopping, and stop+start happen
+    /// under one slot guard, so no concurrent start can slip in between.
+    ///
+    /// The phase is claimed as `Stopping` for the whole locked section and
+    /// moves to `Starting` for the spawn half, keeping status reads honest
+    /// without ever blocking them.
+    pub async fn restart(self: Arc<Self>, state: &GameServer) -> Result<(), ManagerError> {
+        let config = async {
+            let _coordination = state.lock_version_state().await;
+            resolve_launch_config(state).await
+        };
+        self.run_phased(Phase::Stopping, config, async move |manager, config| {
+            let mut slot = manager.lock_slot().await;
+            let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
+            match process.status()? {
+                ProcessStatus::Running { .. } => {}
+                // Starting / stopping: refuse rather than race the phase.
+                ProcessStatus::Stopping => {
+                    return Err(ManagerError::Running);
+                }
+                ProcessStatus::Stopped | ProcessStatus::Failed { .. } => {
+                    return Err(ManagerError::NotRunning);
+                }
+            }
+            process.stop().await?;
+            manager.set_phase(Phase::Starting);
+            let mut fresh = ChildServerProcess::new(config);
+            fresh.start().await?;
+            *slot = Some(fresh);
+            Ok(())
+        })
+        .await
+    }
+}
+
+impl Default for ServerManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Resolve the launch configuration from the application config and the
+/// currently assigned version. Fails when nothing is assigned or the runner
+/// folder is not on disk.
+async fn resolve_launch_config(state: &GameServer) -> Result<LaunchConfig, ManagerError> {
+    let version_name = server_state::assigned_version(state)
+        .await?
+        .ok_or(ManagerError::NotConfigured)?;
+    let version = GameVersion::parse(&version_name).ok_or(ManagerError::NotConfigured)?;
+
+    let config = state.config.get();
+    if !install::installed_present(&config, &version) {
+        return Err(ManagerError::NotInstalled(version_name));
+    }
+
+    Ok(build_launch_config(&config, &version))
+}
+
+fn build_launch_config(config: &config::Config, version: &GameVersion) -> LaunchConfig {
+    LaunchConfig {
+        port: Some(config.server.port),
+        runner_dir: config.runner_folder(&version.name()),
+        data_dir: config.server_data_dir(),
+        child_command: config.server.child_command.clone(),
+        stop_timeout: Duration::from_secs(config.server.stop_timeout_secs),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    /// An empty slot reads as stopped, and the idle phase reports nothing.
+    #[tokio::test]
+    async fn status_should_read_slot_when_free() {
+        let manager = ServerManager::new();
+        assert_eq!(manager.status().unwrap(), ServerStatus::Stopped);
+        assert!(!manager.is_busy());
+    }
+
+    /// A phase claimed by a lifecycle operation is reported by contended
+    /// status reads immediately — never a hang, whatever the op does to the
+    /// slot.
+    #[tokio::test]
+    async fn contended_status_should_report_declared_phase() {
+        let manager = ServerManager::new();
+        let _guard = manager.lock_slot().await;
+
+        manager.set_phase(Phase::Starting);
+        let began = Instant::now();
+        assert_eq!(manager.status().unwrap(), ServerStatus::Starting);
+        assert!(began.elapsed() < Duration::from_secs(1));
+
+        manager.set_phase(Phase::Stopping);
+        assert_eq!(manager.status().unwrap(), ServerStatus::Stopping);
+        assert!(manager.is_busy());
+    }
+
+    /// Contention with no claimed phase means only another cheap reader
+    /// holds the guard; the honest immediate answer is the last observed
+    /// status, not a blocked call. With nothing ever observed, `Unknown`
+    /// is the only truthful answer left.
+    #[tokio::test]
+    async fn contended_status_should_report_unknown_without_prior_read() {
+        let manager = ServerManager::new();
+        let _guard = manager.lock_slot().await;
+
+        let began = Instant::now();
+        assert_eq!(manager.status().unwrap(), ServerStatus::Unknown);
+        assert!(
+            began.elapsed() < Duration::from_secs(1),
+            "status must not block on a contended guard"
+        );
+    }
+
+    /// Contended reads never flap to `Unknown` once a status was observed:
+    /// the last observation stands in for the microsecond-scale guard
+    /// collision, and status clients see no bogus transitions.
+    #[tokio::test]
+    async fn contended_status_should_report_last_observed_status() {
+        let manager = ServerManager::new();
+        assert_eq!(manager.status().unwrap(), ServerStatus::Stopped);
+
+        let _guard = manager.lock_slot().await;
+        assert_eq!(manager.status().unwrap(), ServerStatus::Stopped);
+    }
+
+    /// Assignment and deletion guards refuse from the instant a lifecycle
+    /// operation claims its phase, closing the start/assign gap.
+    #[tokio::test]
+    async fn is_busy_should_refuse_while_lifecycle_operation_in_flight() {
+        let manager = ServerManager::new();
+        assert!(!manager.is_busy());
+
+        manager.set_phase(Phase::Starting);
+        assert!(manager.is_busy());
+        manager.set_phase(Phase::Stopping);
+        assert!(manager.is_busy());
+
+        manager.set_phase(Phase::Idle);
+        assert!(!manager.is_busy());
+    }
+
+    /// The phase guard resets the phase to idle even when the operation is
+    /// cancelled mid-await, so a dropped start/stop cannot leave the manager
+    /// claiming `Starting`/`Stopping` forever.
+    #[tokio::test]
+    async fn cancelled_operation_should_release_the_phase() {
+        let manager = Arc::new(ServerManager::new());
+
+        // Hold the slot forever: the stop operation will then cancel while
+        // awaiting the slot guard, not after finishing its work.
+        let holder_manager = manager.clone();
+        tokio::spawn(async move {
+            let _guard = holder_manager.lock_slot().await;
+            std::future::pending::<()>().await;
+        });
+        // Wait until the holder actually owns the guard.
+        while manager.slot.try_lock().is_ok() {
+            tokio::task::yield_now().await;
+        }
+
+        let operation = tokio::spawn(manager.clone().stop());
+        // Wait until the operation claimed its phase before cancelling it,
+        // so the test proves the guard reset (not a never-started op).
+        while manager.phase() != Phase::Stopping {
+            tokio::task::yield_now().await;
+        }
+        operation.abort();
+        let _ = operation.await;
+
+        assert_eq!(manager.phase(), Phase::Idle);
+        assert!(!manager.is_busy());
+    }
+}

@@ -5,25 +5,34 @@ edition = "2024"
 
 [dependencies]
 axum.workspace = true
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["sync", "net", "time"] }
 tower-http.workspace = true
 rust-embed.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
-rusqlite.workspace = true
 argon2.workspace = true
 rand.workspace = true
 sha2.workspace = true
+futures-util.workspace = true
+db = { path = "../db" }
+config = { path = "../config" }
 downloader = { path = "../downloader" }
+gameserver = { path = "../gameserver" }
+bridge = { path = "../bridge" }
+system = { path = "../system" }
 
 [dev-dependencies]
+db = { path = "../db", features = ["test-support"] }
 flate2 = "1"
 tar = "0.4"
+tempfile = "3"
+toml.workspace = true
 tower.workspace = true
 http-body-util.workspace = true
+nix.workspace = true
+tokio-tungstenite = "0.29"

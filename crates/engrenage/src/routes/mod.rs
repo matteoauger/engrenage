@@ -1,6 +1,8 @@
 pub mod assets;
 pub mod server;
+pub mod settings;
 pub mod versions;
+pub mod ws;
 
 use axum::{
     Json, Router,
@@ -13,13 +15,14 @@ use crate::auth::handlers;
 use crate::auth::middleware::auth_middleware;
 use crate::error::AppError;
 use crate::routes::server as server_handlers;
+use crate::routes::settings as settings_handlers;
 use crate::routes::versions as versions_handlers;
 use crate::state::AppState;
 
 /// Build the whole application router: health check, auth API, protected API
 /// mount, and SPA assets as fallback for anything else.
 pub fn build_router(state: AppState) -> Router {
-    tracing::debug!(data_dir = %state.config.data_dir.display(), "building router");
+    tracing::debug!(data_dir = %state.config.get().data_dir.display(), "building router");
 
     // Everything under /api requires a session, except /api/auth/login
     // (allowlisted inside the middleware).
@@ -46,9 +49,22 @@ pub fn build_router(state: AppState) -> Router {
         )
         .nest(
             "/server",
+            Router::new()
+                .route("/start", post(server_handlers::start))
+                .route("/stop", post(server_handlers::stop))
+                .route("/restart", post(server_handlers::restart))
+                .route("/ws/status", get(ws::status::handler))
+                .route("/ws/console", get(ws::console::handler))
+                .route(
+                    "/version",
+                    get(server_handlers::get_assigned_version).put(server_handlers::assign_version),
+                ),
+        )
+        .nest(
+            "/settings",
             Router::new().route(
-                "/version",
-                get(server_handlers::get_assigned_version).put(server_handlers::assign_version),
+                "/",
+                get(settings_handlers::get).patch(settings_handlers::patch),
             ),
         )
         .fallback(api_fallback)

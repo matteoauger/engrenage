@@ -6,7 +6,7 @@
 //!   SHA-256 recording, atomic file placement. No domain types.
 //! - [`extract`] — generic tar.gz extraction into a destination
 //!   directory, placed atomically. No domain types either.
-//! - [`server`] — server-tarball domain (implemented): game-version feed,
+//! - [`vs_server`] — server-tarball domain (implemented): game-version feed,
 //!   release channels, derived CDN URLs.
 //! - **mods** — planned domain: the public moddb API
 //!   (`https://mods.vintagestory.at/api/mod/{modid}`) exposes releases
@@ -19,7 +19,9 @@
 
 pub mod engine;
 pub mod extract;
-pub mod server;
+pub mod vs_server;
 
 pub use extract::{ExtractedArchive, extract_tar_gz};
-pub use server::{Channel, DEFAULT_CDN_BASE_URL, DEFAULT_FEED_URL, Downloader, GameVersion};
+pub use vs_server::{
+    Channel, DEFAULT_CDN_BASE_URL, DEFAULT_FEED_URL, Downloader, GameVersion, Settings,
+};

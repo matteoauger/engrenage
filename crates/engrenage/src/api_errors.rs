@@ -1,0 +1,137 @@
+//! Map server-domain failures onto the stable HTTP error contract.
+
+use crate::error::{AppError, ErrorCode};
+use system::error::ProcessError;
+
+impl From<gameserver::versions::error::RefreshError> for AppError {
+    fn from(err: gameserver::versions::error::RefreshError) -> Self {
+        AppError::Internal(err.into())
+    }
+}
+
+impl From<gameserver::lifecycle::error::ManagerError> for AppError {
+    fn from(err: gameserver::lifecycle::error::ManagerError) -> Self {
+        use gameserver::lifecycle::error::ManagerError;
+
+        match err {
+            ManagerError::NotConfigured => AppError::Conflict(
+                ErrorCode::ServerNotConfigured,
+                "no server version is assigned".to_owned(),
+            ),
+            ManagerError::NotInstalled(name) => AppError::Conflict(
+                ErrorCode::VersionNotInstalled,
+                format!("version '{name}' is not extracted"),
+            ),
+            ManagerError::Running => AppError::Conflict(
+                ErrorCode::ServerRunning,
+                "the server is running or starting".to_owned(),
+            ),
+            ManagerError::NotRunning => AppError::Conflict(
+                ErrorCode::ServerNotRunning,
+                "the server is not running".to_owned(),
+            ),
+            ManagerError::Persistence(err) => AppError::Internal(err.into()),
+            ManagerError::Process(ProcessError::NotRunning) => AppError::Conflict(
+                ErrorCode::ServerNotRunning,
+                "the server is not running".to_owned(),
+            ),
+            ManagerError::Process(ProcessError::AlreadyRunning) => AppError::Conflict(
+                ErrorCode::ServerRunning,
+                "the server is already running".to_owned(),
+            ),
+            ManagerError::Process(ProcessError::RunnerNotFound) => AppError::Conflict(
+                ErrorCode::VersionNotInstalled,
+                "runner executable missing".to_owned(),
+            ),
+            ManagerError::Process(
+                process_error @ (ProcessError::RuntimeError(_)
+                | ProcessError::Io(_)
+                | ProcessError::ShutdownError(_)
+                | ProcessError::CommandError(_)),
+            ) => AppError::Internal(process_error.into()),
+            ManagerError::Process(ProcessError::CommandWhileStopping) => AppError::Conflict(
+                ErrorCode::Conflict,
+                "the server is shutting down".to_owned(),
+            ),
+            ManagerError::ShuttingDown => AppError::Conflict(
+                ErrorCode::Conflict,
+                "the server is shutting down".to_owned(),
+            ),
+        }
+    }
+}
+
+impl From<gameserver::lifecycle::error::AssignError> for AppError {
+    fn from(err: gameserver::lifecycle::error::AssignError) -> Self {
+        use gameserver::lifecycle::error::AssignError;
+
+        match err {
+            AssignError::Invalid(name) => AppError::BadRequest(
+                ErrorCode::InvalidVersion,
+                format!("invalid version '{name}'"),
+            ),
+            AssignError::Unknown(name) => AppError::NotFound(format!("unknown version '{name}'")),
+            AssignError::NotInstalled(name) => AppError::Conflict(
+                ErrorCode::VersionNotInstalled,
+                format!("version '{name}' is not extracted"),
+            ),
+            AssignError::Running => AppError::Conflict(
+                ErrorCode::ServerRunning,
+                "stop the server before changing versions".to_owned(),
+            ),
+            AssignError::Internal(err) => AppError::Internal(err.into()),
+        }
+    }
+}
+
+impl From<gameserver::jobs::StartJobError> for AppError {
+    fn from(err: gameserver::jobs::StartJobError) -> Self {
+        use gameserver::jobs::{JobKind, StartJobError};
+
+        match err {
+            StartJobError::InvalidVersion(name) => AppError::BadRequest(
+                ErrorCode::InvalidVersion,
+                format!("invalid version '{name}'"),
+            ),
+            StartJobError::AlreadyRunning(JobKind::Download) => AppError::Conflict(
+                ErrorCode::DownloadAlreadyRunning,
+                "download already queued or running".to_owned(),
+            ),
+            StartJobError::AlreadyRunning(JobKind::Install) => AppError::Conflict(
+                ErrorCode::InstallAlreadyRunning,
+                "installation already queued or running".to_owned(),
+            ),
+            StartJobError::Internal(err) => AppError::Internal(err.into()),
+        }
+    }
+}
+
+impl From<gameserver::versions::error::DeleteTarballError> for AppError {
+    fn from(err: gameserver::versions::error::DeleteTarballError) -> Self {
+        use gameserver::versions::error::DeleteTarballError;
+
+        match err {
+            DeleteTarballError::InvalidVersion(name) => AppError::BadRequest(
+                ErrorCode::InvalidVersion,
+                format!("invalid version '{name}'"),
+            ),
+            DeleteTarballError::NotFound => {
+                AppError::NotFound("no download for this version".to_owned())
+            }
+            DeleteTarballError::InFlight => AppError::Conflict(
+                ErrorCode::DownloadAlreadyRunning,
+                "download already queued or running".to_owned(),
+            ),
+            DeleteTarballError::VersionInUse(version) => AppError::Conflict(
+                ErrorCode::VersionInUse,
+                format!("version '{version}' is the assigned server version"),
+            ),
+            DeleteTarballError::ServerRunning(version) => AppError::Conflict(
+                ErrorCode::ServerRunning,
+                format!("stop the server before deleting version '{version}'"),
+            ),
+            DeleteTarballError::Internal(err) => AppError::Internal(err.into()),
+            DeleteTarballError::Io(err) => AppError::Internal(err.into()),
+        }
+    }
+}

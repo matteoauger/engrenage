@@ -5,6 +5,7 @@ import {
     type PasswordStrength,
 } from '../../lib/passwordPolicy'
 import { cn } from '../../lib/cn'
+import { TextField } from '../ui/form/TextField'
 
 const STRENGTH_STYLES: Record<
     PasswordStrength,
@@ -64,45 +65,26 @@ export function PasswordPolicy({
 
     return (
         <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1">
-                <label htmlFor="new-password" className="text-sm font-medium">
-                    {t('changePassword.newPassword')}
-                </label>
-                <input
-                    id="new-password"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    value={password}
-                    onChange={(e) => onPasswordChange(e.target.value)}
-                    className="rounded-md border bg-bg px-3 py-2 text-sm outline-none focus:border-accent"
-                />
-            </div>
-            <div className="flex flex-col gap-1">
-                <label
-                    htmlFor="confirm-password"
-                    className="text-sm font-medium"
-                >
-                    {t('changePassword.confirmPassword')}
-                </label>
-                <input
-                    id="confirm-password"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    value={confirmation}
-                    onChange={(e) => onConfirmationChange(e.target.value)}
-                    className={cn(
-                        'rounded-md border bg-bg px-3 py-2 text-sm outline-none focus:border-accent',
-                        mismatch && 'border-danger focus:border-danger'
-                    )}
-                />
-                {mismatch && (
-                    <p className="text-xs text-danger">
-                        {t('changePassword.mismatch')}
-                    </p>
-                )}
-            </div>
+            <TextField
+                id="new-password"
+                label={t('changePassword.newPassword')}
+                type="password"
+                autoComplete="new-password"
+                required
+                value={password}
+                onChange={(e) => onPasswordChange(e.target.value)}
+            />
+            <TextField
+                id="confirm-password"
+                label={t('changePassword.confirmPassword')}
+                type="password"
+                autoComplete="new-password"
+                required
+                invalid={mismatch}
+                error={mismatch ? t('changePassword.mismatch') : undefined}
+                value={confirmation}
+                onChange={(e) => onConfirmationChange(e.target.value)}
+            />
 
             <ul
                 className="flex flex-col gap-1"

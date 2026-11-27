@@ -1,13 +1,43 @@
+import { lazy, Suspense } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router'
+import { useTranslation } from 'react-i18next'
 
 import { RequireAuth } from './components/auth/RequireAuth'
 import { AppLayout } from './components/layout/AppLayout'
-import { ChangePasswordPage } from './pages/ChangePasswordPage'
-import { ConfigPage } from './pages/ConfigPage'
-import { Dashboard } from './pages/Dashboard'
 import { ErrorPage } from './pages/ErrorPage'
-import { LoginPage } from './pages/LoginPage'
 import { NotFound } from './pages/NotFound'
+
+// Keep route-specific UI and its dependencies out of the entry chunk.
+const LoginPage = lazy(() =>
+    import('./pages/LoginPage').then((m) => ({ default: m.LoginPage }))
+)
+const ChangePasswordPage = lazy(() =>
+    import('./pages/ChangePasswordPage').then((m) => ({
+        default: m.ChangePasswordPage,
+    }))
+)
+const Dashboard = lazy(() =>
+    import('./pages/Dashboard').then((m) => ({ default: m.Dashboard }))
+)
+const ConfigPage = lazy(() =>
+    import('./pages/ConfigPage').then((m) => ({ default: m.ConfigPage }))
+)
+// The console additionally pulls in @xterm/xterm and its fit addon.
+const ConsolePage = lazy(() =>
+    import('./pages/ConsolePage').then((m) => ({ default: m.ConsolePage }))
+)
+
+function RouteLoadingFallback() {
+    const { t } = useTranslation()
+    return (
+        <div
+            role="status"
+            className="flex h-full min-h-0 items-center justify-center text-sm text-text-muted"
+        >
+            {t('common.loading')}
+        </div>
+    )
+}
 
 /**
  * Route table.
@@ -19,8 +49,22 @@ import { NotFound } from './pages/NotFound'
  *   - render/router error → root errorElement (full page)
  */
 const router = createBrowserRouter([
-    { path: '/login', element: <LoginPage /> },
-    { path: '/change-password', element: <ChangePasswordPage /> },
+    {
+        path: '/login',
+        element: (
+            <Suspense fallback={<RouteLoadingFallback />}>
+                <LoginPage />
+            </Suspense>
+        ),
+    },
+    {
+        path: '/change-password',
+        element: (
+            <Suspense fallback={<RouteLoadingFallback />}>
+                <ChangePasswordPage />
+            </Suspense>
+        ),
+    },
     {
         path: '/',
         element: (
@@ -30,8 +74,30 @@ const router = createBrowserRouter([
         ),
         errorElement: <ErrorPage />,
         children: [
-            { index: true, element: <Dashboard /> },
-            { path: 'config', element: <ConfigPage /> },
+            {
+                index: true,
+                element: (
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                        <Dashboard />
+                    </Suspense>
+                ),
+            },
+            {
+                path: 'console',
+                element: (
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                        <ConsolePage />
+                    </Suspense>
+                ),
+            },
+            {
+                path: 'config',
+                element: (
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                        <ConfigPage />
+                    </Suspense>
+                ),
+            },
             { path: '*', element: <NotFound /> },
         ],
     },

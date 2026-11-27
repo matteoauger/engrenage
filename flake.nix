@@ -58,7 +58,19 @@
               # Extra deps
               pkg-config
               clang
+              dotnet-runtime_10
             ];
+
+            # The VintageStory server launcher is a .NET apphost, which finds
+            # its runtime through DOTNET_ROOT (it never consults PATH, and
+            # the standard install locations do not exist on NixOS). Point
+            # both the generic and arch-specific variable at the runtime
+            # package's dotnet root; the dashboard's server child process
+            # inherits them. X64 matches the VS server build we run.
+            env = {
+              DOTNET_ROOT = "${pkgs.dotnet-runtime_10}/share/dotnet";
+              DOTNET_ROOT_X64 = "${pkgs.dotnet-runtime_10}/share/dotnet";
+            };
           };
         }
       );

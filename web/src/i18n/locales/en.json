@@ -1,6 +1,7 @@
 {
     "common": {
         "loading": "loading…",
+        "loadFailed": "Could not load this data.",
         "retry": "retry",
         "reload": "Reload",
         "previous": "Previous",
@@ -61,12 +62,37 @@
         "checking": "checking…",
         "reachable": "reachable",
         "unreachable": "unreachable",
-        "serverPlaceholder": "server lifecycle lands in v0.2.0",
         "playersPlaceholder": "player management lands in v0.5.0",
+        "serverNoVersion": "no version assigned",
+        "serverAssignedVersion": "version {{version}}",
+        "serverUptime": "up for {{uptime}}",
+        "serverStates": {
+            "stopped": "stopped",
+            "starting": "starting",
+            "running": "running",
+            "stopping": "stopping",
+            "failed": "failed",
+            "unknown": "unknown"
+        },
+        "serverStart": "Start",
+        "serverRestart": "Restart",
+        "serverStop": "Stop",
+        "serverConfirmStopTitle": "Stop the server?",
+        "serverConfirmStopBody": "The world will be saved and the server will shut down. Connected players will be disconnected.",
+        "serverConfirmRestartTitle": "Restart the server?",
+        "serverConfirmRestartBody": "The world will be saved and the server will shut down, then start again. Connected players will be disconnected.",
+        "serverStartToast": "Server started",
+        "serverStopToast": "Server stopped",
+        "serverFailedToast": "The server stopped unexpectedly",
+        "autostartFailedToast": "The gameserver could not be started automatically",
+        "autostartSkippedToast": "No server version is assigned — autostart skipped",
+        "serverActionErrorToast": "Server action failed",
         "emptyTitle": "Nothing else here yet",
         "emptyBody": "The dashboard fills up as milestones land — see the roadmap.",
         "backendUnreachableToast": "Backend unreachable",
-        "unknownError": "Unknown error"
+        "unknownError": "Unknown error",
+        "wsConnected": "Live status stream connected",
+        "wsDisconnected": "Live status stream disconnected"
     },
     "config": {
         "title": "Configuration",
@@ -98,6 +124,27 @@
         "saveSuccessToast": "Server version set to {{version}}.",
         "saveErrorToast": "Could not set the server version.",
         "updateAvailable": "Update available"
+    },
+    "serverSettings": {
+        "title": "Vintage Story server settings",
+        "saveSuccessToast": "Settings saved.",
+        "saveErrorToast": "Could not save the settings.",
+        "autostart": {
+            "label": "Autostart",
+            "description": "Automatically launch the Vintage Story gameserver when engrenage is started."
+        },
+        "port": {
+            "label": "Port",
+            "description": "Port the gameserver listens on.",
+            "invalid": "The port must be a number between 1 and 65535."
+        },
+        "restart": {
+            "title": "Restart needed",
+            "body": "The settings have been saved. The server needs to restart for some of the changes to take effect.",
+            "confirm": "Restart now",
+            "later": "Later"
+        },
+        "restartToast": "The server is restarting to apply the new settings."
     },
     "downgrade": {
         "title": "Confirm downgrade",
@@ -138,10 +185,22 @@
         "versionNotDownloaded": "This version is not downloaded yet",
         "versionNotInstalled": "This version is not extracted yet",
         "versionInUse": "This version is in use and cannot be removed",
+        "serverRunning": "The server is running — stop it first",
+        "serverNotRunning": "The server is not running",
+        "serverNotConfigured": "No version is assigned to the server",
         "notFoundTitle": "Page not found",
         "notFoundBody": "The page you are looking for does not exist."
     },
     "table": {
         "pageOf": "Page {{current}} of {{total}}"
+    },
+    "console": {
+        "title": "Console",
+        "subtitle": "Interactive server console — commands go straight to the server.",
+        "connecting": "Connecting…",
+        "connectingNote": "retrying automatically",
+        "notRunning": "Server not running",
+        "notRunningHint": "Start the server from the dashboard to use the console.",
+        "errorToast": "Console error"
     }
 }

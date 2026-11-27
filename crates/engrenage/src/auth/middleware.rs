@@ -8,7 +8,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
-use crate::auth::session::{self, COOKIE_NAME};
+use crate::auth::session::COOKIE_NAME;
+use crate::auth::state;
 use crate::error::{AppError, ErrorCode};
 use crate::state::AppState;
 
@@ -26,7 +27,7 @@ pub async fn auth_middleware(
     }
 
     let result = match cookie_token(req.headers()) {
-        Some(token) => session::validate(&state.db, &token).await,
+        Some(token) => state::validate_session(&state.db, &token).await,
         None => Ok(None),
     };
 

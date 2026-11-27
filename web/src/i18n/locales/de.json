@@ -1,6 +1,7 @@
 {
     "common": {
         "loading": "wird geladen…",
+        "loadFailed": "Diese Daten konnten nicht geladen werden.",
         "retry": "wiederholen",
         "reload": "Neu laden",
         "previous": "Zurück",
@@ -61,12 +62,37 @@
         "checking": "prüfe…",
         "reachable": "erreichbar",
         "unreachable": "nicht erreichbar",
-        "serverPlaceholder": "Server-Lebenszyklus kommt in v0.2.0",
         "playersPlaceholder": "Spielerverwaltung kommt in v0.5.0",
+        "serverNoVersion": "keine Version zugewiesen",
+        "serverAssignedVersion": "Version {{version}}",
+        "serverUptime": "läuft seit {{uptime}}",
+        "serverStates": {
+            "stopped": "gestoppt",
+            "starting": "startet",
+            "running": "läuft",
+            "stopping": "stoppt",
+            "failed": "fehlgeschlagen",
+            "unknown": "unbekannt"
+        },
+        "serverStart": "Start",
+        "serverRestart": "Neustart",
+        "serverStop": "Stoppen",
+        "serverConfirmStopTitle": "Server stoppen?",
+        "serverConfirmStopBody": "Die Welt wird gespeichert und der Server heruntergefahren. Verbundene Spieler werden getrennt.",
+        "serverConfirmRestartTitle": "Server neu starten?",
+        "serverConfirmRestartBody": "Die Welt wird gespeichert, der Server heruntergefahren und neu gestartet. Verbundene Spieler werden getrennt.",
+        "serverStartToast": "Server gestartet",
+        "serverStopToast": "Server gestoppt",
+        "serverFailedToast": "Der Server wurde unerwartet beendet",
+        "autostartFailedToast": "Der Gameserver konnte nicht automatisch gestartet werden",
+        "autostartSkippedToast": "Keine Serverversion zugewiesen – Autostart übersprungen",
+        "serverActionErrorToast": "Serveraktion fehlgeschlagen",
         "emptyTitle": "Noch nichts weiter hier",
         "emptyBody": "Das Dashboard füllt sich mit den Meilensteinen — siehe Roadmap.",
         "backendUnreachableToast": "Backend nicht erreichbar",
-        "unknownError": "Unbekannter Fehler"
+        "unknownError": "Unbekannter Fehler",
+        "wsConnected": "Live-Statusstrom verbunden",
+        "wsDisconnected": "Live-Statusstrom getrennt"
     },
     "config": {
         "title": "Konfiguration",
@@ -98,6 +124,27 @@
         "saveSuccessToast": "Server-Version auf {{version}} gesetzt.",
         "saveErrorToast": "Server-Version konnte nicht gesetzt werden.",
         "updateAvailable": "Update verfügbar"
+    },
+    "serverSettings": {
+        "title": "Vintage-Story-Servereinstellungen",
+        "saveSuccessToast": "Einstellungen gespeichert.",
+        "saveErrorToast": "Die Einstellungen konnten nicht gespeichert werden.",
+        "autostart": {
+            "label": "Autostart",
+            "description": "Startet den Vintage-Story-Gameserver automatisch beim Start von engrenage."
+        },
+        "port": {
+            "label": "Port",
+            "description": "Port, auf dem der Gameserver lauscht.",
+            "invalid": "Der Port muss eine Zahl zwischen 1 und 65535 sein."
+        },
+        "restart": {
+            "title": "Neustart erforderlich",
+            "body": "Die Einstellungen wurden gespeichert. Der Server muss neu gestartet werden, damit einige der Änderungen wirksam werden.",
+            "confirm": "Jetzt neu starten",
+            "later": "Später"
+        },
+        "restartToast": "Der Server startet neu, um die neuen Einstellungen zu übernehmen."
     },
     "downgrade": {
         "title": "Downgrade bestätigen",
@@ -138,10 +185,22 @@
         "versionNotDownloaded": "Diese Version ist noch nicht heruntergeladen",
         "versionNotInstalled": "Diese Version ist noch nicht entpackt",
         "versionInUse": "Diese Version wird verwendet und kann nicht entfernt werden",
+        "serverRunning": "Der Server läuft — zuerst stoppen",
+        "serverNotRunning": "Der Server läuft nicht",
+        "serverNotConfigured": "Dem Server ist keine Version zugewiesen",
         "notFoundTitle": "Seite nicht gefunden",
         "notFoundBody": "Die gesuchte Seite existiert nicht."
     },
     "table": {
         "pageOf": "Seite {{current}} von {{total}}"
+    },
+    "console": {
+        "title": "Konsole",
+        "subtitle": "Interaktive Server-Konsole – Befehle gehen direkt an den Server.",
+        "connecting": "Verbinde…",
+        "connectingNote": "wird automatisch wiederholt",
+        "notRunning": "Server läuft nicht",
+        "notRunningHint": "Starte den Server im Dashboard, um die Konsole zu nutzen.",
+        "errorToast": "Konsolenfehler"
     }
 }

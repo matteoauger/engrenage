@@ -1,6 +1,7 @@
 {
     "common": {
         "loading": "cargando…",
+        "loadFailed": "No se pudieron cargar estos datos.",
         "retry": "reintentar",
         "reload": "Recargar",
         "previous": "Anterior",
@@ -61,12 +62,37 @@
         "checking": "comprobando…",
         "reachable": "accesible",
         "unreachable": "inaccesible",
-        "serverPlaceholder": "el ciclo de vida del servidor llega en la v0.2.0",
         "playersPlaceholder": "la gestión de jugadores llega en la v0.5.0",
+        "serverNoVersion": "sin versión asignada",
+        "serverAssignedVersion": "versión {{version}}",
+        "serverUptime": "en marcha desde hace {{uptime}}",
+        "serverStates": {
+            "stopped": "detenido",
+            "starting": "iniciando",
+            "running": "en ejecución",
+            "stopping": "deteniéndose",
+            "failed": "fallido",
+            "unknown": "desconocido"
+        },
+        "serverStart": "Iniciar",
+        "serverRestart": "Reiniciar",
+        "serverStop": "Detener",
+        "serverConfirmStopTitle": "¿Detener el servidor?",
+        "serverConfirmStopBody": "El mundo se guardará y el servidor se apagará. Los jugadores conectados serán desconectados.",
+        "serverConfirmRestartTitle": "¿Reiniciar el servidor?",
+        "serverConfirmRestartBody": "El mundo se guardará, el servidor se apagará y volverá a iniciarse. Los jugadores conectados serán desconectados.",
+        "serverStartToast": "Servidor iniciado",
+        "serverStopToast": "Servidor detenido",
+        "serverFailedToast": "El servidor se detuvo inesperadamente",
+        "autostartFailedToast": "No se pudo iniciar el servidor de juego automáticamente",
+        "autostartSkippedToast": "No hay ninguna versión del servidor asignada: inicio automático omitido",
+        "serverActionErrorToast": "Error en la acción del servidor",
         "emptyTitle": "Nada más por aquí todavía",
         "emptyBody": "El panel se irá llenando a medida que lleguen los hitos — consulta la hoja de ruta.",
         "backendUnreachableToast": "Backend inaccesible",
-        "unknownError": "Error desconocido"
+        "unknownError": "Error desconocido",
+        "wsConnected": "Flujo de estado en vivo conectado",
+        "wsDisconnected": "Flujo de estado en vivo desconectado"
     },
     "config": {
         "title": "Configuración",
@@ -98,6 +124,27 @@
         "saveSuccessToast": "Versión del servidor establecida a {{version}}.",
         "saveErrorToast": "No se pudo establecer la versión del servidor.",
         "updateAvailable": "Actualización disponible"
+    },
+    "serverSettings": {
+        "title": "Ajustes del servidor de Vintage Story",
+        "saveSuccessToast": "Ajustes guardados.",
+        "saveErrorToast": "No se pudieron guardar los ajustes.",
+        "autostart": {
+            "label": "Inicio automático",
+            "description": "Inicia automáticamente el servidor de juego de Vintage Story al arrancar engrenage."
+        },
+        "port": {
+            "label": "Puerto",
+            "description": "Puerto en el que escucha el servidor de juego.",
+            "invalid": "El puerto debe ser un número entre 1 y 65535."
+        },
+        "restart": {
+            "title": "Reinicio necesario",
+            "body": "Los ajustes se han guardado. El servidor debe reiniciarse para que algunos de los cambios surtan efecto.",
+            "confirm": "Reiniciar ahora",
+            "later": "Más tarde"
+        },
+        "restartToast": "El servidor se está reiniciando para aplicar los nuevos ajustes."
     },
     "downgrade": {
         "title": "Confirmar retroceso",
@@ -138,10 +185,22 @@
         "versionNotDownloaded": "Esta versión aún no está descargada",
         "versionNotInstalled": "Esta versión aún no se ha extraído",
         "versionInUse": "Esta versión está en uso y no se puede eliminar",
+        "serverRunning": "El servidor está en ejecución — deténgelo primero",
+        "serverNotRunning": "El servidor no está en ejecución",
+        "serverNotConfigured": "No hay ninguna versión asignada al servidor",
         "notFoundTitle": "Página no encontrada",
         "notFoundBody": "La página que buscas no existe."
     },
     "table": {
         "pageOf": "Página {{current}} de {{total}}"
+    },
+    "console": {
+        "title": "Consola",
+        "subtitle": "Consola interactiva del servidor: los comandos van directos al servidor.",
+        "connecting": "Conectando…",
+        "connectingNote": "reintentando automáticamente",
+        "notRunning": "Servidor no iniciado",
+        "notRunningHint": "Inicia el servidor desde el panel para usar la consola.",
+        "errorToast": "Error de la consola"
     }
 }

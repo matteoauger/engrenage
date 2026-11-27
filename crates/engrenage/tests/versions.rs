@@ -3,19 +3,17 @@
 
 use axum::{
     Router,
-    body::Body,
     extract::Path as AxumPath,
-    http::{Request, StatusCode, header},
+    http::{StatusCode, header},
     response::IntoResponse,
     routing::get,
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use tower::ServiceExt;
 
 mod common;
 
-use common::{TestApp, body_string, test_app_with_config};
+use common::{TestApp, body_string, send, test_app_with_config};
 
 /// Server tarball served by the mock CDN: a small *real* tar.gz (the
 /// install flow must be able to unpack what it downloads).
@@ -84,73 +82,7 @@ async fn mock_upstream() -> String {
 
 /// App wired to the mock feed + a seeded admin session cookie.
 async fn app_with_session(base: String) -> (TestApp, String) {
-    let config = engrenage::config::Config {
-        downloader: engrenage::config::DownloaderConfig {
-            feed_url: format!("{base}/feed"),
-            cdn_base_url: base.clone(),
-            ..engrenage::config::DownloaderConfig::default()
-        },
-        ..engrenage::config::Config::default()
-    };
-    let app = test_app_with_config(config);
-
-    // Seed admin + login (same pattern as tests/auth.rs).
-    let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
-    let db = app.db.clone();
-    db.with_conn(move |conn| {
-        conn.execute(
-            "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
-             VALUES ('admin', ?1, 0, 0)",
-            [&hash],
-        )
-        .unwrap();
-        Ok(())
-    })
-    .await
-    .unwrap();
-
-    let login = send(
-        app.router.clone(),
-        "POST",
-        "/api/auth/login",
-        Some(json!({"username": "admin", "password": "correct-horse"}).to_string()),
-        None,
-    )
-    .await;
-    assert_eq!(login.status(), StatusCode::OK);
-    let cookie = login
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .find_map(|value| {
-            let value = value.to_str().ok()?;
-            let rest = value.strip_prefix("engrenage_session=")?;
-            Some(format!(
-                "engrenage_session={}",
-                rest.split(';').next().unwrap_or_default()
-            ))
-        })
-        .expect("session cookie");
-
-    (app, cookie)
-}
-
-async fn send(
-    router: axum::Router,
-    method: &str,
-    uri: &str,
-    body: Option<String>,
-    cookie: Option<&str>,
-) -> axum::response::Response {
-    let mut builder = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(header::CONTENT_TYPE, "application/json");
-    if let Some(cookie) = cookie {
-        builder = builder.header(header::COOKIE, cookie);
-    }
-    let body = Body::from(body.unwrap_or_default());
-    router.oneshot(builder.body(body).unwrap()).await.unwrap()
+    common::app_with_session(base, None).await
 }
 
 /// Poll a download status until it leaves queued/running (bounded retries);
@@ -182,7 +114,18 @@ async fn wait_for_terminal_status(
 /// Poll `GET /api/versions` until `version`'s install reaches a terminal
 /// state (done/failed) or is absent. Downloads auto-extract, so deletes
 /// and assignments must wait out the extraction to avoid InFlight races.
+///
+/// The install row flips to its terminal state *before* the background
+/// task consumes the tarball, so this also waits out the consumption
+/// window: once extraction ended, the tarball is always gone by design.
 async fn wait_for_install_terminal(app: &TestApp, cookie: &str, version: &str) {
+    // Derived through the same path helpers as production, so a change to
+    // the layout cannot make this guard silently check the wrong path.
+    let tarball = app.config.downloads_dir().join(
+        downloader::GameVersion::parse(version)
+            .unwrap()
+            .server_filename(),
+    );
     for _ in 0..200 {
         let response = send(
             app.router.clone(),
@@ -203,7 +146,7 @@ async fn wait_for_install_terminal(app: &TestApp, cookie: &str, version: &str) {
             None => true,
             Some(install) => install["state"] == "done" || install["state"] == "failed",
         };
-        if terminal {
+        if terminal && !tarball.exists() {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -286,7 +229,7 @@ async fn refresh_lists_feed_versions_sorted() {
 async fn download_lifecycle_via_derived_cdn_url() {
     let (app, cookie) = app_with_session(mock_upstream().await).await;
 
-    // The app's cdn_base_url points at the mock, whose /gamefiles section
+    // The app's CDN base points at the mock, whose /gamefiles section
     // serves the derived tarball path for 1.22.7 (like the real CDN
     // layout).
     let start = send(
@@ -518,6 +461,32 @@ async fn delete_tarball_resets_version_to_not_downloaded() {
     assert_eq!(restart.status(), StatusCode::ACCEPTED);
     let (_status, body) = wait_for_terminal_status(&app, &cookie, "1.22.7").await;
     assert!(body.contains("\"state\":\"done\""), "{body}");
+}
+
+#[tokio::test]
+async fn delete_tarball_retries_after_download_row_was_removed() {
+    let (app, cookie) = app_with_session(mock_upstream().await).await;
+    download_to_done(&app, &cookie, "1.22.7").await;
+    wait_for_install_terminal(&app, &cookie, "1.22.7").await;
+    let folder = app.data_dir.join("runners/1.22.7");
+    assert!(folder.exists());
+
+    // Simulate an earlier delete attempt that removed the download row but
+    // failed before removing the installation row and runner folder.
+    engrenage::db::game_versions::delete_download(&app.db, "1.22.7".to_owned())
+        .await
+        .unwrap();
+
+    let response = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/versions/1.22.7/download",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert!(!folder.exists());
 }
 
 #[tokio::test]
@@ -836,18 +805,16 @@ async fn refresh_with_unreachable_feed_is_internal_error() {
     // handler surfaces the upstream failure as a 500.
     let base = mock_upstream().await;
     let (app, cookie) = {
-        let config = engrenage::config::Config {
-            downloader: engrenage::config::DownloaderConfig {
-                feed_url: format!("{base}/definitely-missing"),
-                cdn_base_url: base.clone(),
-                ..engrenage::config::DownloaderConfig::default()
-            },
-            ..engrenage::config::Config::default()
+        let config = engrenage::config::Config::default();
+        let downloader = downloader::Settings {
+            feed_url: format!("{base}/definitely-missing"),
+            cdn_base_url: base.clone(),
+            ..downloader::Settings::default()
         };
-        let app = test_app_with_config(config);
+        let app = test_app_with_config(config, downloader);
         let hash = engrenage::auth::crypto::hash_password("correct-horse").unwrap();
         let db = app.db.clone();
-        db.with_conn(move |conn| {
+        db.with_conn_for_test(move |conn| {
             conn.execute(
                 "INSERT INTO accounts (username, password_hash, must_change_password, created_at)
                  VALUES ('admin', ?1, 0, 0)",

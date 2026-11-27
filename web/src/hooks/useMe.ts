@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiGet } from '../api/client'
+import { endpoints } from '../api/endpoints'
 
 export interface MeResponse {
     username: string
@@ -14,7 +15,7 @@ export interface MeResponse {
 export function useMe() {
     return useQuery({
         queryKey: ['me'],
-        queryFn: () => apiGet<MeResponse>('/api/auth/me'),
+        queryFn: () => apiGet<MeResponse>(endpoints.auth.me),
         retry: false,
     })
 }

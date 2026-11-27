@@ -5,10 +5,12 @@ Vintage Story server dashboard: a single self-contained Rust binary (axum REST +
 ## Layout
 
 - `crates/*` — Cargo workspace (edition 2024, `resolver = "3"`):
-    - `engrenage` — the app: config, axum router, auth, SQLite state. Lib + thin bin so `run()` and `build_router` are integration-testable in-process.
+    - `engrenage` — API/webserver adapter and composition root: axum routes, auth, WebSocket framing, app state, config/DB boot, and service wiring. Lib + thin bin so `run()` and `build_router` are integration-testable in-process.
+    - `gameserver` — framework-independent server services: process lifecycle, version assignment/discovery, downloads, extraction/install, recovery, and server-domain errors. Depends on `system`, `downloader`, `config`, and `db`; never on `engrenage` or axum.
+    - `system` — OS child-process control: spawn/wait, stdin, capture-file creation, and signal-based graceful/forced shutdown. It knows process configuration, not assigned versions or application config.
+    - `bridge` — framework-independent WebSocket protocol, console log tail/history, and status broadcast. Status polling consumes protocol snapshots; it does not depend on `engrenage`, `gameserver`, or `system`.
     - `downloader` — upstream I/O for Vintage Story assets: generic download `engine` (streaming, SHA-256, atomic placement), generic `extract` (tar.gz into a destination dir, placed atomically) + domain submodules on top (`server` tarballs implemented; `mods` planned, reuses the engine — see docs/references.md).
-    - `engrenage` extra: downloading a server version auto-extracts its tarball into `runners/<version>/` and consumes the archive either way — success or failure; repair is re-download (`install` module; `[server] runners_dir` config; lifecycle rows in `db::installations`, folder size recorded at extraction). Assigning a version is a pure switch, gated on the extracted folder (`version_not_installed` otherwise); the Download button re-downloads already-acquired versions (retry for failed downloads/extractions); housekeeping deletes tarball + runner folder together.
-    - `server`, `bridge` — scaffolded stubs for future server-domain logic (game lifecycle, versions, mods) and the stdin FIFO bridge.
+    - A server version download auto-extracts its tarball into `runners/<version>/` and consumes the archive either way — success or failure; repair is re-download (`gameserver::install`; lifecycle rows in `db::installations`, folder size recorded at extraction). Assigning a version is a pure switch, gated on the extracted folder (`version_not_installed` otherwise); the Download button re-downloads already-acquired versions (retry for failed downloads/extractions); housekeeping deletes tarball + runner folder together.
 - `web/` — React 19 + Vite + TypeScript + Tailwind SPA. npm workspace.
 - `e2e/` — Playwright suite. npm workspace.
 - `data/` — runtime state dir (SQLite db), not source.
@@ -32,7 +34,7 @@ Root npm scripts wrap everything:
 
 Focused runs:
 
-- One Rust crate: `cargo test -p engrenage` (or `server` / `bridge` / `downloader`)
+- One Rust crate: `cargo test -p engrenage` (or `gameserver` / `system` / `bridge` / `downloader`)
 - One Playwright test: `npm run test:e2e -- -g "<test name>"` (from repo root) or run inside `e2e/`
 
 CI parity (`.github/workflows/ci.yml`): Rust side = fmt → clippy → `cargo test --workspace`; web side = `prettier:check` → vitest (`npm run test -w web`) → eslint → `tsc -b && vite build`. Match all of these locally before pushing. E2E only runs on PRs to `main` and on `v*` tags (it's a merge/release gate, not a push gate).

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiDelete, apiGet } from '../../api/client'
+import { endpoints } from '../../api/endpoints'
 import type {
     AssignedVersionResponse,
     VersionInfo,
@@ -15,6 +16,7 @@ import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { DataTable, type Column } from '../ui/DataTable'
 import { Panel } from '../ui/Panel'
+import { ConfigQueryState } from './ConfigQueryState'
 
 const MIB_IN_BYTES = 1048576
 
@@ -50,11 +52,12 @@ export function HousekeepingPanel() {
 
     const versionsQuery = useQuery({
         queryKey: ['versions'],
-        queryFn: () => apiGet<VersionsResponse>('/api/versions'),
+        queryFn: () => apiGet<VersionsResponse>(endpoints.versions.list),
     })
     const assignedQuery = useQuery({
         queryKey: ['server-version'],
-        queryFn: () => apiGet<AssignedVersionResponse>('/api/server/version'),
+        queryFn: () =>
+            apiGet<AssignedVersionResponse>(endpoints.server.assignedVersion),
     })
 
     const assigned = assignedQuery.data?.version ?? null
@@ -76,16 +79,16 @@ export function HousekeepingPanel() {
     const [busy, setBusy] = useState(false)
 
     async function invalidate() {
-        await queryClient.invalidateQueries({ queryKey: ['versions'] })
-        await queryClient.invalidateQueries({ queryKey: ['server-version'] })
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['versions'] }),
+            queryClient.invalidateQueries({ queryKey: ['server-version'] }),
+        ])
     }
 
     async function deleteOne(name: string) {
         setBusy(true)
         try {
-            await apiDelete(
-                `/api/versions/${encodeURIComponent(name)}/download`
-            )
+            await apiDelete(endpoints.versions.download(name))
             push({
                 variant: 'success',
                 title: t('housekeeping.deleteSuccessToast', { version: name }),
@@ -108,15 +111,25 @@ export function HousekeepingPanel() {
         try {
             let removed = 0
             let firstFailure: string | null = null
-            for (const version of targets) {
-                try {
-                    await apiDelete(
-                        `/api/versions/${encodeURIComponent(version.name)}/download`
+            // The backend coordinates version deletion, so submit a small
+            // bounded batch to avoid serial network round trips without
+            // flooding the server with every target at once.
+            for (let index = 0; index < targets.length; index += 4) {
+                const batch = targets.slice(index, index + 4)
+                const results = await Promise.allSettled(
+                    batch.map((version) =>
+                        apiDelete(endpoints.versions.download(version.name))
                     )
-                    removed++
-                } catch {
-                    firstFailure ??= version.name
-                }
+                )
+                results.forEach((result, resultIndex) => {
+                    const version = batch[resultIndex]
+                    if (!version) return
+                    if (result.status === 'fulfilled') {
+                        removed++
+                    } else {
+                        firstFailure ??= version.name
+                    }
+                })
             }
 
             if (removed > 0) {
@@ -151,6 +164,25 @@ export function HousekeepingPanel() {
         } else if (target) {
             void deleteOne(target)
         }
+    }
+
+    const hasData =
+        versionsQuery.data !== undefined && assignedQuery.data !== undefined
+    if (!hasData) {
+        return (
+            <Panel title={t('housekeeping.title')}>
+                <ConfigQueryState
+                    pending={versionsQuery.isPending || assignedQuery.isPending}
+                    error={versionsQuery.isError || assignedQuery.isError}
+                    onRetry={() => {
+                        void Promise.all([
+                            versionsQuery.refetch(),
+                            assignedQuery.refetch(),
+                        ])
+                    }}
+                />
+            </Panel>
+        )
     }
 
     const columns: Column<VersionInfo>[] = [
