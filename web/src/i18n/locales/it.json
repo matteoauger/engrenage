@@ -1,6 +1,7 @@
 {
     "common": {
         "loading": "caricamento…",
+        "loadFailed": "Impossibile caricare questi dati.",
         "retry": "riprova",
         "reload": "Ricarica",
         "previous": "Precedente",

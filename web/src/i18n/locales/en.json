@@ -1,6 +1,7 @@
 {
     "common": {
         "loading": "loading…",
+        "loadFailed": "Could not load this data.",
         "retry": "retry",
         "reload": "Reload",
         "previous": "Previous",

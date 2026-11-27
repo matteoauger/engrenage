@@ -7,6 +7,7 @@ import {
 } from 'react'
 
 import { cn } from '../../lib/cn'
+import { safeActiveIndex } from '../../lib/listboxIndex'
 
 /**
  * Generic single-select ARIA listbox: native `<option>` elements cannot
@@ -46,6 +47,7 @@ export function SelectListbox<T extends string>({
     const buttonRef = useRef<HTMLButtonElement>(null)
 
     const selected = options.find((option) => option.value === value)
+    const currentActiveIndex = safeActiveIndex(activeIndex, options.length)
     const optionId = (optionValue: T) => `${id}-option-${optionValue}`
 
     function close(refocus: boolean) {
@@ -54,6 +56,7 @@ export function SelectListbox<T extends string>({
     }
 
     function toggle() {
+        if (options.length === 0) return
         if (open) {
             close(true)
             return
@@ -88,12 +91,17 @@ export function SelectListbox<T extends string>({
             case 'ArrowDown':
                 event.preventDefault()
                 setActiveIndex((index) =>
-                    Math.min(index + 1, options.length - 1)
+                    Math.min(
+                        safeActiveIndex(index, options.length) + 1,
+                        options.length - 1
+                    )
                 )
                 break
             case 'ArrowUp':
                 event.preventDefault()
-                setActiveIndex((index) => Math.max(index - 1, 0))
+                setActiveIndex((index) =>
+                    Math.max(safeActiveIndex(index, options.length) - 1, 0)
+                )
                 break
             case 'Home':
                 event.preventDefault()
@@ -106,7 +114,9 @@ export function SelectListbox<T extends string>({
             case 'Enter':
             case ' ':
                 event.preventDefault()
-                select(options[activeIndex].value)
+                if (currentActiveIndex >= 0) {
+                    select(options[currentActiveIndex].value)
+                }
                 break
             case 'Tab':
                 // Let focus leave naturally, without bouncing it back.
@@ -136,9 +146,12 @@ export function SelectListbox<T extends string>({
                 aria-expanded={open}
                 aria-controls={open ? id : undefined}
                 aria-activedescendant={
-                    open ? optionId(options[activeIndex].value) : undefined
+                    open && currentActiveIndex >= 0
+                        ? optionId(options[currentActiveIndex].value)
+                        : undefined
                 }
                 aria-label={ariaLabel}
+                disabled={options.length === 0}
                 className={triggerClassName}
             >
                 {selected?.content}
@@ -174,7 +187,7 @@ export function SelectListbox<T extends string>({
                             onMouseMove={() => setActiveIndex(index)}
                             className={cn(
                                 'flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm',
-                                activeIndex === index
+                                currentActiveIndex === index
                                     ? 'bg-surface-hover text-text'
                                     : 'text-text-muted',
                                 rowClassName

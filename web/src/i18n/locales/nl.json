@@ -1,6 +1,7 @@
 {
     "common": {
         "loading": "laden…",
+        "loadFailed": "Deze gegevens konden niet worden geladen.",
         "retry": "opnieuw proberen",
         "reload": "Herladen",
         "previous": "Vorige",

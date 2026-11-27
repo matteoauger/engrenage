@@ -165,6 +165,101 @@ test('config page shows the server version panel', async ({ page }) => {
     ).toBeVisible()
 })
 
+test('settings query errors are visible and can be retried', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+
+    let failSettings = true
+    await page.route('**/api/settings', async (route) => {
+        if (route.request().method() !== 'GET' || !failSettings) {
+            await route.continue()
+            return
+        }
+        await route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'temporarily unavailable' }),
+        })
+    })
+
+    await page.goto('/config')
+    const panel = settingsPanel(page)
+    await expect(panel.getByRole('alert')).toHaveText(
+        'Could not load this data.',
+        { timeout: 15_000 }
+    )
+    failSettings = false
+    await panel.getByRole('button', { name: 'retry' }).click()
+    await expect(page.getByLabel('Port', { exact: true })).toBeEnabled()
+})
+
+test('version list keeps keyboard selection valid when polled options shrink', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+
+    let shrinkOptions = false
+    const versions = [
+        {
+            name: '1.22.9',
+            channel: 'stable',
+            source: 'manual',
+            discoveredAt: 0,
+        },
+        {
+            name: '1.22.8',
+            channel: 'stable',
+            source: 'manual',
+            discoveredAt: 0,
+        },
+        {
+            name: '1.22.7',
+            channel: 'stable',
+            source: 'manual',
+            discoveredAt: 0,
+            download: {
+                state: 'running',
+                bytes: 1,
+                sha256: null,
+                error: null,
+                startedAt: 1,
+                finishedAt: null,
+                filePresent: false,
+            },
+        },
+    ]
+
+    await page.route('**/api/versions', async (route) => {
+        if (route.request().method() !== 'GET') {
+            await route.continue()
+            return
+        }
+        await route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+                versions: shrinkOptions ? versions.slice(0, 2) : versions,
+            }),
+        })
+    })
+
+    await page.goto('/config')
+    const trigger = page.getByRole('button', { name: 'Version' })
+    await expect(trigger).toContainText('1.22.9')
+    await trigger.click()
+    await expect(page.getByRole('option')).toHaveCount(3)
+    await trigger.press('End')
+    shrinkOptions = true
+
+    await expect(page.getByRole('option')).toHaveCount(2)
+    await expect(trigger).toHaveAttribute(
+        'aria-activedescendant',
+        'version-select-option-1.22.8'
+    )
+    await trigger.press('Enter')
+    await expect(trigger).toContainText('1.22.8')
+})
+
 test('selecting an experimental channel shows the warning', async ({
     page,
 }) => {

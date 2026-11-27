@@ -13,6 +13,7 @@ import { useToast } from '../toast'
 import { NumberField } from '../ui/form/NumberField'
 import { Panel } from '../ui/Panel'
 import { ToggleField } from '../ui/form/ToggleField'
+import { ConfigQueryState } from './ConfigQueryState'
 
 /**
  * Server settings panel: the dashboard-editable subset of the manager
@@ -140,6 +141,18 @@ export function ServerSettingsPanel() {
         } finally {
             setRestartPending(false)
         }
+    }
+
+    if (!settings) {
+        return (
+            <Panel title={t('serverSettings.title')}>
+                <ConfigQueryState
+                    pending={settingsQuery.isPending}
+                    error={settingsQuery.isError}
+                    onRetry={() => void settingsQuery.refetch()}
+                />
+            </Panel>
+        )
     }
 
     return (
