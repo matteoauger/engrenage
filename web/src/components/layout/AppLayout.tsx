@@ -12,12 +12,13 @@ import { useMe } from '../../hooks/useMe'
 import { StatusWsProvider } from '../../hooks/StatusWsProvider'
 import { LanguageSwitcher } from '../language/LanguageSwitcher'
 import { Button } from '../ui/Button'
+import { ServerControls } from './ServerControls'
 
 /**
- * App shell: sidebar with placeholder navigation, a top bar (language
- * switcher) and the content area. Only Dashboard is real for now; the other
- * entries stay disabled until their milestones land (M1 console, M3 mods,
- * M4 players/config, M5 backups).
+ * App shell: sidebar with placeholder navigation, a top bar with global
+ * server controls and the language switcher, and the content area. Only
+ * Dashboard is real for now; the other entries stay disabled until their
+ * milestones land (M1 console, M3 mods, M4 players/config, M5 backups).
  *
  * Mobile-first: below `lg` the sidebar is an off-canvas drawer behind a
  * hamburger button in the top bar; on `lg` and up it is the static
@@ -50,8 +51,8 @@ export function AppLayout() {
 
     return (
         // The status WS is one shared socket per app; the provider lives
-        // at the layout root so every page (today the dashboard card,
-        // later the layout status display) consumes the same stream.
+        // at the layout root so the global controls and any page-level
+        // status displays consume the same stream.
         <StatusWsProvider>
             <div className="flex h-svh">
                 {drawerOpen && (
@@ -123,25 +124,30 @@ export function AppLayout() {
                     </div>
                 </aside>
                 <div className="flex min-w-0 flex-1 flex-col">
-                    <header className="flex h-16 items-center justify-between gap-2 border-b px-4 sm:justify-end">
-                        {/* Hamburger only owns the top bar while the sidebar is
-                        a drawer; on lg+ the static sidebar makes it noise. */}
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setDrawerOpen(true)}
-                            aria-label={t('nav.menuAria')}
-                            aria-expanded={drawerOpen}
-                            aria-controls={SIDEBAR_ID}
-                            className="sm:mr-auto lg:hidden"
-                        >
-                            <FontAwesomeIcon
-                                icon={faBars}
-                                className="size-4"
-                                aria-hidden="true"
-                            />
-                        </Button>
-                        <LanguageSwitcher />
+                    <header className="flex h-16 items-center justify-between gap-2 border-b px-3 sm:px-4">
+                        <div className="flex min-w-0 items-center gap-2">
+                            {/* Hamburger only owns the top bar while the sidebar is
+                            a drawer; on lg+ the static sidebar makes it noise. */}
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setDrawerOpen(true)}
+                                aria-label={t('nav.menuAria')}
+                                aria-expanded={drawerOpen}
+                                aria-controls={SIDEBAR_ID}
+                                className="shrink-0 lg:hidden"
+                            >
+                                <FontAwesomeIcon
+                                    icon={faBars}
+                                    className="size-4"
+                                    aria-hidden="true"
+                                />
+                            </Button>
+                            <ServerControls />
+                        </div>
+                        <div className="shrink-0">
+                            <LanguageSwitcher />
+                        </div>
                     </header>
                     <main className="flex-1 overflow-auto p-4 sm:p-6">
                         <Outlet />

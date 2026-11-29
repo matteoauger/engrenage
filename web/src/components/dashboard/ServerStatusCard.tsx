@@ -1,15 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { apiPost } from '../../api/client'
-import { endpoints } from '../../api/endpoints'
 import type { ServerStatusResponse } from '../../api/types'
-import { localizeApiError } from '../../api/errors'
-import { useServerStatusWs, statusTransitionToast } from '../../hooks/statusWs'
-import { Button } from '../ui/Button'
+import { useServerStatusWs } from '../../hooks/statusWs'
 import { Chip } from '../ui/Chip'
 import type { ChipTone } from '../ui/Chip'
-import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../toast'
 import { formatUptime } from '../../lib/formatUptime'
 import { cn } from '../../lib/cn'
@@ -43,8 +38,7 @@ const PENDING_STATUS: ServerStatusResponse = {
 }
 
 /**
- * The dashboard's server card: lifecycle state, uptime and the
- * Start / Restart / Stop actions (stop and restart confirm first).
+ * The dashboard's server card: lifecycle state, uptime, and assigned runner.
  *
  * Everything streams in live over the status WebSocket (shared singleton,
  * see `useServerStatusWs`) — state, assigned version and the boot-time
@@ -59,42 +53,6 @@ export function ServerStatusCard({ title }: { title: string }) {
     // Until the first snapshot arrives (immediately on connect), the card
     // renders the neutral status instead of an empty shell.
     const status = ws.status ?? PENDING_STATUS
-
-    // Transition toasts: a ref supplies the edge; a page load starts from
-    // a clean slate (no toast for the state that was already true). The
-    // edge decision itself is the pure `statusTransitionToast` — see its
-    // doc for why `unknown` never forms an edge and why a stop fires from
-    // `stopping` too.
-    const lastState = useRef<ServerStatusResponse['state'] | null>(null)
-    useEffect(() => {
-        const state = status.state
-        // `unknown` carries no information: no edge, and the previous
-        // real state stays the comparison base for the next one.
-        if (state === 'unknown') return
-        const previous = lastState.current
-        lastState.current = state
-
-        switch (statusTransitionToast(previous, state)) {
-            case 'started':
-                push({
-                    variant: 'success',
-                    title: t('dashboard.serverStartToast'),
-                })
-                break
-            case 'stopped':
-                push({
-                    variant: 'success',
-                    title: t('dashboard.serverStopToast'),
-                })
-                break
-            case 'failed':
-                push({
-                    variant: 'error',
-                    title: t('dashboard.serverFailedToast'),
-                })
-                break
-        }
-    }, [status.state, push, t])
 
     // Boot-time autostart outcome: one toast for a skipped or failed
     // start (info and error respectively). The ref keeps it a once-per-
@@ -141,11 +99,6 @@ export function ServerStatusCard({ title }: { title: string }) {
               Math.max(0, ws.receivedAt !== null ? now - ws.receivedAt : 0)
             : null
 
-    const [actionPending, setActionPending] = useState<
-        'start' | 'stop' | 'restart' | null
-    >(null)
-    const [confirm, setConfirm] = useState<'stop' | 'restart' | null>(null)
-
     // The "disconnected" note waits out short outages (the initial
     // connect, quick reconnect blips): the dot signals freshness
     // instantly, the banner only appears once an outage outlasts the
@@ -160,31 +113,6 @@ export function ServerStatusCard({ title }: { title: string }) {
     }, [ws.connected])
 
     const state = status.state ?? null
-    const busy =
-        actionPending !== null || state === 'starting' || state === 'stopping'
-    const canStart = state === 'stopped' || state === 'failed'
-    const canControl = state === 'running'
-
-    async function runAction(action: 'start' | 'stop' | 'restart') {
-        setActionPending(action)
-        try {
-            // The response body is informational only: the status stream
-            // pushes the authoritative state as the manager transitions.
-            await apiPost<ServerStatusResponse>(
-                endpoints.server[action],
-                undefined
-            )
-        } catch (err) {
-            push({
-                variant: 'error',
-                title: t('dashboard.serverActionErrorToast'),
-                detail: localizeApiError(t, err),
-            })
-        } finally {
-            setActionPending(null)
-        }
-    }
-
     const stateLabel = state ? t(stateKey(state)) : t('dashboard.checking')
     const detail = status.detail
 
@@ -234,57 +162,7 @@ export function ServerStatusCard({ title }: { title: string }) {
                 )}
             </div>
 
-            <div className="mt-auto flex flex-wrap justify-end gap-2 pt-4">
-                <Button
-                    variant="primary"
-                    disabled={!canStart || busy}
-                    onClick={() => void runAction('start')}
-                >
-                    {t('dashboard.serverStart')}
-                </Button>
-                <Button
-                    variant="secondary"
-                    disabled={!canControl || busy}
-                    onClick={() => setConfirm('restart')}
-                >
-                    {t('dashboard.serverRestart')}
-                </Button>
-                <Button
-                    variant="danger"
-                    disabled={!canControl || busy}
-                    onClick={() => setConfirm('stop')}
-                >
-                    {t('dashboard.serverStop')}
-                </Button>
-            </div>
-
-            <ConfirmDialog
-                open={confirm === 'stop'}
-                title={t('dashboard.serverConfirmStopTitle')}
-                body={t('dashboard.serverConfirmStopBody')}
-                confirmLabel={t('dashboard.serverStop')}
-                cancelLabel={t('common.cancel')}
-                tone="danger"
-                onConfirm={() => {
-                    setConfirm(null)
-                    void runAction('stop')
-                }}
-                onCancel={() => setConfirm(null)}
-            />
-            <ConfirmDialog
-                open={confirm === 'restart'}
-                title={t('dashboard.serverConfirmRestartTitle')}
-                body={t('dashboard.serverConfirmRestartBody')}
-                confirmLabel={t('dashboard.serverRestart')}
-                cancelLabel={t('common.cancel')}
-                onConfirm={() => {
-                    setConfirm(null)
-                    void runAction('restart')
-                }}
-                onCancel={() => setConfirm(null)}
-            />
-
-            {outage && !ws.connected && actionPending === null && (
+            {outage && !ws.connected && (
                 <span className="mt-2 text-sm text-danger">
                     {t('dashboard.wsDisconnected')}
                 </span>

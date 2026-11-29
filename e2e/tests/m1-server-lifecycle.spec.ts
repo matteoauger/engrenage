@@ -9,7 +9,7 @@ const DATA_DIR = '/tmp/engrenage-e2e-data'
 const VERSION = '1.22.7'
 
 /**
- * M1 server lifecycle e2e suite — dashboard server controls.
+ * M1 server lifecycle e2e suite — app-header server controls.
  *
  * The backend runs with the fake fixture (`[server] child_command` in the
  * webServer config), so start/stop/restart are real round-trips without the
@@ -102,18 +102,26 @@ test.describe('server lifecycle', () => {
         })
         await expect(page.getByText(/up for/)).toBeVisible()
 
-        // Restart goes through its confirmation dialog (two buttons share
-        // the label: the card action and the dialog's confirm).
-        await page.getByRole('button', { name: 'Restart' }).click()
-        await page.getByRole('button', { name: 'Restart' }).last().click()
+        // Restart goes through its confirmation dialog.
+        await page
+            .locator('header')
+            .getByRole('button', { name: 'Restart', exact: true })
+            .click()
+        await page
+            .getByRole('dialog')
+            .getByRole('button', { name: 'Restart', exact: true })
+            .click()
         await expect(page.getByText('running', { exact: true })).toBeVisible({
             timeout: 10_000,
         })
 
-        await page.getByRole('button', { name: 'Stop', exact: true }).click()
         await page
+            .locator('header')
             .getByRole('button', { name: 'Stop', exact: true })
-            .last()
+            .click()
+        await page
+            .getByRole('dialog')
+            .getByRole('button', { name: 'Stop', exact: true })
             .click()
         await expect(page.getByText('stopped', { exact: true })).toBeVisible({
             timeout: 10_000,
