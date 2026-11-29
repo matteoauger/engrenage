@@ -3,6 +3,7 @@ use crate::config::ProcessConfig;
 use crate::error::ProcessError;
 use crate::process::ProcessStatus;
 use std::fs::{self, File};
+use std::net::TcpListener;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -21,7 +22,12 @@ pub struct ChildServerProcess {
 }
 
 impl ChildServerProcess {
-    /// Start the configured server process.
+    /// Start the configured server process after checking its TCP port.
+    ///
+    /// # Errors
+    /// Returns [`ProcessError::PortInUse`] if another process currently binds
+    /// the configured port, or another [`ProcessError`] if setup or spawning
+    /// fails.
     pub async fn start(&mut self) -> Result<(), ProcessError> {
         if self.child_proc.is_some() {
             return Err(ProcessError::AlreadyRunning);
@@ -49,6 +55,9 @@ impl ChildServerProcess {
             }
         };
 
+        let port = self.config.port.unwrap_or(42420);
+        ensure_port_available(port)?;
+
         // The console capture file catches stdout/stderr (including failures
         // that happen before any server log file exists). It is recreated on
         // every start (deleted first): a new session starts a fresh capture
@@ -69,7 +78,6 @@ impl ChildServerProcess {
         let console_out = File::create(&console_path)?;
         let console_err = console_out.try_clone()?;
 
-        let port = self.config.port.unwrap_or(42420);
         let data_dir = &self.config.data_dir;
 
         command
@@ -154,6 +162,18 @@ impl ChildServerProcess {
 
         Ok(())
     }
+}
+
+fn ensure_port_available(port: u16) -> Result<(), ProcessError> {
+    match TcpListener::bind(("0.0.0.0", port)) {
+        Ok(listener) => drop(listener),
+        Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {
+            return Err(ProcessError::PortInUse(port));
+        }
+        Err(err) => return Err(ProcessError::Io(err)),
+    }
+
+    Ok(())
 }
 
 impl ChildServerProcess {

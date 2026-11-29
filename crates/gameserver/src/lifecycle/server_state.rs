@@ -99,6 +99,11 @@ mod tests {
         let (state, data_dir) = test_state();
         let mut config = state.config.get();
         config.server.child_command = Some(vec![FAKE_SERVER.to_owned()]);
+        config.server.port = std::net::TcpListener::bind(("0.0.0.0", 0))
+            .expect("bind temporary port")
+            .local_addr()
+            .expect("read temporary port")
+            .port();
         state.config.set(config).unwrap();
         (state, data_dir)
     }

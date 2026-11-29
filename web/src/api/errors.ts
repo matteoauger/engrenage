@@ -25,6 +25,7 @@ const ERROR_KEY_BY_CODE: Record<string, string> = {
     server_running: 'errors.serverRunning',
     server_not_running: 'errors.serverNotRunning',
     server_not_configured: 'errors.serverNotConfigured',
+    server_port_in_use: 'errors.serverPortInUse',
 }
 
 /**

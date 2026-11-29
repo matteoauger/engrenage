@@ -23,6 +23,7 @@ const FIXTURE: &str = concat!(
 
 async fn console_app() -> (TestApp, String) {
     let server = engrenage::config::ServerConfig {
+        port: common::available_tcp_port(),
         stop_timeout_secs: 2,
         child_command: Some(vec![FIXTURE.to_owned()]),
         ..engrenage::config::ServerConfig::default()

@@ -31,6 +31,7 @@ pub enum ErrorCode {
     ServerRunning,
     ServerNotRunning,
     ServerNotConfigured,
+    ServerPortInUse,
     BadRequest,
     NotFound,
     Conflict,

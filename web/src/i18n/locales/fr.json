@@ -190,6 +190,7 @@
         "serverRunning": "Le serveur est en marche — arrêtez-le d’abord",
         "serverNotRunning": "Le serveur n'est pas en marche",
         "serverNotConfigured": "Aucune version n'est assignée au serveur",
+        "serverPortInUse": "Le port configuré du serveur est déjà utilisé. Arrêtez l’autre processus ou modifiez le port dans Configuration.",
         "notFoundTitle": "Page introuvable",
         "notFoundBody": "La page recherchée n'existe pas."
     },

@@ -82,6 +82,34 @@ test.describe('server lifecycle', () => {
         ).toBeVisible()
     })
 
+    test('start shows a localized error when the server port is occupied', async ({
+        page,
+    }) => {
+        await loginAsAdmin(page)
+        await page.route('**/api/server/start', async (route) => {
+            await route.fulfill({
+                status: 409,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    code: 'server_port_in_use',
+                    error: 'configured server port is already in use',
+                }),
+            })
+        })
+
+        await page
+            .locator('header')
+            .getByRole('button', { name: 'Start', exact: true })
+            .click()
+
+        await expect(page.getByText('Server action failed')).toBeVisible()
+        await expect(
+            page.getByText(
+                'The configured server port is already in use. Stop the other process or change the port in Configuration.'
+            )
+        ).toBeVisible()
+    })
+
     test('start, restart and stop cycle through the chip', async ({ page }) => {
         await loginAsAdmin(page)
         seedVersion(VERSION)

@@ -6,6 +6,7 @@ import { expect, test, type Page } from '@playwright/test'
 const BOOTSTRAP_PASSWORD = 'engrenage-e2e-password'
 const NEW_PASSWORD = 'changed-password-1'
 const DATA_DIR = '/tmp/engrenage-e2e-data'
+const SERVER_PORT = 43243
 const VERSION = '1.22.7'
 const NEXT_VERSION = '1.22.8'
 
@@ -344,7 +345,7 @@ test('settings panel edits autostart and the port', async ({ page }) => {
 
     const port = page.getByLabel('Port', { exact: true })
     await expect(port).toBeEnabled()
-    await expect(port).toHaveValue('42420')
+    await expect(port).toHaveValue(String(SERVER_PORT))
 
     const currentSettings = async () =>
         (await (await page.request.get('/api/settings')).json()) as {
@@ -361,7 +362,7 @@ test('settings panel edits autostart and the port', async ({ page }) => {
     expect((await currentSettings()).autostartGameserver).toBe(false)
 
     // One Save applies both drafts together.
-    await port.fill('42421')
+    await port.fill(String(SERVER_PORT + 1))
     await settingsPanel(page).getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Settings saved.')).toBeVisible()
     await expect
@@ -369,11 +370,11 @@ test('settings panel edits autostart and the port', async ({ page }) => {
         .toBe(true)
     await expect
         .poll(async () => (await currentSettings()).serverPort)
-        .toBe(42421)
+        .toBe(SERVER_PORT + 1)
 
     // Restore for the suites that follow (single worker, shared state).
     const reset = await page.request.patch('/api/settings', {
-        data: { autostartGameserver: false, serverPort: 42420 },
+        data: { autostartGameserver: false, serverPort: SERVER_PORT },
     })
     expect(reset.status()).toBe(200)
 })
@@ -396,8 +397,8 @@ test('saving a port while the server runs offers a restart', async ({
 
     await page.goto('/config')
     const port = page.getByLabel('Port', { exact: true })
-    await expect(port).toHaveValue('42420')
-    await port.fill('42421')
+    await expect(port).toHaveValue(String(SERVER_PORT))
+    await port.fill(String(SERVER_PORT + 1))
     await settingsPanel(page).getByRole('button', { name: 'Save' }).click()
 
     // The running server keeps the old port until a fresh process; the
@@ -417,7 +418,7 @@ test('saving a port while the server runs offers a restart', async ({
     await waitForServerState(page, 'stopped')
 
     const reset = await page.request.patch('/api/settings', {
-        data: { autostartGameserver: false, serverPort: 42420 },
+        data: { autostartGameserver: false, serverPort: SERVER_PORT },
     })
     expect(reset.status()).toBe(200)
     execSync(

@@ -190,6 +190,7 @@
         "serverRunning": "Der Server läuft — zuerst stoppen",
         "serverNotRunning": "Der Server läuft nicht",
         "serverNotConfigured": "Dem Server ist keine Version zugewiesen",
+        "serverPortInUse": "Der konfigurierte Serverport wird bereits verwendet. Beende den anderen Prozess oder ändere den Port in der Konfiguration.",
         "notFoundTitle": "Seite nicht gefunden",
         "notFoundBody": "Die gesuchte Seite existiert nicht."
     },

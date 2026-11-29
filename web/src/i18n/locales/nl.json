@@ -190,6 +190,7 @@
         "serverRunning": "De server is actief — stop deze eerst",
         "serverNotRunning": "De server is niet actief",
         "serverNotConfigured": "Er is geen versie aan de server toegewezen",
+        "serverPortInUse": "De ingestelde serverpoort is al in gebruik. Stop het andere proces of wijzig de poort bij Configuratie.",
         "notFoundTitle": "Pagina niet gevonden",
         "notFoundBody": "De pagina die je zoekt bestaat niet."
     },
