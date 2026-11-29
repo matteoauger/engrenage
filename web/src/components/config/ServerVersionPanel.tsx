@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleArrowUp } from '@fortawesome/free-solid-svg-icons'
 
-import { apiGet, apiPost, apiPut } from '../../api/client'
+import { ApiError, apiGet, apiPost, apiPut } from '../../api/client'
 import { endpoints } from '../../api/endpoints'
 import type {
     AssignedVersionResponse,
@@ -12,6 +12,7 @@ import type {
     VersionsResponse,
 } from '../../api/types'
 import { localizeKnownApiError } from '../../api/errors'
+import { useStatusWsLink } from '../../hooks/statusWs'
 import { compareVersionNames } from '../../lib/version'
 import { useVersionSelection } from '../../hooks/useVersionSelection'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -44,8 +45,12 @@ export function ServerVersionPanel() {
     const { t } = useTranslation()
     const { push } = useToast()
     const queryClient = useQueryClient()
+    const statusLink = useStatusWsLink()
 
     const [confirmDowngrade, setConfirmDowngrade] = useState(false)
+    const [confirmRestart, setConfirmRestart] = useState(false)
+    const [restartVersion, setRestartVersion] = useState<string | null>(null)
+    const [restartPending, setRestartPending] = useState(false)
 
     const assignedQuery = useQuery({
         queryKey: ['server-version'],
@@ -179,24 +184,36 @@ export function ServerVersionPanel() {
         mutationFn: (version: string) =>
             apiPut(endpoints.server.assignedVersion, { version }),
         onSuccess: async (_response, version) => {
-            push({
-                variant: 'success',
-                title: t('config.saveSuccessToast', { version }),
-            })
-            await Promise.all([
-                queryClient.invalidateQueries({
-                    queryKey: ['server-version'],
-                }),
-                queryClient.invalidateQueries({ queryKey: ['versions'] }),
-            ])
+            await assignmentSucceeded(version)
         },
-        onError: (err) =>
+        onError: (err, version) => {
+            // The status stream can be between snapshots when Save is
+            // clicked. If the backend confirms the server is running,
+            // offer the same stop/assign/start flow instead of surfacing
+            // the old "stop it first" error.
+            if (err instanceof ApiError && err.code === 'server_running') {
+                setRestartVersion(version)
+                setConfirmRestart(true)
+                return
+            }
             push({
                 variant: 'error',
                 title: t('config.saveErrorToast'),
                 detail: localizeKnownApiError(t, err),
-            }),
+            })
+        },
     })
+
+    async function assignmentSucceeded(version: string) {
+        push({
+            variant: 'success',
+            title: t('config.saveSuccessToast', { version }),
+        })
+        await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['server-version'] }),
+            queryClient.invalidateQueries({ queryKey: ['versions'] }),
+        ])
+    }
 
     function startDownload() {
         if (selectedVersion) downloadMutation.mutate(selectedVersion)
@@ -226,7 +243,68 @@ export function ServerVersionPanel() {
         if (!selectedVersion) return
         // Both dialog paths (confirm and the direct save) must close it.
         setConfirmDowngrade(false)
+        if (statusLink.snapshot().status?.state === 'running') {
+            setRestartVersion(selectedVersion)
+            setConfirmRestart(true)
+            return
+        }
         assignMutation.mutate(selectedVersion)
+    }
+
+    async function restartAndAssign() {
+        const version = restartVersion
+        if (!version) return
+
+        setConfirmRestart(false)
+        setRestartVersion(null)
+        setRestartPending(true)
+
+        let stage: 'stop' | 'assign' | 'start' = 'stop'
+        let versionAssigned = false
+        try {
+            // The restart endpoint starts the currently assigned runner, so
+            // changing versions requires these three requests in order.
+            await apiPost(endpoints.server.stop, undefined)
+
+            stage = 'assign'
+            await apiPut(endpoints.server.assignedVersion, { version })
+            versionAssigned = true
+            push({
+                variant: 'success',
+                title: t('config.saveSuccessToast', { version }),
+            })
+            stage = 'start'
+            await apiPost(endpoints.server.start, undefined)
+        } catch (err) {
+            push({
+                variant: 'error',
+                title:
+                    stage === 'assign'
+                        ? t('config.saveErrorToast')
+                        : t('dashboard.serverActionErrorToast'),
+                detail: localizeKnownApiError(t, err),
+            })
+        } finally {
+            try {
+                if (versionAssigned) {
+                    await Promise.all([
+                        queryClient.invalidateQueries({
+                            queryKey: ['server-version'],
+                        }),
+                        queryClient.invalidateQueries({
+                            queryKey: ['versions'],
+                        }),
+                    ])
+                }
+            } finally {
+                setRestartPending(false)
+            }
+        }
+    }
+
+    function cancelRestart() {
+        setConfirmRestart(false)
+        setRestartVersion(null)
     }
 
     const downloadDisabled =
@@ -243,7 +321,8 @@ export function ServerVersionPanel() {
         selectedVersion === assigned ||
         isDownloading ||
         isExtracting ||
-        assignMutation.isPending
+        assignMutation.isPending ||
+        restartPending
 
     const hasData =
         assignedQuery.data !== undefined && versionsQuery.data !== undefined
@@ -374,6 +453,15 @@ export function ServerVersionPanel() {
                 cancelLabel={t('common.cancel')}
                 onConfirm={assign}
                 onCancel={cancelDialog}
+            />
+            <ConfirmDialog
+                open={confirmRestart}
+                title={t('config.restartRequiredTitle')}
+                body={t('config.restartRequiredBody')}
+                confirmLabel={t('dashboard.serverRestart')}
+                cancelLabel={t('common.cancel')}
+                onConfirm={() => void restartAndAssign()}
+                onCancel={cancelRestart}
             />
         </Panel>
     )

@@ -123,6 +123,8 @@
         "downloadErrorToast": "Download of {{version}} failed.",
         "saveSuccessToast": "Server version set to {{version}}.",
         "saveErrorToast": "Could not set the server version.",
+        "restartRequiredTitle": "Restart required",
+        "restartRequiredBody": "This action requires a server restart.",
         "updateAvailable": "Update available"
     },
     "serverSettings": {

@@ -123,6 +123,8 @@
         "downloadErrorToast": "Download van {{version}} mislukt.",
         "saveSuccessToast": "Serverversie ingesteld op {{version}}.",
         "saveErrorToast": "Kon de serverversie niet instellen.",
+        "restartRequiredTitle": "Herstart vereist",
+        "restartRequiredBody": "Voor deze actie moet de server opnieuw worden gestart.",
         "updateAvailable": "Update beschikbaar"
     },
     "serverSettings": {

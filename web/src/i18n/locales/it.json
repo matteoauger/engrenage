@@ -123,6 +123,8 @@
         "downloadErrorToast": "Scaricamento di {{version}} non riuscito.",
         "saveSuccessToast": "Versione del server impostata su {{version}}.",
         "saveErrorToast": "Impossibile impostare la versione del server.",
+        "restartRequiredTitle": "Riavvio necessario",
+        "restartRequiredBody": "Questa azione richiede il riavvio del server.",
         "updateAvailable": "Aggiornamento disponibile"
     },
     "serverSettings": {

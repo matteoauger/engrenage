@@ -123,6 +123,8 @@
         "downloadErrorToast": "La descarga de {{version}} ha fallado.",
         "saveSuccessToast": "Versión del servidor establecida a {{version}}.",
         "saveErrorToast": "No se pudo establecer la versión del servidor.",
+        "restartRequiredTitle": "Se requiere reiniciar",
+        "restartRequiredBody": "Esta acción requiere reiniciar el servidor.",
         "updateAvailable": "Actualización disponible"
     },
     "serverSettings": {

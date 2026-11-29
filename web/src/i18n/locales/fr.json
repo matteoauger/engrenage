@@ -123,6 +123,8 @@
         "downloadErrorToast": "Échec du téléchargement de {{version}}.",
         "saveSuccessToast": "Version du serveur définie sur {{version}}.",
         "saveErrorToast": "Impossible de définir la version du serveur.",
+        "restartRequiredTitle": "Redémarrage nécessaire",
+        "restartRequiredBody": "Cette action nécessite le redémarrage du serveur.",
         "updateAvailable": "Mise à jour disponible"
     },
     "serverSettings": {
