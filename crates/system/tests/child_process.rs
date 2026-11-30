@@ -23,7 +23,9 @@ fn test_config(
     stop_timeout: Duration,
 ) -> ProcessConfig {
     ProcessConfig {
-        port: Some(42420),
+        // These fixtures do not bind a game port; zero keeps parallel tests
+        // independent of each other and of a local Vintage Story server.
+        port: Some(0),
         runner_dir: tmp.path().join("runners"),
         data_dir: tmp.path().join("data"),
         stop_timeout,
@@ -175,6 +177,28 @@ async fn missing_runner_should_be_rejected() {
         process.start().await,
         Err(ProcessError::RunnerNotFound)
     ));
+}
+
+#[tokio::test]
+async fn start_should_be_rejected_when_configured_port_is_in_use() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let port_guard = std::net::TcpListener::bind(("0.0.0.0", 0)).expect("bind occupied port");
+    let port = port_guard.local_addr().expect("read occupied port").port();
+    let config = ProcessConfig {
+        port: Some(port),
+        runner_dir: tmp.path().join("runners"),
+        data_dir: tmp.path().join("data"),
+        stop_timeout: Duration::from_secs(2),
+        child_command: Some(vec![FIXTURE.to_owned()]),
+    };
+    let mut process = ChildServerProcess::new(config);
+
+    let error = process
+        .start()
+        .await
+        .expect_err("occupied port must reject start");
+
+    assert!(matches!(error, ProcessError::PortInUse(actual) if actual == port));
 }
 
 /// A stub child exiting non-zero must be finalized through the status read:

@@ -78,6 +78,7 @@ describe('error-code wiring', () => {
             'download_already_running',
             'version_not_downloaded',
             'version_in_use',
+            'server_port_in_use',
         ]
 
         for (const code of codes) {

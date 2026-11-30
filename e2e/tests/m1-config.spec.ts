@@ -6,7 +6,9 @@ import { expect, test, type Page } from '@playwright/test'
 const BOOTSTRAP_PASSWORD = 'engrenage-e2e-password'
 const NEW_PASSWORD = 'changed-password-1'
 const DATA_DIR = '/tmp/engrenage-e2e-data'
+const SERVER_PORT = 43243
 const VERSION = '1.22.7'
+const NEXT_VERSION = '1.22.8'
 
 /**
  * M1 config e2e suite — server version panel.
@@ -72,6 +74,9 @@ function seedVersion(version: string) {
     const db = `${DATA_DIR}/engrenage.db`
     execSync(
         `sqlite3 '${db}' "INSERT OR IGNORE INTO game_versions (name, channel, source, discovered_at) VALUES ('${version}', 'stable', 'manual', 0);"`
+    )
+    execSync(
+        `sqlite3 '${db}' "INSERT OR IGNORE INTO installations (version, state, started_at, finished_at, bytes) VALUES ('${version}', 'done', 0, 0, 0);"`
     )
     fs.mkdirSync(`${DATA_DIR}/runners/${version}`, { recursive: true })
 }
@@ -340,7 +345,7 @@ test('settings panel edits autostart and the port', async ({ page }) => {
 
     const port = page.getByLabel('Port', { exact: true })
     await expect(port).toBeEnabled()
-    await expect(port).toHaveValue('42420')
+    await expect(port).toHaveValue(String(SERVER_PORT))
 
     const currentSettings = async () =>
         (await (await page.request.get('/api/settings')).json()) as {
@@ -357,7 +362,7 @@ test('settings panel edits autostart and the port', async ({ page }) => {
     expect((await currentSettings()).autostartGameserver).toBe(false)
 
     // One Save applies both drafts together.
-    await port.fill('42421')
+    await port.fill(String(SERVER_PORT + 1))
     await settingsPanel(page).getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Settings saved.')).toBeVisible()
     await expect
@@ -365,11 +370,11 @@ test('settings panel edits autostart and the port', async ({ page }) => {
         .toBe(true)
     await expect
         .poll(async () => (await currentSettings()).serverPort)
-        .toBe(42421)
+        .toBe(SERVER_PORT + 1)
 
     // Restore for the suites that follow (single worker, shared state).
     const reset = await page.request.patch('/api/settings', {
-        data: { autostartGameserver: false, serverPort: 42420 },
+        data: { autostartGameserver: false, serverPort: SERVER_PORT },
     })
     expect(reset.status()).toBe(200)
 })
@@ -392,8 +397,8 @@ test('saving a port while the server runs offers a restart', async ({
 
     await page.goto('/config')
     const port = page.getByLabel('Port', { exact: true })
-    await expect(port).toHaveValue('42420')
-    await port.fill('42421')
+    await expect(port).toHaveValue(String(SERVER_PORT))
+    await port.fill(String(SERVER_PORT + 1))
     await settingsPanel(page).getByRole('button', { name: 'Save' }).click()
 
     // The running server keeps the old port until a fresh process; the
@@ -413,9 +418,70 @@ test('saving a port while the server runs offers a restart', async ({
     await waitForServerState(page, 'stopped')
 
     const reset = await page.request.patch('/api/settings', {
-        data: { autostartGameserver: false, serverPort: 42420 },
+        data: { autostartGameserver: false, serverPort: SERVER_PORT },
     })
     expect(reset.status()).toBe(200)
+    execSync(
+        `sqlite3 '${DATA_DIR}/engrenage.db' "DELETE FROM server_settings;"`
+    )
+})
+
+test('changing the runner while the server runs confirms before restarting', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion(VERSION)
+    seedVersion(NEXT_VERSION)
+
+    const assign = await page.request.put('/api/server/version', {
+        data: { version: VERSION },
+    })
+    expect(assign.status()).toBe(200)
+    const start = await page.request.post('/api/server/start')
+    expect(start.status()).toBe(200)
+    await waitForServerState(page, 'running')
+
+    await page.goto('/config')
+    const versionSelect = page.getByRole('button', { name: 'Version' })
+    await versionSelect.click()
+    await page.getByRole('option', { name: new RegExp(NEXT_VERSION) }).click()
+    const save = versionPanel(page).getByRole('button', { name: 'Save' })
+
+    await save.click()
+    const restartDialog = page.getByRole('dialog')
+    await expect(restartDialog).toContainText(
+        'This action requires a server restart.'
+    )
+    await restartDialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(versionSelect).toContainText(NEXT_VERSION)
+
+    const unchanged = await (
+        await page.request.get('/api/server/version')
+    ).json()
+    expect(unchanged.version).toBe(VERSION)
+    await waitForServerState(page, 'running')
+
+    await save.click()
+    await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Restart', exact: true })
+        .click()
+
+    await expect(
+        page.getByText(`Server version set to ${NEXT_VERSION}.`)
+    ).toBeVisible()
+    await expect
+        .poll(async () => {
+            const response = await page.request.get('/api/server/version')
+            return ((await response.json()) as { version: string }).version
+        })
+        .toBe(NEXT_VERSION)
+    await waitForServerState(page, 'running')
+
+    const stop = await page.request.post('/api/server/stop')
+    expect(stop.status()).toBe(200)
+    await waitForServerState(page, 'stopped')
     execSync(
         `sqlite3 '${DATA_DIR}/engrenage.db' "DELETE FROM server_settings;"`
     )

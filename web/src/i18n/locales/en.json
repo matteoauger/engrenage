@@ -123,6 +123,8 @@
         "downloadErrorToast": "Download of {{version}} failed.",
         "saveSuccessToast": "Server version set to {{version}}.",
         "saveErrorToast": "Could not set the server version.",
+        "restartRequiredTitle": "Restart required",
+        "restartRequiredBody": "This action requires a server restart.",
         "updateAvailable": "Update available"
     },
     "serverSettings": {
@@ -188,6 +190,7 @@
         "serverRunning": "The server is running — stop it first",
         "serverNotRunning": "The server is not running",
         "serverNotConfigured": "No version is assigned to the server",
+        "serverPortInUse": "The configured server port is already in use. Stop the other process or change the port in Configuration.",
         "notFoundTitle": "Page not found",
         "notFoundBody": "The page you are looking for does not exist."
     },

@@ -79,3 +79,44 @@ test('drawer navigation closes the drawer', async ({ page }) => {
         page.getByRole('button', { name: 'Open navigation menu' })
     ).toHaveAttribute('aria-expanded', 'false')
 })
+
+test('server controls stay in the header across app pages on phone width', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+
+    for (const path of ['/', '/config', '/console', '/unknown-page']) {
+        await page.goto(path)
+        const header = page.locator('header')
+        await expect(
+            header.getByRole('button', { name: 'Start', exact: true })
+        ).toBeVisible()
+        await expect(
+            header.getByRole('button', { name: 'Restart', exact: true })
+        ).toBeVisible()
+        await expect(
+            header.getByRole('button', { name: 'Stop', exact: true })
+        ).toBeVisible()
+
+        const { viewportWidth, documentWidth } = await page.evaluate(() => ({
+            viewportWidth: document.documentElement.clientWidth,
+            documentWidth: document.documentElement.scrollWidth,
+        }))
+        expect(documentWidth).toBeLessThanOrEqual(viewportWidth)
+    }
+    await expect(
+        page.getByRole('heading', { name: 'Page not found' })
+    ).toBeVisible()
+})
+
+test('server controls are absent from the standalone login page', async ({
+    page,
+}) => {
+    await page.goto('/login')
+
+    await expect(page.getByLabel('Username')).toBeVisible()
+    await expect(page.locator('header')).toHaveCount(0)
+    await expect(
+        page.getByRole('button', { name: 'Start', exact: true })
+    ).toHaveCount(0)
+})

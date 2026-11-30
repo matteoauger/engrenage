@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 mod common;
 
+use std::net::TcpListener;
 use std::sync::Arc;
 
 use common::{
@@ -31,10 +32,10 @@ async fn lifecycle_app() -> (TestApp, String) {
 /// Same, with `[server] autostart_gameserver` set to `true`.
 async fn lifecycle_app_with_autostart(autostart: bool) -> (TestApp, String) {
     let server = engrenage::config::ServerConfig {
+        port: common::available_tcp_port(),
         stop_timeout_secs: 2,
         child_command: Some(vec![FIXTURE.to_owned()]),
         autostart_gameserver: autostart,
-        ..engrenage::config::ServerConfig::default()
     };
     // A throwaway upstream base: lifecycle tests never hit the network.
     app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await
@@ -45,6 +46,7 @@ async fn lifecycle_app_with_autostart(autostart: bool) -> (TestApp, String) {
 /// reads used to block on the slot for the whole window.
 async fn hanging_app() -> (TestApp, String) {
     let server = engrenage::config::ServerConfig {
+        port: common::available_tcp_port(),
         stop_timeout_secs: 2,
         child_command: Some(vec![
             FIXTURE.to_owned(),
@@ -110,6 +112,25 @@ async fn start_without_assigned_version_is_rejected() {
     let (status, body) = lifecycle(&app, &cookie, "start").await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["code"], "server_not_configured");
+}
+
+#[tokio::test]
+async fn start_reports_conflict_when_configured_port_is_in_use() {
+    let port_guard = TcpListener::bind(("0.0.0.0", 0)).expect("bind occupied port");
+    let port = port_guard.local_addr().expect("read occupied port").port();
+    let server = engrenage::config::ServerConfig {
+        port,
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..engrenage::config::ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    let (status, body) = lifecycle(&app, &cookie, "start").await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "server_port_in_use");
 }
 
 #[tokio::test]

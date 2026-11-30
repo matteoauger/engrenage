@@ -123,6 +123,8 @@
         "downloadErrorToast": "Scaricamento di {{version}} non riuscito.",
         "saveSuccessToast": "Versione del server impostata su {{version}}.",
         "saveErrorToast": "Impossibile impostare la versione del server.",
+        "restartRequiredTitle": "Riavvio necessario",
+        "restartRequiredBody": "Questa azione richiede il riavvio del server.",
         "updateAvailable": "Aggiornamento disponibile"
     },
     "serverSettings": {
@@ -188,6 +190,7 @@
         "serverRunning": "Il server è in esecuzione — fermalo prima",
         "serverNotRunning": "Il server non è in esecuzione",
         "serverNotConfigured": "Nessuna versione è assegnata al server",
+        "serverPortInUse": "La porta configurata del server è già in uso. Arresta l'altro processo o cambia la porta in Configurazione.",
         "notFoundTitle": "Pagina non trovata",
         "notFoundBody": "La pagina cercata non esiste."
     },

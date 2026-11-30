@@ -7,14 +7,46 @@
 // uses part of it — dead-code warnings there are expected noise, not signals.
 #![allow(dead_code)]
 
+use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::{Router, response::Response};
 use engrenage::{config::Config, db::Db, routes::build_router, state::AppState};
 use http_body_util::BodyExt;
 static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(0);
+static NEXT_TEST_SERVER_PORT: Mutex<Option<u16>> = Mutex::new(None);
+
+/// Allocate a distinct, currently unbound TCP port for fake-server tests.
+pub fn available_tcp_port() -> u16 {
+    let mut next_port = NEXT_TEST_SERVER_PORT
+        .lock()
+        .expect("test server port allocator lock");
+    let mut port = match *next_port {
+        Some(port) => port,
+        None => TcpListener::bind(("0.0.0.0", 0))
+            .expect("bind temporary test port")
+            .local_addr()
+            .expect("read temporary test port")
+            .port(),
+    };
+
+    loop {
+        match TcpListener::bind(("0.0.0.0", port)) {
+            Ok(listener) => {
+                drop(listener);
+                *next_port = Some(port.wrapping_add(1).max(1024));
+                return port;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {
+                port = port.wrapping_add(1).max(1024);
+            }
+            Err(err) => panic!("could not probe test server port {port}: {err}"),
+        }
+    }
+}
 
 /// An app wired to its own throwaway data dir + SQLite database.
 ///

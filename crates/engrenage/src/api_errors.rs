@@ -43,6 +43,10 @@ impl From<gameserver::lifecycle::error::ManagerError> for AppError {
                 ErrorCode::VersionNotInstalled,
                 "runner executable missing".to_owned(),
             ),
+            ManagerError::Process(ProcessError::PortInUse(port)) => AppError::Conflict(
+                ErrorCode::ServerPortInUse,
+                format!("configured server port {port} is already in use"),
+            ),
             ManagerError::Process(
                 process_error @ (ProcessError::RuntimeError(_)
                 | ProcessError::Io(_)

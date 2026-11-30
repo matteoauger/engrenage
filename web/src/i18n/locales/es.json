@@ -123,6 +123,8 @@
         "downloadErrorToast": "La descarga de {{version}} ha fallado.",
         "saveSuccessToast": "Versión del servidor establecida a {{version}}.",
         "saveErrorToast": "No se pudo establecer la versión del servidor.",
+        "restartRequiredTitle": "Se requiere reiniciar",
+        "restartRequiredBody": "Esta acción requiere reiniciar el servidor.",
         "updateAvailable": "Actualización disponible"
     },
     "serverSettings": {
@@ -188,6 +190,7 @@
         "serverRunning": "El servidor está en ejecución — deténgelo primero",
         "serverNotRunning": "El servidor no está en ejecución",
         "serverNotConfigured": "No hay ninguna versión asignada al servidor",
+        "serverPortInUse": "El puerto configurado del servidor ya está en uso. Detén el otro proceso o cambia el puerto en Configuración.",
         "notFoundTitle": "Página no encontrada",
         "notFoundBody": "La página que buscas no existe."
     },

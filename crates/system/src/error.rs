@@ -7,6 +7,10 @@ pub enum ProcessError {
     #[error("runner executable not found")]
     RunnerNotFound,
 
+    /// Indicates that the configured game-server TCP port is already bound.
+    #[error("server port {0} is already in use")]
+    PortInUse(u16),
+
     /// Indicates that an issue happened on server runtime.
     #[error("runtime error: {0}")]
     RuntimeError(String),
