@@ -1,0 +1,212 @@
+//! Player-data API and typed command-dispatch integration tests.
+
+mod common;
+
+use common::{app_with_session, assign_version, body_string, send};
+use engrenage::config::ServerConfig;
+use gameserver::players::{PlayerCommand, PlayerCommandError};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+const FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../scripts/fixtures/fake-vs-server.sh"
+);
+
+#[tokio::test]
+async fn get_players_should_require_authentication() {
+    let (app, _cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+
+    let response = send(app.router.clone(), "GET", "/api/players", None, None).await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn get_players_should_merge_roster_whitelist_and_bans() {
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+    let player_dir = app.data_dir.join("server_data").join("Playerdata");
+    std::fs::create_dir_all(&player_dir).expect("create game player-data directory");
+    std::fs::write(
+        player_dir.join("playerdata.json"),
+        r#"[{"PlayerUID":"uid-known","LastKnownPlayername":"Known","RoleCode":"admin","LastJoinDate":"11/30/2026 8:43 PM"}]"#,
+    )
+    .expect("write player roster");
+    std::fs::write(
+        player_dir.join("playerswhitelisted.json"),
+        r#"[
+            {"PlayerUID":"uid-known","PlayerName":"Old Known","UntilDate":null,"Reason":null,"IssuedByPlayerName":"Console"},
+            {"PlayerUID":"uid-new","PlayerName":"New Player","UntilDate":"2075-01-01T00:00:00Z","Reason":"friend","IssuedByPlayerName":"Console"}
+        ]"#,
+    )
+    .expect("write whitelist");
+    std::fs::write(
+        player_dir.join("playersbanned.json"),
+        r#"[
+            {"PlayerUID":"uid-known","PlayerName":"Known","UntilDate":"2075-01-01T00:00:00Z","Reason":"test","IssuedByPlayerName":"Console"},
+            {"PlayerUID":"uid-banned","PlayerName":"Banned Player","UntilDate":"2075-01-01T00:00:00Z","Reason":"test","IssuedByPlayerName":"Console"}
+        ]"#,
+    )
+    .expect("write bans");
+
+    let response = send(
+        app.router.clone(),
+        "GET",
+        "/api/players",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let body: Value = serde_json::from_str(&body_string(response).await).expect("player JSON");
+
+    assert_eq!(body["players"].as_array().map(Vec::len), Some(3));
+    assert_eq!(body["players"][0]["playerId"], "uid-banned");
+    assert_eq!(body["players"][0]["banStatus"], "listed");
+    assert_eq!(body["players"][1]["playerId"], "uid-known");
+    assert_eq!(body["players"][1]["name"], "Known");
+    assert_eq!(body["players"][1]["roleCode"], "admin");
+    assert_eq!(body["players"][1]["onlineStatus"], "unknown");
+    assert_eq!(body["players"][1]["whitelistStatus"], "listed");
+    assert_eq!(
+        body["players"][1]["whitelistEntry"]["playerName"],
+        "Old Known"
+    );
+    assert_eq!(body["players"][1]["banStatus"], "listed");
+    assert_eq!(body["players"][2]["playerId"], "uid-new");
+    assert_eq!(body["players"][2]["name"], "New Player");
+    assert_eq!(body["players"][2]["whitelistStatus"], "listed");
+}
+
+#[tokio::test]
+async fn get_players_should_return_empty_snapshot_when_files_are_missing() {
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+
+    let response = send(
+        app.router.clone(),
+        "GET",
+        "/api/players",
+        None,
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    assert_eq!(
+        body_string(response).await,
+        json!({"players": []}).to_string()
+    );
+}
+
+#[tokio::test]
+async fn get_players_should_return_unavailable_for_malformed_snapshot() {
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+    let player_dir = app.data_dir.join("server_data").join("Playerdata");
+    std::fs::create_dir_all(&player_dir).expect("create game player-data directory");
+    std::fs::write(player_dir.join("playerdata.json"), "not-json")
+        .expect("write malformed player-data JSON");
+
+    let response = send(
+        app.router.clone(),
+        "GET",
+        "/api/players",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(
+        response.status(),
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    );
+    let body: Value = serde_json::from_str(&body_string(response).await).expect("error JSON");
+    assert_eq!(body["code"], "player_data_unavailable");
+    assert_eq!(
+        body["error"],
+        "service unavailable: player data is unavailable"
+    );
+}
+
+#[tokio::test]
+async fn player_command_dispatch_should_fail_when_server_is_stopped() {
+    let (app, _cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+
+    let result = app
+        .state
+        .services
+        .server
+        .dispatch_player_command(PlayerCommand::WhitelistEnabled { enabled: true })
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(PlayerCommandError::Dispatch(
+            gameserver::lifecycle::error::ManagerError::NotRunning
+        ))
+    ));
+}
+
+#[tokio::test]
+async fn player_command_dispatch_should_send_each_command_as_a_separate_line() {
+    let server = ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    assign_version(&app, &cookie, "1.22.7").await;
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    app.state
+        .services
+        .server
+        .dispatch_player_command(PlayerCommand::WhitelistEnabled { enabled: true })
+        .await
+        .expect("send enable command");
+    app.state
+        .services
+        .server
+        .dispatch_player_command(PlayerCommand::WhitelistEnabled { enabled: false })
+        .await
+        .expect("send disable command");
+
+    let log_path = app
+        .data_dir
+        .join("server_data")
+        .join("Logs")
+        .join("server-main.log");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let contents = std::fs::read_to_string(&log_path).unwrap_or_default();
+        if contents.contains("ack: /whitelist on") && contents.contains("ack: /whitelist off") {
+            assert!(
+                contents.find("ack: /whitelist on") < contents.find("ack: /whitelist off"),
+                "commands must be delivered in order: {contents}"
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "commands were not acknowledged: {contents}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/stop",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+}

@@ -3,6 +3,16 @@
 use crate::error::{AppError, ErrorCode};
 use system::error::ProcessError;
 
+impl From<gameserver::players::PlayerDataError> for AppError {
+    fn from(err: gameserver::players::PlayerDataError) -> Self {
+        tracing::error!(error = ?err, "player-data snapshot could not be read");
+        AppError::Unavailable(
+            ErrorCode::PlayerDataUnavailable,
+            "player data is unavailable".to_owned(),
+        )
+    }
+}
+
 impl From<gameserver::versions::error::RefreshError> for AppError {
     fn from(err: gameserver::versions::error::RefreshError) -> Self {
         AppError::Internal(err.into())

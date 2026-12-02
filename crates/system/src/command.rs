@@ -1,7 +1,9 @@
 use crate::error::CommandError;
 
 /// Maximum command length, in bytes.
-pub(crate) const MAX_LEN: usize = 512;
+pub const MAX_COMMAND_LENGTH: usize = 512;
+
+const MAX_LEN: usize = MAX_COMMAND_LENGTH;
 
 pub(crate) fn check_command(cmd: &str) -> Result<(), CommandError> {
     if cmd.trim().is_empty() {

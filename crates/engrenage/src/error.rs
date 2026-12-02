@@ -32,6 +32,7 @@ pub enum ErrorCode {
     ServerNotRunning,
     ServerNotConfigured,
     ServerPortInUse,
+    PlayerDataUnavailable,
     BadRequest,
     NotFound,
     Conflict,
@@ -56,6 +57,9 @@ pub enum AppError {
     #[error("conflict: {1}")]
     Conflict(ErrorCode, String),
 
+    #[error("service unavailable: {1}")]
+    Unavailable(ErrorCode, String),
+
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -77,6 +81,7 @@ impl AppError {
             AppError::BadRequest(..) => StatusCode::BAD_REQUEST,
             AppError::Unauthorized(..) => StatusCode::UNAUTHORIZED,
             AppError::Conflict(..) => StatusCode::CONFLICT,
+            AppError::Unavailable(..) => StatusCode::SERVICE_UNAVAILABLE,
             AppError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -86,6 +91,7 @@ impl AppError {
             AppError::NotFound(_) => ErrorCode::NotFound,
             AppError::BadRequest(code, _) | AppError::Unauthorized(code, _) => *code,
             AppError::Conflict(code, _) => *code,
+            AppError::Unavailable(code, _) => *code,
             AppError::Internal(_) => ErrorCode::Internal,
         }
     }
@@ -132,6 +138,16 @@ mod tests {
     fn internal_maps_to_500() {
         let response = AppError::Internal(anyhow::anyhow!("boom")).into_response();
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[test]
+    fn unavailable_maps_to_503() {
+        let response = AppError::Unavailable(
+            ErrorCode::PlayerDataUnavailable,
+            "player data is unavailable".to_owned(),
+        )
+        .into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]

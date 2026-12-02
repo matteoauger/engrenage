@@ -54,6 +54,11 @@ pub struct ServerManager {
     /// start replaces it — that is what makes externally-caused exits
     /// observable through `status()`.
     slot: Mutex<Option<ChildServerProcess>>,
+    /// Serializes dashboard-generated command writes and spaces them apart.
+    /// Vintage Story has historically merged rapid stdin writes into one
+    /// command, so the queue keeps each managed command on its own input
+    /// turn. Raw interactive console writes remain a separate path.
+    command_queue: Mutex<Option<std::time::Instant>>,
     /// Lifecycle phase currently being driven through the slot (`AtomicU8`
     /// encoding of [`Phase`]). A start/stop/restart claims it for the whole
     /// operation and releases it afterwards, so contended status reads can
@@ -138,6 +143,7 @@ impl ServerManager {
     pub fn new() -> Self {
         Self {
             slot: Mutex::new(None),
+            command_queue: Mutex::new(None),
             phase: AtomicU8::new(Phase::Idle as u8),
             last_status: StdMutex::new(None),
             autostart_outcome: RwLock::new(None),
@@ -356,6 +362,33 @@ impl ServerManager {
 
         let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
         process.console_write(line).await?;
+        Ok(())
+    }
+
+    /// Send one validated command line through the server's command API.
+    ///
+    /// Unlike [`Self::console_write`], this method owns line framing and
+    /// applies the process command validator. Dashboard commands are spaced
+    /// apart to avoid being coalesced by server stdin reads.
+    pub async fn send_command(&self, command: &str) -> Result<(), ManagerError> {
+        const MIN_COMMAND_INTERVAL: Duration = Duration::from_millis(150);
+
+        let mut last_sent = self.command_queue.lock().await;
+        if let Some(last_sent_at) = *last_sent {
+            let remaining = MIN_COMMAND_INTERVAL.saturating_sub(last_sent_at.elapsed());
+            if !remaining.is_zero() {
+                tokio::time::sleep(remaining).await;
+            }
+        }
+
+        let mut slot = self.lock_slot().await;
+        if matches!(self.phase(), Phase::Stopping) {
+            return Err(ManagerError::ShuttingDown);
+        }
+
+        let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
+        process.send_command(command).await?;
+        *last_sent = Some(std::time::Instant::now());
         Ok(())
     }
 

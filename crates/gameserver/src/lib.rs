@@ -7,6 +7,7 @@
 pub mod install;
 pub mod jobs;
 pub mod lifecycle;
+pub mod players;
 pub mod state;
 pub mod versions;
 

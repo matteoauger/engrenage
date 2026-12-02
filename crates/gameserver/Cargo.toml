@@ -9,6 +9,8 @@ config = { path = "../config" }
 db = { path = "../db" }
 downloader = { path = "../downloader" }
 system = { path = "../system" }
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 tokio = { workspace = true, features = ["fs", "rt", "sync", "time"] }

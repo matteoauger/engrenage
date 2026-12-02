@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod players;
 pub mod server;
 pub mod settings;
 pub mod versions;
@@ -14,6 +15,7 @@ use tower_http::trace::TraceLayer;
 use crate::auth::handlers;
 use crate::auth::middleware::auth_middleware;
 use crate::error::AppError;
+use crate::routes::players as player_handlers;
 use crate::routes::server as server_handlers;
 use crate::routes::settings as settings_handlers;
 use crate::routes::versions as versions_handlers;
@@ -46,6 +48,10 @@ pub fn build_router(state: AppState) -> Router {
                         .get(versions_handlers::download_status)
                         .delete(versions_handlers::delete_download),
                 ),
+        )
+        .nest(
+            "/players",
+            Router::new().route("/", get(player_handlers::list)),
         )
         .nest(
             "/server",

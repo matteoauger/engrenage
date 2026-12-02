@@ -50,6 +50,39 @@ export interface VersionsResponse {
     versions: VersionInfo[]
 }
 
+/** Player-data snapshot returned by `GET /api/players`. */
+export interface PlayersResponse {
+    players: PlayerInfo[]
+}
+
+export type PlayerOnlineStatus = 'unknown' | 'online' | 'offline'
+export type PlayerListStatus = 'listed' | 'not_listed'
+
+/** One player known through player data, whitelist, or ban records. */
+export interface PlayerInfo {
+    playerId: string
+    name: string | null
+    roleCode: string | null
+    /** Vintage Story's localized date string; display as supplied. */
+    firstJoined: string | null
+    /** Vintage Story's localized date string; display as supplied. */
+    lastJoined: string | null
+    /** Populated by the later console-event presence module. */
+    onlineStatus: PlayerOnlineStatus
+    whitelistStatus: PlayerListStatus
+    whitelistEntry: PlayerListEntry | null
+    banStatus: PlayerListStatus
+    banEntry: PlayerListEntry | null
+}
+
+/** Source fields retained from a game-managed whitelist or ban record. */
+export interface PlayerListEntry {
+    playerName: string | null
+    untilDate: string | null
+    reason: string | null
+    issuedByPlayerName: string | null
+}
+
 /** Response of `GET`/`PUT /api/server/version`. */
 export interface AssignedVersionResponse {
     version: string | null

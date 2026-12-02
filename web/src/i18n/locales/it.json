@@ -191,6 +191,7 @@
         "serverNotRunning": "Il server non è in esecuzione",
         "serverNotConfigured": "Nessuna versione è assegnata al server",
         "serverPortInUse": "La porta configurata del server è già in uso. Arresta l'altro processo o cambia la porta in Configurazione.",
+        "playerDataUnavailable": "I dati dei giocatori non sono temporaneamente disponibili. Riprova tra poco.",
         "notFoundTitle": "Pagina non trovata",
         "notFoundBody": "La pagina cercata non esiste."
     },

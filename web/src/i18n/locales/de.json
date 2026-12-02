@@ -191,6 +191,7 @@
         "serverNotRunning": "Der Server läuft nicht",
         "serverNotConfigured": "Dem Server ist keine Version zugewiesen",
         "serverPortInUse": "Der konfigurierte Serverport wird bereits verwendet. Beende den anderen Prozess oder ändere den Port in der Konfiguration.",
+        "playerDataUnavailable": "Spielerdaten sind vorübergehend nicht verfügbar. Versuche es gleich noch einmal.",
         "notFoundTitle": "Seite nicht gefunden",
         "notFoundBody": "Die gesuchte Seite existiert nicht."
     },
