@@ -62,7 +62,8 @@
         "checking": "verifica…",
         "reachable": "raggiungibile",
         "unreachable": "irraggiungibile",
-        "playersPlaceholder": "la gestione dei giocatori arriva nella v0.5.0",
+        "playersPlaceholder": "Controlla l'elenco e lo stato attuale dei giocatori.",
+        "playersLink": "Apri gestione giocatori",
         "serverNoVersion": "nessuna versione assegnata",
         "serverAssignedVersion": "versione {{version}}",
         "serverUptime": "attivo da {{uptime}}",
@@ -93,6 +94,54 @@
         "unknownError": "Errore sconosciuto",
         "wsConnected": "Flusso di stato in tempo reale connesso",
         "wsDisconnected": "Flusso di stato in tempo reale disconnesso"
+    },
+    "players": {
+        "eyebrow": "ELENCO DEL SERVER",
+        "title": "Giocatori",
+        "subtitle": "Tutti i giocatori noti a questo mondo, con stato della connessione e dell'accesso.",
+        "refreshing": "Aggiornamento elenco…",
+        "refreshInterval": "Aggiornamento ogni 3 secondi",
+        "refreshFailed": "L'ultimo aggiornamento non è riuscito. È mostrato l'ultimo elenco caricato.",
+        "listLabel": "Elenco giocatori",
+        "allPlayers": "Tutti i giocatori",
+        "playerCount": "{{count}} visualizzati",
+        "search": "Cerca giocatori",
+        "searchPlaceholder": "Nome, ID giocatore o ruolo",
+        "name": "Nome",
+        "sortByName": "Ordina per nome, {{direction}}",
+        "sort": {
+            "ascending": "crescente",
+            "descending": "decrescente"
+        },
+        "status": "Stato",
+        "online": {
+            "online": "Online",
+            "offline": "Offline",
+            "unknown": "Sconosciuto"
+        },
+        "role": "Ruolo",
+        "unknownValue": "Sconosciuto",
+        "whitelist": {
+            "question": "In whitelist?",
+            "listed": "In whitelist",
+            "notListed": "Non in whitelist"
+        },
+        "ban": {
+            "question": "Bannato?",
+            "listed": "Bannato",
+            "notListed": "Non bannato"
+        },
+        "moreColumn": "Altri dettagli del giocatore",
+        "moreAbout": "Altre informazioni su {{name}}",
+        "detailsEyebrow": "DETTAGLI GIOCATORE",
+        "closeDetails": "Chiudi dettagli giocatore",
+        "lastJoined": "Ultimo accesso",
+        "neverJoined": "Nessuna data di accesso registrata",
+        "playerId": "ID giocatore",
+        "noPlayers": "Nessun giocatore registrato",
+        "noPlayersHint": "I giocatori appariranno qui dopo aver effettuato l'accesso o essere stati aggiunti a un elenco di accesso.",
+        "noSearchResults": "Nessun giocatore corrispondente",
+        "noSearchResultsHint": "Prova un altro nome, ID giocatore o ruolo."
     },
     "config": {
         "title": "Configurazione",

@@ -62,7 +62,8 @@
         "checking": "checking…",
         "reachable": "reachable",
         "unreachable": "unreachable",
-        "playersPlaceholder": "player management lands in v0.5.0",
+        "playersPlaceholder": "Review the roster and current player status.",
+        "playersLink": "Open player management",
         "serverNoVersion": "no version assigned",
         "serverAssignedVersion": "version {{version}}",
         "serverUptime": "up for {{uptime}}",
@@ -93,6 +94,54 @@
         "unknownError": "Unknown error",
         "wsConnected": "Live status stream connected",
         "wsDisconnected": "Live status stream disconnected"
+    },
+    "players": {
+        "eyebrow": "SERVER DIRECTORY",
+        "title": "Players",
+        "subtitle": "Every player known to this world, with live connection and access status.",
+        "refreshing": "Refreshing roster…",
+        "refreshInterval": "Refreshes every 3 seconds",
+        "refreshFailed": "The latest refresh failed. Showing the last loaded roster.",
+        "listLabel": "Player roster",
+        "allPlayers": "All players",
+        "playerCount": "{{count}} shown",
+        "search": "Search players",
+        "searchPlaceholder": "Name, player ID, or role",
+        "name": "Name",
+        "sortByName": "Sort by name, {{direction}}",
+        "sort": {
+            "ascending": "ascending",
+            "descending": "descending"
+        },
+        "status": "Status",
+        "online": {
+            "online": "Online",
+            "offline": "Offline",
+            "unknown": "Unknown"
+        },
+        "role": "Role",
+        "unknownValue": "Unknown",
+        "whitelist": {
+            "question": "Whitelisted?",
+            "listed": "Whitelisted",
+            "notListed": "Not whitelisted"
+        },
+        "ban": {
+            "question": "Banned?",
+            "listed": "Banned",
+            "notListed": "Not banned"
+        },
+        "moreColumn": "More player details",
+        "moreAbout": "More information about {{name}}",
+        "detailsEyebrow": "PLAYER DETAILS",
+        "closeDetails": "Close player details",
+        "lastJoined": "Last joined",
+        "neverJoined": "No join date recorded",
+        "playerId": "Player ID",
+        "noPlayers": "No players recorded yet",
+        "noPlayersHint": "Players will appear here after they join or are added to an access list.",
+        "noSearchResults": "No matching players",
+        "noSearchResultsHint": "Try a different name, player ID, or role."
     },
     "config": {
         "title": "Configuration",

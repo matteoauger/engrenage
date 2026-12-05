@@ -12,6 +12,7 @@
 
 pub mod console;
 pub mod error;
+pub mod presence;
 pub mod protocol;
 pub mod session;
 pub mod status;

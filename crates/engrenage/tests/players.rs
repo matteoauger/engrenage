@@ -66,7 +66,7 @@ async fn get_players_should_merge_roster_whitelist_and_bans() {
     assert_eq!(body["players"][1]["playerId"], "uid-known");
     assert_eq!(body["players"][1]["name"], "Known");
     assert_eq!(body["players"][1]["roleCode"], "admin");
-    assert_eq!(body["players"][1]["onlineStatus"], "unknown");
+    assert_eq!(body["players"][1]["onlineStatus"], "offline");
     assert_eq!(body["players"][1]["whitelistStatus"], "listed");
     assert_eq!(
         body["players"][1]["whitelistEntry"]["playerName"],
@@ -124,6 +124,80 @@ async fn get_players_should_return_unavailable_for_malformed_snapshot() {
         body["error"],
         "service unavailable: player data is unavailable"
     );
+}
+
+#[tokio::test]
+async fn get_players_should_follow_console_join_and_leave_events() {
+    let server = ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    let player_dir = app.data_dir.join("server_data").join("Playerdata");
+    std::fs::create_dir_all(&player_dir).expect("create game player-data directory");
+    std::fs::write(
+        player_dir.join("playerdata.json"),
+        r#"[{"PlayerUID":"uid-known","LastKnownPlayername":"Known","RoleCode":"suplayer"}]"#,
+    )
+    .expect("write player roster");
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    app.state
+        .services
+        .server
+        .console_write("/fixture-join\n")
+        .await
+        .expect("emit fake player join event");
+    wait_for_player_status(&app, &cookie, "online").await;
+
+    app.state
+        .services
+        .server
+        .console_write("/fixture-leave\n")
+        .await
+        .expect("emit fake player leave event");
+    wait_for_player_status(&app, &cookie, "offline").await;
+
+    app.state
+        .services
+        .server
+        .console_write("/fixture-malformed\n")
+        .await
+        .expect("emit malformed player event");
+    wait_for_player_status(&app, &cookie, "unknown").await;
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/stop",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    let response = send(
+        app.router.clone(),
+        "GET",
+        "/api/players",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    let body: Value = serde_json::from_str(&body_string(response).await).expect("player JSON");
+    assert_eq!(body["players"][0]["onlineStatus"], "offline");
 }
 
 #[tokio::test]
@@ -209,4 +283,28 @@ async fn player_command_dispatch_should_send_each_command_as_a_separate_line() {
     )
     .await;
     assert_eq!(response.status(), axum::http::StatusCode::OK);
+}
+
+async fn wait_for_player_status(app: &common::TestApp, cookie: &str, expected: &str) {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let response = send(
+            app.router.clone(),
+            "GET",
+            "/api/players",
+            None,
+            Some(cookie),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body: Value = serde_json::from_str(&body_string(response).await).expect("player JSON");
+        if body["players"][0]["onlineStatus"] == expected {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "presence never reached {expected}: {body}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

@@ -80,6 +80,129 @@ test('drawer navigation closes the drawer', async ({ page }) => {
     ).toHaveAttribute('aria-expanded', 'false')
 })
 
+test('players page searches, sorts and refreshes the roster', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+
+    let playerRequests = 0
+    await page.route('**/api/players', async (route) => {
+        if (route.request().method() !== 'GET') {
+            await route.continue()
+            return
+        }
+        playerRequests++
+        await route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+                players: [
+                    {
+                        playerId: 'uid-z',
+                        name: 'Zelda',
+                        roleCode: 'suplayer',
+                        firstJoined: null,
+                        lastJoined: '11/30/2026 8:43 PM',
+                        onlineStatus: 'online',
+                        whitelistStatus: 'listed',
+                        whitelistEntry: {
+                            playerName: 'Zelda',
+                            untilDate: null,
+                            reason: null,
+                            issuedByPlayerName: 'Console',
+                        },
+                        banStatus: 'not_listed',
+                        banEntry: null,
+                    },
+                    {
+                        playerId: 'uid-a',
+                        name: 'Ada',
+                        roleCode: 'admin',
+                        firstJoined: '11/28/2026 5:00 PM',
+                        lastJoined: '11/30/2026 8:00 PM',
+                        onlineStatus: 'offline',
+                        whitelistStatus: 'not_listed',
+                        whitelistEntry: null,
+                        banStatus: 'listed',
+                        banEntry: {
+                            playerName: 'Ada',
+                            untilDate: '2075-01-01T00:00:00Z',
+                            reason: 'test',
+                            issuedByPlayerName: 'Console',
+                        },
+                    },
+                    {
+                        playerId: 'uid-s',
+                        name: 'Sam',
+                        roleCode: 'suplayer',
+                        firstJoined: null,
+                        lastJoined: null,
+                        onlineStatus: 'unknown',
+                        whitelistStatus: 'not_listed',
+                        whitelistEntry: null,
+                        banStatus: 'not_listed',
+                        banEntry: null,
+                    },
+                ],
+            }),
+        })
+    })
+
+    await page.goto('/players')
+    await expect(
+        page.getByRole('heading', { name: 'Players', exact: true })
+    ).toBeVisible()
+
+    const rows = page.locator('tbody tr')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0)).toContainText('Ada')
+    await expect(rows.nth(1)).toContainText('Sam')
+    await expect(rows.nth(2)).toContainText('Zelda')
+    await expect(rows.nth(2).getByRole('img', { name: 'Online' })).toBeVisible()
+    await expect(
+        rows.nth(2).getByLabel('Whitelisted', { exact: true })
+    ).toBeVisible()
+    await expect(
+        page.getByRole('columnheader', { name: 'Status' })
+    ).toBeVisible()
+    await expect(
+        page.getByRole('columnheader', { name: 'Whitelisted?' })
+    ).toBeVisible()
+    await expect(
+        page.getByRole('columnheader', { name: 'Banned?' })
+    ).toBeVisible()
+
+    await page.getByRole('button', { name: 'Sort by name, ascending' }).click()
+    await expect(rows.nth(0)).toContainText('Zelda')
+    await expect(rows.nth(2)).toContainText('Ada')
+
+    await page
+        .getByRole('button', { name: 'More information about Zelda' })
+        .click()
+    const detailsDialog = page.getByRole('dialog', { name: 'Zelda' })
+    await expect(detailsDialog).toBeVisible()
+    await expect(detailsDialog).toContainText('Last joined')
+    await expect(detailsDialog).toContainText('uid-z')
+    await page.mouse.click(4, 4)
+    await expect(detailsDialog).toBeHidden()
+
+    await page
+        .getByRole('button', { name: 'More information about Zelda' })
+        .click()
+    await expect(detailsDialog).toBeVisible()
+    await detailsDialog
+        .getByRole('button', { name: 'Close player details' })
+        .click()
+    await expect(detailsDialog).toBeHidden()
+
+    await page.getByRole('searchbox', { name: 'Search players' }).fill('uid-s')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('Sam')
+
+    await expect
+        .poll(() => playerRequests, { timeout: 5_000 })
+        .toBeGreaterThan(1)
+})
+
 test('server controls stay in the header across app pages on phone width', async ({
     page,
 }) => {

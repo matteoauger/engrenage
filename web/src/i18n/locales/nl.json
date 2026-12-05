@@ -62,7 +62,8 @@
         "checking": "controleren…",
         "reachable": "bereikbaar",
         "unreachable": "onbereikbaar",
-        "playersPlaceholder": "spelersbeheer komt in v0.5.0",
+        "playersPlaceholder": "Bekijk de spelerslijst en hun huidige status.",
+        "playersLink": "Spelersbeheer openen",
         "serverNoVersion": "geen versie toegewezen",
         "serverAssignedVersion": "versie {{version}}",
         "serverUptime": "actief gedurende {{uptime}}",
@@ -93,6 +94,54 @@
         "unknownError": "Onbekende fout",
         "wsConnected": "Live statusstroom verbonden",
         "wsDisconnected": "Live statusstroom losgekoppeld"
+    },
+    "players": {
+        "eyebrow": "SERVEROVERZICHT",
+        "title": "Spelers",
+        "subtitle": "Alle spelers die bij deze wereld bekend zijn, met hun verbindings- en toegangsstatus.",
+        "refreshing": "Spelerslijst vernieuwen…",
+        "refreshInterval": "Vernieuwt elke 3 seconden",
+        "refreshFailed": "De laatste vernieuwing is mislukt. De laatst geladen lijst wordt getoond.",
+        "listLabel": "Spelerslijst",
+        "allPlayers": "Alle spelers",
+        "playerCount": "{{count}} weergegeven",
+        "search": "Spelers zoeken",
+        "searchPlaceholder": "Naam, speler-ID of rol",
+        "name": "Naam",
+        "sortByName": "Sorteren op naam, {{direction}}",
+        "sort": {
+            "ascending": "oplopend",
+            "descending": "aflopend"
+        },
+        "status": "Status",
+        "online": {
+            "online": "Online",
+            "offline": "Offline",
+            "unknown": "Onbekend"
+        },
+        "role": "Rol",
+        "unknownValue": "Onbekend",
+        "whitelist": {
+            "question": "Op whitelist?",
+            "listed": "Op whitelist",
+            "notListed": "Niet op whitelist"
+        },
+        "ban": {
+            "question": "Verbannen?",
+            "listed": "Verbannen",
+            "notListed": "Niet verbannen"
+        },
+        "moreColumn": "Meer spelersgegevens",
+        "moreAbout": "Meer informatie over {{name}}",
+        "detailsEyebrow": "SPELERSGEGEVENS",
+        "closeDetails": "Spelersgegevens sluiten",
+        "lastJoined": "Laatst online",
+        "neverJoined": "Geen aanmelddatum geregistreerd",
+        "playerId": "Speler-ID",
+        "noPlayers": "Nog geen spelers geregistreerd",
+        "noPlayersHint": "Spelers verschijnen hier nadat ze zijn aangemeld of aan een toegangslijst zijn toegevoegd.",
+        "noSearchResults": "Geen overeenkomende spelers",
+        "noSearchResultsHint": "Probeer een andere naam, speler-ID of rol."
     },
     "config": {
         "title": "Configuratie",

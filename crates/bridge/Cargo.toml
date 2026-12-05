@@ -7,7 +7,7 @@ edition = "2024"
 libc.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync", "fs", "time"] }
+tokio = { workspace = true, features = ["sync", "fs", "io-util", "time"] }
 tokio-util.workspace = true
 tracing.workspace = true
 

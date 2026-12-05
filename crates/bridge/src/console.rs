@@ -22,6 +22,7 @@ use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::BridgeError;
+use crate::presence::{PresenceSnapshot, PresenceTracker};
 use crate::protocol::{ConsoleMessage, StreamKind};
 
 /// Broadcast queue capacity for console chunks. The default of 16 would
@@ -134,10 +135,22 @@ pub struct ConsoleBridge {
     /// [`HISTORY_MAX_BYTES`]; once saturated, the oldest bytes are dropped
     /// so replays may start mid-session.
     history: Arc<StdMutex<Vec<u8>>>,
+    /// Current online-player snapshot. Unlike replay history, this small
+    /// state remains current after old log bytes are trimmed.
+    presence: Arc<StdMutex<PresenceSnapshot>>,
     /// Cancels the tail task on drop. The task self-terminates within one
     /// poll interval; a `JoinHandle` is deliberately not kept — `Drop`
     /// cannot await it, and cancellation is all the control needed.
     cancel: CancellationToken,
+}
+
+/// Mutable state owned by the console tail task. Grouping the channels and
+/// trackers keeps the task boundary explicit as it derives additional views.
+struct TailState {
+    output_tx: broadcast::Sender<ConsoleMessage>,
+    history: Arc<StdMutex<Vec<u8>>>,
+    presence: Arc<StdMutex<PresenceSnapshot>>,
+    presence_tracker: PresenceTracker,
 }
 
 impl ConsoleBridge {
@@ -156,28 +169,38 @@ impl ConsoleBridge {
         // Load existing content into history: a missing file means no
         // session ran yet (empty history), any other read failure is fatal
         // for the bridge setup.
-        let (initial_id, initial) = match std::fs::File::open(&log_path) {
+        let (initial_id, initial, presence_tracker) = match std::fs::File::open(&log_path) {
             Ok(mut file) => {
                 let id = file_id_of(&file);
                 let mut bytes = Vec::new();
                 file.read_to_end(&mut bytes)?;
-                (id, bytes)
+                let text = String::from_utf8_lossy(&bytes);
+                let tracker = PresenceTracker::from_initial_output(&text);
+                (id, bytes, tracker)
             }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (None, Vec::new()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                (None, Vec::new(), PresenceTracker::unknown())
+            }
             Err(err) => return Err(err.into()),
         };
         let offset = initial.len() as u64;
 
         let (output_tx, _rx) = broadcast::channel(CONSOLE_CHANNEL_SIZE);
         let history = Arc::new(StdMutex::new(initial));
+        let presence = Arc::new(StdMutex::new(presence_tracker.snapshot()));
         let cancel = CancellationToken::new();
 
+        let tail_state = TailState {
+            output_tx: output_tx.clone(),
+            history: Arc::clone(&history),
+            presence: Arc::clone(&presence),
+            presence_tracker,
+        };
         let tail = tokio::spawn(tail_task(
             log_path,
             offset,
             initial_id,
-            output_tx.clone(),
-            Arc::clone(&history),
+            tail_state,
             cancel.clone(),
         ));
 
@@ -189,6 +212,7 @@ impl ConsoleBridge {
         Ok(Self {
             output_tx,
             history,
+            presence,
             cancel,
         })
     }
@@ -205,6 +229,11 @@ impl ConsoleBridge {
     /// mid-session).
     pub fn history_snapshot(&self) -> Vec<u8> {
         lock_history(&self.history).clone()
+    }
+
+    /// Current online players derived from this session's server-event log.
+    pub fn presence_snapshot(&self) -> PresenceSnapshot {
+        lock_presence(&self.presence).clone()
     }
 }
 
@@ -231,8 +260,7 @@ async fn tail_task(
     log_path: PathBuf,
     mut offset: u64,
     mut file_id: Option<FileId>,
-    output_tx: broadcast::Sender<ConsoleMessage>,
-    history: Arc<StdMutex<Vec<u8>>>,
+    mut state: TailState,
     cancel: CancellationToken,
 ) {
     let mut carry: Vec<u8> = Vec::new();
@@ -258,19 +286,29 @@ async fn tail_task(
         let file_len = metadata.len();
         let id = file_id_of(&file);
 
-        // The capture file shrank below the last offset (truncated in
-        // place) or its identity changed (deleted and recreated — birth
-        // time catching even a reused inode, covering the truncate-then-
-        // regrow case the shrink check alone cannot see): a new session
-        // started. Reset offset and history, keep tailing.
-        if file_id != id || file_len < offset {
+        // A new file identity is the manager's session-start signal. A
+        // same-file truncation is different: earlier presence events may
+        // have been lost, so that snapshot can no longer prove who is online.
+        let new_capture = file_id != id;
+        let truncated = file_len < offset;
+        if new_capture || truncated {
+            if new_capture {
+                state.presence_tracker.reset_for_new_capture();
+            } else {
+                state.presence_tracker.reset_after_truncation();
+            }
             offset = 0;
             carry.clear();
-            lock_history(&history).clear();
+            lock_history(&state.history).clear();
+            *lock_presence(&state.presence) = state.presence_tracker.snapshot();
         }
         file_id = id;
 
         if file_len <= offset {
+            if state.presence_tracker.replay_pending() {
+                state.presence_tracker.finish_replay();
+                *lock_presence(&state.presence) = state.presence_tracker.snapshot();
+            }
             continue;
         }
 
@@ -286,11 +324,15 @@ async fn tail_task(
         }
         offset += new_bytes.len() as u64;
         if new_bytes.is_empty() {
+            if state.presence_tracker.replay_pending() {
+                state.presence_tracker.finish_replay();
+                *lock_presence(&state.presence) = state.presence_tracker.snapshot();
+            }
             continue;
         }
 
         {
-            let mut history = lock_history(&history);
+            let mut history = lock_history(&state.history);
             history.extend_from_slice(&new_bytes);
             if history.len() > HISTORY_MAX_BYTES {
                 let keep_from = history.len() - HISTORY_TRIM_TO_BYTES;
@@ -299,12 +341,27 @@ async fn tail_task(
         }
 
         let data = decode_chunk(&mut carry, &new_bytes);
+        state.presence_tracker.push_output(&data);
+        if state.presence_tracker.replay_pending() {
+            state.presence_tracker.finish_replay();
+        }
+        *lock_presence(&state.presence) = state.presence_tracker.snapshot();
         // No receivers is fine (nobody subscribed); the bytes are in history.
-        let _ = output_tx.send(ConsoleMessage::Output {
+        let _ = state.output_tx.send(ConsoleMessage::Output {
             stream: StreamKind::Stdout,
             data,
         });
     }
+}
+
+/// Locks the current presence view. The guard protects only a small in-memory
+/// snapshot and is never held across an await.
+fn lock_presence(
+    presence: &StdMutex<PresenceSnapshot>,
+) -> std::sync::MutexGuard<'_, PresenceSnapshot> {
+    presence
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Converts the accumulated bytes to text, keeping any incomplete trailing
@@ -418,6 +475,60 @@ mod tests {
         assert_eq!(bridge.history_snapshot(), b"existing\n");
     }
 
+    #[tokio::test]
+    async fn console_bridge_should_seed_presence_from_session_history() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let log = tmp.path().join("manager-console.out");
+        std::fs::write(
+            &log,
+            "[Server Event] Known Player [::ffff:127.0.0.1]:4242 joins.\n",
+        )
+        .expect("writing initial join event");
+
+        let bridge = ConsoleBridge::spawn(log).expect("spawn");
+        let presence = bridge.presence_snapshot();
+
+        assert!(presence.is_reliable());
+        assert!(presence.is_online("known player"));
+    }
+
+    #[tokio::test]
+    async fn console_bridge_should_update_presence_from_live_output() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let log = tmp.path().join("manager-console.out");
+        std::fs::write(&log, "session started\n").expect("writing initial content");
+        let bridge = ConsoleBridge::spawn(log.clone()).expect("spawn");
+
+        append(
+            &log,
+            b"[Server Event] Live Player [127.0.0.1]:4242 joins.\n",
+        );
+        tokio::time::timeout(TIMEOUT, async {
+            loop {
+                if bridge.presence_snapshot().is_online("live player") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("join event should update presence");
+        assert!(bridge.presence_snapshot().is_reliable());
+
+        append(&log, b"[Server Event] Player Live Player left.\n");
+        tokio::time::timeout(TIMEOUT, async {
+            loop {
+                if !bridge.presence_snapshot().is_online("Live Player") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("leave event should update presence");
+        assert!(bridge.presence_snapshot().is_reliable());
+    }
+
     /// A file shrunk below the last offset was truncated in place (new
     /// session): offset and history reset, tailing continues. Recreation
     /// with a fresh identity is covered separately (see the recreated-file
@@ -436,6 +547,10 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(500)).await;
 
         assert_eq!(bridge.history_snapshot(), b"new\n");
+        assert!(
+            !bridge.presence_snapshot().is_reliable(),
+            "in-place truncation loses the previous presence history"
+        );
     }
 
     /// A session start deletes and recreates the capture file. Even when
@@ -458,6 +573,33 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(500)).await;
 
         assert_eq!(bridge.history_snapshot(), new_session);
+        assert!(bridge.presence_snapshot().is_reliable());
+    }
+
+    #[tokio::test]
+    async fn console_bridge_should_rebuild_presence_from_recreated_capture() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let log = tmp.path().join("manager-console.out");
+        std::fs::write(
+            &log,
+            "[Server Event] First Player [127.0.0.1]:4242 joins.\n",
+        )
+        .expect("writing first session");
+        let bridge = ConsoleBridge::spawn(log.clone()).expect("spawn");
+        assert!(bridge.presence_snapshot().is_online("First Player"));
+
+        std::fs::remove_file(&log).expect("remove first session capture");
+        std::fs::write(
+            &log,
+            "[Server Event] Second Player [127.0.0.1]:4243 joins.\n",
+        )
+        .expect("write second session capture");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        let presence = bridge.presence_snapshot();
+        assert!(presence.is_reliable());
+        assert!(!presence.is_online("First Player"));
+        assert!(presence.is_online("Second Player"));
     }
 
     /// Once the history grows past the cap the oldest bytes are dropped:

@@ -62,7 +62,8 @@
         "checking": "prüfe…",
         "reachable": "erreichbar",
         "unreachable": "nicht erreichbar",
-        "playersPlaceholder": "Spielerverwaltung kommt in v0.5.0",
+        "playersPlaceholder": "Übersicht über Spielerliste und aktuellen Status.",
+        "playersLink": "Spielerverwaltung öffnen",
         "serverNoVersion": "keine Version zugewiesen",
         "serverAssignedVersion": "Version {{version}}",
         "serverUptime": "läuft seit {{uptime}}",
@@ -93,6 +94,54 @@
         "unknownError": "Unbekannter Fehler",
         "wsConnected": "Live-Statusstrom verbunden",
         "wsDisconnected": "Live-Statusstrom getrennt"
+    },
+    "players": {
+        "eyebrow": "SERVER-VERZEICHNIS",
+        "title": "Spieler",
+        "subtitle": "Alle für diese Welt bekannten Spieler mit Verbindungs- und Zugriffsstatus.",
+        "refreshing": "Spielerliste wird aktualisiert…",
+        "refreshInterval": "Aktualisierung alle 3 Sekunden",
+        "refreshFailed": "Die letzte Aktualisierung ist fehlgeschlagen. Die zuletzt geladene Liste wird angezeigt.",
+        "listLabel": "Spielerliste",
+        "allPlayers": "Alle Spieler",
+        "playerCount": "{{count}} angezeigt",
+        "search": "Spieler suchen",
+        "searchPlaceholder": "Name, Spieler-ID oder Rolle",
+        "name": "Name",
+        "sortByName": "Nach Namen sortieren, {{direction}}",
+        "sort": {
+            "ascending": "aufsteigend",
+            "descending": "absteigend"
+        },
+        "status": "Status",
+        "online": {
+            "online": "Online",
+            "offline": "Offline",
+            "unknown": "Unbekannt"
+        },
+        "role": "Rolle",
+        "unknownValue": "Unbekannt",
+        "whitelist": {
+            "question": "Auf der Whitelist?",
+            "listed": "Aufgenommen",
+            "notListed": "Nicht aufgenommen"
+        },
+        "ban": {
+            "question": "Gebannt?",
+            "listed": "Gebannt",
+            "notListed": "Nicht gebannt"
+        },
+        "moreColumn": "Weitere Spielerdetails",
+        "moreAbout": "Weitere Informationen zu {{name}}",
+        "detailsEyebrow": "SPIELERDETAILS",
+        "closeDetails": "Spielerdetails schließen",
+        "lastJoined": "Zuletzt beigetreten",
+        "neverJoined": "Kein Beitrittsdatum gespeichert",
+        "playerId": "Spieler-ID",
+        "noPlayers": "Noch keine Spieler gespeichert",
+        "noPlayersHint": "Spieler erscheinen hier, sobald sie beitreten oder einer Zugriffsliste hinzugefügt werden.",
+        "noSearchResults": "Keine passenden Spieler",
+        "noSearchResultsHint": "Versuche einen anderen Namen, eine Spieler-ID oder Rolle."
     },
     "config": {
         "title": "Konfiguration",

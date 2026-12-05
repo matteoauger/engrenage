@@ -22,6 +22,9 @@ const Dashboard = lazy(() =>
 const ConfigPage = lazy(() =>
     import('./pages/ConfigPage').then((m) => ({ default: m.ConfigPage }))
 )
+const PlayersPage = lazy(() =>
+    import('./pages/PlayersPage').then((m) => ({ default: m.PlayersPage }))
+)
 // The console additionally pulls in @xterm/xterm and its fit addon.
 const ConsolePage = lazy(() =>
     import('./pages/ConsolePage').then((m) => ({ default: m.ConsolePage }))
@@ -95,6 +98,14 @@ const router = createBrowserRouter([
                 element: (
                     <Suspense fallback={<RouteLoadingFallback />}>
                         <ConfigPage />
+                    </Suspense>
+                ),
+            },
+            {
+                path: 'players',
+                element: (
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                        <PlayersPage />
                     </Suspense>
                 ),
             },

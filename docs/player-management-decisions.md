@@ -24,9 +24,10 @@ Decisions captured while preparing issue [#42: Player management](https://github
 
 ## Online presence and console visibility
 
-- Track online status from join, leave, and removal events in the server's captured output. The local server logs contain these event forms; verify that the same lines are present in Engrenage's `manager-console.out` capture on Vintage Story 1.22.7.
+- Track online status from join, leave, and removal events in the server's captured output. The parser runs in the bridge's existing console-tail task, seeds from the session capture, and updates in-memory presence without depending on a WebSocket client.
 - Maintain an in-memory online set from parsed events and seed it by replaying the current session's captured output. Do not periodically poll `/list clients`; this avoids command noise and recurring work.
 - If the event stream is reset or cannot be interpreted reliably, show status as unknown rather than incorrectly marking players offline.
+- The Players page will refetch `GET /api/players` every 3 seconds while open. This reads Engrenage's snapshot and does not issue game-server commands.
 - Commands sent through stdin and their server responses remain visible in the dashboard console. There is no documented built-in silent stdin route; do not filter manager-generated command output for this feature.
 - Console output is admin/log output, not player chat by default. Some game actions may separately notify the affected player.
 - Serialize command writes and keep them one command per line. The first implementation spaces managed commands by 150 ms; verify behavior for the deployed version. An upstream issue reports rapid consecutive stdin commands being combined.

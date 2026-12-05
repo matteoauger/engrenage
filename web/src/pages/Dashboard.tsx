@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { apiGet, ApiError } from '../api/client'
@@ -86,9 +87,18 @@ export function Dashboard() {
                 <ServerStatusCard title={t('dashboard.serverCard')} />
 
                 <StatusCard title={t('dashboard.playersCard')}>
-                    <span className="text-sm text-text-muted">
+                    <p className="text-sm text-text-muted">
                         {t('dashboard.playersPlaceholder')}
-                    </span>
+                    </p>
+                    <Link
+                        to="/players"
+                        className="mt-3 inline-flex rounded-sm text-sm font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    >
+                        {t('dashboard.playersLink')}
+                        <span className="ml-1" aria-hidden="true">
+                            →
+                        </span>
+                    </Link>
                 </StatusCard>
             </div>
 
