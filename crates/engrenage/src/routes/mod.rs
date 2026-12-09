@@ -51,7 +51,20 @@ pub fn build_router(state: AppState) -> Router {
         )
         .nest(
             "/players",
-            Router::new().route("/", get(player_handlers::list)),
+            Router::new()
+                .route("/", get(player_handlers::list))
+                .route(
+                    "/whitelist",
+                    axum::routing::post(player_handlers::add_whitelist_player),
+                )
+                .route(
+                    "/whitelist/mode",
+                    axum::routing::put(player_handlers::set_whitelist_mode),
+                )
+                .route(
+                    "/whitelist/{player_id}",
+                    axum::routing::delete(player_handlers::remove_whitelist_player),
+                ),
         )
         .nest(
             "/server",

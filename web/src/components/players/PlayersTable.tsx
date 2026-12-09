@@ -1,0 +1,357 @@
+import { useMemo, useState } from 'react'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import {
+    faArrowDownAZ,
+    faArrowUpAZ,
+    faBan,
+    faCheck,
+    faMagnifyingGlass,
+} from '@fortawesome/free-solid-svg-icons'
+import { useTranslation } from 'react-i18next'
+
+import { localizeKnownApiError } from '../../api/errors'
+import type { PlayerInfo } from '../../api/types'
+import { Alert } from '../ui/Alert'
+import { Button } from '../ui/Button'
+import { DataTable, type Column } from '../ui/DataTable'
+import { TextField } from '../ui/form/TextField'
+import { Title } from '../ui/Title'
+import {
+    compareLastJoined,
+    compareNullableText,
+    type SortDirection,
+} from '../../lib/playerSort'
+import { PlayerActionMenu } from './PlayerActionMenu'
+import { playerName } from './playerUtils'
+
+type SortColumn = 'name' | 'lastJoined' | 'role' | 'access'
+
+function accessSortRank(player: PlayerInfo): number {
+    const whitelisted = player.whitelistStatus === 'listed'
+    const banned = player.banStatus === 'listed'
+    return Number(whitelisted) + Number(banned) * 2
+}
+
+function PlayerPresence({ status }: { status: PlayerInfo['onlineStatus'] }) {
+    const { t } = useTranslation()
+    const tone =
+        status === 'online'
+            ? 'bg-success'
+            : status === 'unknown'
+              ? 'bg-warning'
+              : 'bg-text-muted/50'
+
+    return (
+        <span
+            role="img"
+            aria-label={t(`players.online.${status}`)}
+            className={`inline-block size-3 rounded-full ring-2 ring-offset-2 ring-offset-surface ${tone} ${
+                status === 'online'
+                    ? 'ring-success/25'
+                    : status === 'unknown'
+                      ? 'ring-warning/25'
+                      : 'ring-border'
+            }`}
+        />
+    )
+}
+
+function PlayerAccess({ player }: { player: PlayerInfo }) {
+    const { t } = useTranslation()
+    const whitelisted = player.whitelistStatus === 'listed'
+    const banned = player.banStatus === 'listed'
+    const accessibleLabel =
+        whitelisted && banned
+            ? t('players.access.both')
+            : whitelisted
+              ? t('players.whitelist.listed')
+              : banned
+                ? t('players.ban.listed')
+                : t('players.access.none')
+
+    return (
+        <span
+            role="img"
+            aria-label={accessibleLabel}
+            className="inline-flex min-h-4 min-w-4 items-center justify-center gap-1"
+        >
+            {whitelisted && (
+                <FontAwesomeIcon
+                    icon={faCheck}
+                    aria-hidden="true"
+                    className="text-success"
+                />
+            )}
+            {banned && (
+                <FontAwesomeIcon
+                    icon={faBan}
+                    aria-hidden="true"
+                    className="text-danger"
+                />
+            )}
+        </span>
+    )
+}
+
+export function PlayersTable({
+    players,
+    serverAvailable,
+    actionPending,
+    initialLoading,
+    initialError,
+    error,
+    onRetry,
+    onOpenDetails,
+    onWhitelistChange,
+}: {
+    players: PlayerInfo[]
+    serverAvailable: boolean
+    actionPending: boolean
+    initialLoading: boolean
+    initialError: boolean
+    error: unknown
+    onRetry: () => void
+    onOpenDetails: (player: PlayerInfo) => void
+    onWhitelistChange: (player: PlayerInfo) => void
+}) {
+    const { t, i18n } = useTranslation()
+    const [search, setSearch] = useState('')
+    const [sort, setSort] = useState<{
+        column: SortColumn
+        direction: SortDirection
+    }>({ column: 'name', direction: 'ascending' })
+
+    const visiblePlayers = useMemo(() => {
+        const needle = search.trim().toLocaleLowerCase(i18n.language)
+        const collator = new Intl.Collator(i18n.language, {
+            sensitivity: 'base',
+            numeric: true,
+        })
+        const filtered = needle
+            ? players.filter((player) =>
+                  [
+                      playerName(player),
+                      player.playerId,
+                      player.roleCode ?? '',
+                  ].some((value) =>
+                      value.toLocaleLowerCase(i18n.language).includes(needle)
+                  )
+              )
+            : players
+
+        return [...filtered].sort((left, right) => {
+            if (sort.column === 'lastJoined') {
+                return compareLastJoined(
+                    left.lastJoined,
+                    right.lastJoined,
+                    collator,
+                    sort.direction
+                )
+            }
+            if (sort.column === 'role') {
+                return compareNullableText(
+                    left.roleCode,
+                    right.roleCode,
+                    collator,
+                    sort.direction
+                )
+            }
+            if (sort.column === 'access') {
+                const comparison = accessSortRank(left) - accessSortRank(right)
+                return sort.direction === 'ascending' ? comparison : -comparison
+            }
+
+            const comparison = collator.compare(
+                playerName(left),
+                playerName(right)
+            )
+            return sort.direction === 'ascending' ? comparison : -comparison
+        })
+    }, [i18n.language, players, search, sort])
+
+    function sortHeader(column: SortColumn, label: string) {
+        const direction = sort.column === column ? sort.direction : 'ascending'
+        const directionLabel = t(`players.sort.${direction}`)
+        const ariaLabel =
+            column === 'name'
+                ? t('players.sortByName', { direction: directionLabel })
+                : t('players.sortByColumn', {
+                      column: label,
+                      direction: directionLabel,
+                  })
+
+        return (
+            <button
+                type="button"
+                aria-label={ariaLabel}
+                className="inline-flex items-center gap-2 rounded-sm text-left font-medium text-text hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                onClick={() =>
+                    setSort((current) =>
+                        current.column === column
+                            ? {
+                                  column,
+                                  direction:
+                                      current.direction === 'ascending'
+                                          ? 'descending'
+                                          : 'ascending',
+                              }
+                            : { column, direction: 'ascending' }
+                    )
+                }
+            >
+                {label}
+                <FontAwesomeIcon
+                    icon={
+                        direction === 'ascending' ? faArrowUpAZ : faArrowDownAZ
+                    }
+                    aria-hidden="true"
+                    className="text-accent"
+                />
+            </button>
+        )
+    }
+
+    const columns: Column<PlayerInfo>[] = [
+        {
+            id: 'status',
+            header: t('players.status'),
+            className: 'w-16 text-center',
+            cell: (player) => <PlayerPresence status={player.onlineStatus} />,
+        },
+        {
+            id: 'name',
+            header: sortHeader('name', t('players.name')),
+            ariaSort: sort.column === 'name' ? sort.direction : 'none',
+            cell: (player) => (
+                <span className="font-medium">{playerName(player)}</span>
+            ),
+        },
+        {
+            id: 'lastJoined',
+            header: sortHeader('lastJoined', t('players.lastJoined')),
+            className: 'min-w-36',
+            ariaSort: sort.column === 'lastJoined' ? sort.direction : 'none',
+            cell: (player) => (
+                <span className="text-xs text-text-muted">
+                    {player.lastJoined?.trim() || t('players.neverJoined')}
+                </span>
+            ),
+        },
+        {
+            id: 'role',
+            header: sortHeader('role', t('players.role')),
+            ariaSort: sort.column === 'role' ? sort.direction : 'none',
+            cell: (player) => (
+                <span className="font-mono text-xs">
+                    {player.roleCode ?? t('players.unknownValue')}
+                </span>
+            ),
+        },
+        {
+            id: 'access',
+            header: sortHeader('access', t('players.access.header')),
+            className: 'w-20 text-center',
+            ariaSort: sort.column === 'access' ? sort.direction : 'none',
+            cell: (player) => <PlayerAccess player={player} />,
+        },
+        {
+            id: 'more',
+            header: t('players.actions'),
+            className: 'w-12 text-right',
+            cell: (player) => (
+                <PlayerActionMenu
+                    player={player}
+                    onOpenDetails={onOpenDetails}
+                    onWhitelistChange={onWhitelistChange}
+                    serverAvailable={serverAvailable}
+                    actionPending={actionPending}
+                />
+            ),
+        },
+    ]
+
+    return (
+        <section
+            aria-label={t('players.listLabel')}
+            className="overflow-hidden rounded-lg border bg-surface"
+        >
+            <div className="flex flex-col gap-3 border-b p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+                <div className="flex items-baseline gap-2">
+                    <Title level="h2" className="text-sm font-semibold">
+                        {t('players.allPlayers')}
+                    </Title>
+                    {!initialLoading && !initialError && (
+                        <span className="text-xs text-text-muted">
+                            {t('players.playerCount', {
+                                count: visiblePlayers.length,
+                            })}
+                        </span>
+                    )}
+                </div>
+                <div className="relative w-full sm:max-w-xs">
+                    <FontAwesomeIcon
+                        icon={faMagnifyingGlass}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-text-muted"
+                    />
+                    <TextField
+                        type="search"
+                        aria-label={t('players.search')}
+                        placeholder={t('players.searchPlaceholder')}
+                        value={search}
+                        onChange={(event) =>
+                            setSearch(event.currentTarget.value)
+                        }
+                        className="w-full pl-9"
+                    />
+                </div>
+            </div>
+
+            {initialLoading ? (
+                <div
+                    role="status"
+                    className="flex min-h-40 items-center justify-center px-4 text-sm text-text-muted"
+                >
+                    {t('common.loading')}
+                </div>
+            ) : initialError ? (
+                <div className="flex flex-col items-start gap-3 p-4">
+                    <Alert tone="danger">
+                        {localizeKnownApiError(t, error) ??
+                            t('common.loadFailed')}
+                    </Alert>
+                    <Button variant="secondary" onClick={onRetry}>
+                        {t('common.retry')}
+                    </Button>
+                </div>
+            ) : (
+                <DataTable
+                    columns={columns}
+                    rows={visiblePlayers}
+                    getRowId={(player) => player.playerId}
+                    pageSize={15}
+                    emptyState={
+                        <div className="flex min-h-40 flex-col items-center justify-center px-4 text-center">
+                            <span className="mb-2 flex size-10 items-center justify-center rounded-full border bg-bg text-text-muted">
+                                <FontAwesomeIcon
+                                    icon={faMagnifyingGlass}
+                                    aria-hidden="true"
+                                />
+                            </span>
+                            <p className="text-sm font-medium">
+                                {search
+                                    ? t('players.noSearchResults')
+                                    : t('players.noPlayers')}
+                            </p>
+                            <p className="mt-1 max-w-sm text-xs text-text-muted">
+                                {search
+                                    ? t('players.noSearchResultsHint')
+                                    : t('players.noPlayersHint')}
+                            </p>
+                        </div>
+                    }
+                />
+            )}
+        </section>
+    )
+}

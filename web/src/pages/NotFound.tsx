@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import { buttonClasses } from '../components/ui/buttonClasses'
+import { Title } from '../components/ui/Title'
 
 /**
  * In-shell 404: rendered for the catch-all route, so the sidebar and
@@ -12,9 +13,9 @@ export function NotFound() {
     return (
         <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
             <p className="text-6xl font-semibold text-text-muted/40">404</p>
-            <h1 className="text-xl font-semibold">
+            <Title level="h1" className="text-xl">
                 {t('errors.notFoundTitle')}
-            </h1>
+            </Title>
             <p className="max-w-md text-sm text-text-muted">
                 {t('errors.notFoundBody')}
             </p>

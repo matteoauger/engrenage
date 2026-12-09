@@ -96,11 +96,8 @@
         "wsDisconnected": "Live statusstroom losgekoppeld"
     },
     "players": {
-        "eyebrow": "SERVEROVERZICHT",
         "title": "Spelers",
         "subtitle": "Alle spelers die bij deze wereld bekend zijn, met hun verbindings- en toegangsstatus.",
-        "refreshing": "Spelerslijst vernieuwen…",
-        "refreshInterval": "Vernieuwt elke 3 seconden",
         "refreshFailed": "De laatste vernieuwing is mislukt. De laatst geladen lijst wordt getoond.",
         "listLabel": "Spelerslijst",
         "allPlayers": "Alle spelers",
@@ -109,6 +106,7 @@
         "searchPlaceholder": "Naam, speler-ID of rol",
         "name": "Naam",
         "sortByName": "Sorteren op naam, {{direction}}",
+        "sortByColumn": "Sorteren op {{column}}, {{direction}}",
         "sort": {
             "ascending": "oplopend",
             "descending": "aflopend"
@@ -121,22 +119,40 @@
         },
         "role": "Rol",
         "unknownValue": "Onbekend",
+        "access": {
+            "header": "Toegang",
+            "none": "Niet op de whitelist en niet verbannen",
+            "both": "Op de whitelist en verbannen"
+        },
         "whitelist": {
-            "question": "Op whitelist?",
             "listed": "Op whitelist",
-            "notListed": "Niet op whitelist"
+            "title": "Whitelist",
+            "description": "Kies bekende spelers uit de suggesties of voer een nieuwe naam in.",
+            "enableLabel": "Whitelist inschakelen",
+            "modeUnknown": "Onbekend",
+            "serverUnavailable": "Start de gameserver om de whitelist te beheren.",
+            "addLabel": "Spelersnaam",
+            "addPlaceholder": "Voer een naam in of kies een suggestie",
+            "add": "Toevoegen aan whitelist",
+            "remove": "Verwijderen van whitelist",
+            "alreadyListed": "Deze speler staat al op de whitelist.",
+            "added": "{{name}} is toegevoegd aan de whitelist.",
+            "removed": "{{name}} is verwijderd van de whitelist.",
+            "enabledSuccess": "Whitelist ingeschakeld.",
+            "disabledSuccess": "Whitelist uitgeschakeld.",
+            "pending": "Wachten op bevestiging van de server…",
+            "verificationFailed": "De server heeft deze wijziging niet bevestigd. De laatst bevestigde status wordt getoond.",
+            "actionFailed": "De whitelistwijziging kon niet worden verzonden."
         },
         "ban": {
-            "question": "Verbannen?",
-            "listed": "Verbannen",
-            "notListed": "Niet verbannen"
+            "listed": "Verbannen"
         },
-        "moreColumn": "Meer spelersgegevens",
-        "moreAbout": "Meer informatie over {{name}}",
-        "detailsEyebrow": "SPELERSGEGEVENS",
+        "actions": "Acties",
+        "actionsFor": "Acties voor {{name}}",
+        "detailsAction": "Spelersgegevens",
         "closeDetails": "Spelersgegevens sluiten",
         "lastJoined": "Laatst online",
-        "neverJoined": "Geen aanmelddatum geregistreerd",
+        "neverJoined": "Nooit ingelogd",
         "playerId": "Speler-ID",
         "noPlayers": "Nog geen spelers geregistreerd",
         "noPlayersHint": "Spelers verschijnen hier nadat ze zijn aangemeld of aan een toegangslijst zijn toegevoegd.",

@@ -96,11 +96,8 @@
         "wsDisconnected": "Flujo de estado en vivo desconectado"
     },
     "players": {
-        "eyebrow": "DIRECTORIO DEL SERVIDOR",
         "title": "Jugadores",
         "subtitle": "Todos los jugadores conocidos por este mundo, con su conexión y acceso.",
-        "refreshing": "Actualizando la lista…",
-        "refreshInterval": "Se actualiza cada 3 segundos",
         "refreshFailed": "Falló la última actualización. Se muestra la última lista cargada.",
         "listLabel": "Lista de jugadores",
         "allPlayers": "Todos los jugadores",
@@ -109,6 +106,7 @@
         "searchPlaceholder": "Nombre, ID de jugador o rol",
         "name": "Nombre",
         "sortByName": "Ordenar por nombre, {{direction}}",
+        "sortByColumn": "Ordenar por {{column}}, {{direction}}",
         "sort": {
             "ascending": "ascendente",
             "descending": "descendente"
@@ -121,22 +119,40 @@
         },
         "role": "Rol",
         "unknownValue": "Desconocido",
+        "access": {
+            "header": "Acceso",
+            "none": "Ni está en la lista blanca ni está bloqueado",
+            "both": "En la lista blanca y bloqueado"
+        },
         "whitelist": {
-            "question": "¿Está en la lista blanca?",
             "listed": "Incluido en la lista blanca",
-            "notListed": "No incluido en la lista blanca"
+            "title": "Lista blanca",
+            "description": "Elige jugadores conocidos de las sugerencias o escribe un nombre nuevo.",
+            "enableLabel": "Activar lista blanca",
+            "modeUnknown": "Desconocido",
+            "serverUnavailable": "Inicia el servidor para gestionar la lista blanca.",
+            "addLabel": "Nombre del jugador",
+            "addPlaceholder": "Escribe un nombre o elige una sugerencia",
+            "add": "Añadir a la lista blanca",
+            "remove": "Quitar de la lista blanca",
+            "alreadyListed": "Este jugador ya está en la lista blanca.",
+            "added": "{{name}} se añadió a la lista blanca.",
+            "removed": "{{name}} se quitó de la lista blanca.",
+            "enabledSuccess": "Lista blanca activada.",
+            "disabledSuccess": "Lista blanca desactivada.",
+            "pending": "Esperando la confirmación del servidor…",
+            "verificationFailed": "El servidor no confirmó el cambio. Se muestra el último estado confirmado.",
+            "actionFailed": "No se pudo enviar el cambio de la lista blanca."
         },
         "ban": {
-            "question": "¿Está bloqueado?",
-            "listed": "Bloqueado",
-            "notListed": "Sin bloqueo"
+            "listed": "Bloqueado"
         },
-        "moreColumn": "Más detalles del jugador",
-        "moreAbout": "Más información sobre {{name}}",
-        "detailsEyebrow": "DETALLES DEL JUGADOR",
+        "actions": "Acciones",
+        "actionsFor": "Acciones para {{name}}",
+        "detailsAction": "Detalles del jugador",
         "closeDetails": "Cerrar detalles del jugador",
         "lastJoined": "Última conexión",
-        "neverJoined": "No hay fecha de conexión registrada",
+        "neverJoined": "Nunca se ha conectado",
         "playerId": "ID de jugador",
         "noPlayers": "Aún no hay jugadores registrados",
         "noPlayersHint": "Los jugadores aparecerán aquí cuando se conecten o se añadan a una lista de acceso.",

@@ -79,7 +79,7 @@ The player whitelist mode is the numeric `WhitelistMode` setting:
 
 | Value | Meaning |
 | --- | --- |
-| `0` | Default behavior |
+| `0` | Default behavior (on for a dedicated server; off for a singleplayer world opened to LAN) |
 | `1` | Whitelist off |
 | `2` | Whitelist on |
 
@@ -93,6 +93,9 @@ access. Player bans are represented separately in `playersbanned.json`.
   rewrite them; never edit them directly.
 - Current references document `/whitelist add <player>`,
   `/whitelist remove <player>`, `/whitelist on`, and `/whitelist off`.
+- `/serverconfig whitelistmode` reports the current enforcement mode; changing
+  it with `/whitelist on|off` updates `WhitelistMode` in `serverconfig.json`.
+  Engrenage reads that game-managed value for display and never edits the file.
 - `/op <player>` grants the `admin` role. There is no documented `/deop`;
   removing OP is a role change via `/player <player> role <role>`. Avoid
   silently replacing an existing non-admin role with `suplayer`.

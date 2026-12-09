@@ -11,6 +11,7 @@ import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { Form } from '../components/ui/form/Form'
 import { TextField } from '../components/ui/form/TextField'
+import { Title } from '../components/ui/Title'
 
 /// `from` is user-controllable via ?from=; only in-app paths may pass.
 function safeFrom(raw: string | null): string {
@@ -62,12 +63,12 @@ export function LoginPage() {
                 <LanguageSwitcher />
             </div>
             <div className="w-full max-w-sm rounded-lg border bg-surface p-6 shadow-sm">
-                <h1 className="text-xl font-semibold tracking-tight">
+                <Title level="h1" className="text-xl">
                     {t('login.title')}
-                </h1>
-                <p className="mt-1 text-sm text-text-muted">
+                </Title>
+                <Title level="sub" className="mt-1">
                     {t('login.subtitle')}
-                </p>
+                </Title>
 
                 <Form onSubmit={onSubmit} pending={pending} className="mt-6">
                     <TextField

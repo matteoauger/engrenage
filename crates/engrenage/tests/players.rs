@@ -94,8 +94,32 @@ async fn get_players_should_return_empty_snapshot_when_files_are_missing() {
     assert_eq!(response.status(), axum::http::StatusCode::OK);
     assert_eq!(
         body_string(response).await,
-        json!({"players": []}).to_string()
+        json!({"players": [], "whitelistEnabled": null}).to_string()
     );
+}
+
+#[tokio::test]
+async fn get_players_should_report_whitelist_mode_from_server_config() {
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+    let server_data = app.data_dir.join("server_data");
+    std::fs::create_dir_all(&server_data).expect("create server data directory");
+    std::fs::write(
+        server_data.join("serverconfig.json"),
+        r#"{"WhitelistMode":1}"#,
+    )
+    .expect("write server config");
+
+    let response = send(
+        app.router.clone(),
+        "GET",
+        "/api/players",
+        None,
+        Some(&cookie),
+    )
+    .await;
+
+    let body: Value = serde_json::from_str(&body_string(response).await).expect("player JSON");
+    assert_eq!(body["whitelistEnabled"], false);
 }
 
 #[tokio::test]
@@ -285,6 +309,203 @@ async fn player_command_dispatch_should_send_each_command_as_a_separate_line() {
     assert_eq!(response.status(), axum::http::StatusCode::OK);
 }
 
+#[tokio::test]
+async fn whitelist_add_endpoint_should_resolve_a_known_player_and_dispatch_command() {
+    let server = ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    let player_dir = app.data_dir.join("server_data").join("Playerdata");
+    std::fs::create_dir_all(&player_dir).expect("create player-data directory");
+    std::fs::write(
+        player_dir.join("playerdata.json"),
+        r#"[{"PlayerUID":"uid-known","LastKnownPlayername":"Known Player"}]"#,
+    )
+    .expect("write player roster");
+    assign_version(&app, &cookie, "1.22.7").await;
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/players/whitelist",
+        Some(json!({"playerName": "known player"}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+    wait_for_command_ack(&app, "/whitelist add Known Player").await;
+}
+
+#[tokio::test]
+async fn whitelist_add_endpoint_should_allow_a_manual_name_not_in_the_roster() {
+    let server = ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    assign_version(&app, &cookie, "1.22.7").await;
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/players/whitelist",
+        Some(json!({"playerName": "New Arrival"}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+    wait_for_command_ack(&app, "/whitelist add New Arrival").await;
+}
+
+#[tokio::test]
+async fn whitelist_add_endpoint_should_reject_an_already_listed_player() {
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+    let player_dir = app.data_dir.join("server_data").join("Playerdata");
+    std::fs::create_dir_all(&player_dir).expect("create player-data directory");
+    std::fs::write(
+        player_dir.join("playerdata.json"),
+        r#"[{"PlayerUID":"uid-known","LastKnownPlayername":"Known Player"}]"#,
+    )
+    .expect("write player roster");
+    std::fs::write(
+        player_dir.join("playerswhitelisted.json"),
+        r#"[{"PlayerUID":"uid-known","PlayerName":"Known Player"}]"#,
+    )
+    .expect("write whitelist snapshot");
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/players/whitelist",
+        Some(json!({"playerName": "known player"}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn whitelist_mode_endpoint_should_return_server_not_running_when_stopped() {
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+
+    let response = send(
+        app.router.clone(),
+        "PUT",
+        "/api/players/whitelist/mode",
+        Some(json!({"enabled": true}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::CONFLICT);
+    let body: Value = serde_json::from_str(&body_string(response).await).expect("error JSON");
+    assert_eq!(body["code"], "server_not_running");
+}
+
+#[tokio::test]
+async fn whitelist_remove_endpoint_should_resolve_player_id_and_dispatch_command() {
+    let server = ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    let player_dir = app.data_dir.join("server_data").join("Playerdata");
+    std::fs::create_dir_all(&player_dir).expect("create player-data directory");
+    std::fs::write(
+        player_dir.join("playerdata.json"),
+        r#"[{"PlayerUID":"uid-known","LastKnownPlayername":"Known Player"}]"#,
+    )
+    .expect("write player roster");
+    std::fs::write(
+        player_dir.join("playerswhitelisted.json"),
+        r#"[{"PlayerUID":"uid-known","PlayerName":"Old Player Name"}]"#,
+    )
+    .expect("write whitelist snapshot");
+    assign_version(&app, &cookie, "1.22.7").await;
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    let response = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/players/whitelist/uid-known",
+        None,
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+    wait_for_command_ack(&app, "/whitelist remove Known Player").await;
+}
+
+#[tokio::test]
+async fn whitelist_mode_endpoint_should_dispatch_the_requested_mode() {
+    let server = ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    assign_version(&app, &cookie, "1.22.7").await;
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    let response = send(
+        app.router.clone(),
+        "PUT",
+        "/api/players/whitelist/mode",
+        Some(json!({"enabled": false}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+    wait_for_command_ack(&app, "/whitelist off").await;
+}
+
 async fn wait_for_player_status(app: &common::TestApp, cookie: &str, expected: &str) {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
@@ -304,6 +525,27 @@ async fn wait_for_player_status(app: &common::TestApp, cookie: &str, expected: &
         assert!(
             Instant::now() < deadline,
             "presence never reached {expected}: {body}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn wait_for_command_ack(app: &common::TestApp, command: &str) {
+    let log_path = app
+        .data_dir
+        .join("server_data")
+        .join("Logs")
+        .join("server-main.log");
+    let expected = format!("ack: {command}");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let contents = std::fs::read_to_string(&log_path).unwrap_or_default();
+        if contents.contains(&expected) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "command was not acknowledged: {contents}"
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

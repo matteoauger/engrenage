@@ -85,6 +85,19 @@ impl GameServer {
         crate::players::read_snapshot(&player_data_dir).await
     }
 
+    /// Read whitelist enforcement from the game's current server config.
+    ///
+    /// This is a read-only observation; the running server remains the
+    /// authority and changes are dispatched through typed console commands.
+    pub async fn whitelist_enabled(&self) -> Option<bool> {
+        let server_config_path = self
+            .config
+            .get()
+            .server_data_dir()
+            .join("serverconfig.json");
+        crate::players::read_whitelist_enabled(&server_config_path).await
+    }
+
     /// Dispatch one typed player-management command to the server.
     ///
     /// Success means the command was written to stdin; it does not assert

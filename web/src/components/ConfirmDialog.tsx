@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 
 import { Button } from './ui/Button'
+import { Title } from './ui/Title'
 
 /**
  * Small confirmation modal (used for destructive/risky actions like
@@ -83,12 +84,13 @@ export function ConfirmDialog({
                 onClick={(event) => event.stopPropagation()}
                 className="w-full max-w-sm rounded-lg border bg-surface p-6 shadow-lg"
             >
-                <h2
+                <Title
+                    level="h2"
                     id="confirm-dialog-title"
                     className="text-lg font-semibold tracking-tight"
                 >
                     {title}
-                </h2>
+                </Title>
                 <p
                     id="confirm-dialog-body"
                     className="mt-2 text-sm break-words text-text-muted"

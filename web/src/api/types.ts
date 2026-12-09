@@ -53,6 +53,12 @@ export interface VersionsResponse {
 /** Player-data snapshot returned by `GET /api/players`. */
 export interface PlayersResponse {
     players: PlayerInfo[]
+    /** `null` when the game config does not expose a recognized mode. */
+    whitelistEnabled: boolean | null
+}
+
+export interface WhitelistCommandResponse {
+    accepted: true
 }
 
 export type PlayerOnlineStatus = 'unknown' | 'online' | 'offline'

@@ -13,6 +13,23 @@ impl From<gameserver::players::PlayerDataError> for AppError {
     }
 }
 
+impl From<gameserver::players::PlayerCommandError> for AppError {
+    fn from(err: gameserver::players::PlayerCommandError) -> Self {
+        use gameserver::players::PlayerCommandError;
+
+        match err {
+            PlayerCommandError::InvalidPlayerName
+            | PlayerCommandError::InvalidRoleCode
+            | PlayerCommandError::InvalidReason
+            | PlayerCommandError::InvalidDuration
+            | PlayerCommandError::CommandTooLong => {
+                AppError::BadRequest(ErrorCode::BadRequest, "invalid player command".to_owned())
+            }
+            PlayerCommandError::Dispatch(err) => err.into(),
+        }
+    }
+}
+
 impl From<gameserver::versions::error::RefreshError> for AppError {
     fn from(err: gameserver::versions::error::RefreshError) -> Self {
         AppError::Internal(err.into())

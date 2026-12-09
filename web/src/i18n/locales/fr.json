@@ -96,11 +96,8 @@
         "wsDisconnected": "Flux d’état en direct déconnecté"
     },
     "players": {
-        "eyebrow": "ANNUAIRE DU SERVEUR",
         "title": "Joueurs",
         "subtitle": "Tous les joueurs connus de ce monde, avec leur connexion et leur accès.",
-        "refreshing": "Actualisation de la liste…",
-        "refreshInterval": "Actualisation toutes les 3 secondes",
         "refreshFailed": "La dernière actualisation a échoué. Affichage de la dernière liste chargée.",
         "listLabel": "Liste des joueurs",
         "allPlayers": "Tous les joueurs",
@@ -109,6 +106,7 @@
         "searchPlaceholder": "Nom, identifiant ou rôle",
         "name": "Nom",
         "sortByName": "Trier par nom, {{direction}}",
+        "sortByColumn": "Trier par {{column}}, {{direction}}",
         "sort": {
             "ascending": "ordre croissant",
             "descending": "ordre décroissant"
@@ -121,22 +119,40 @@
         },
         "role": "Rôle",
         "unknownValue": "Inconnu",
+        "access": {
+            "header": "Accès",
+            "none": "Ni sur la liste blanche ni banni",
+            "both": "Sur la liste blanche et banni"
+        },
         "whitelist": {
-            "question": "Sur la liste blanche ?",
             "listed": "Inscrit",
-            "notListed": "Non inscrit"
+            "title": "Liste blanche",
+            "description": "Choisissez un joueur connu parmi les suggestions ou saisissez un nouveau nom.",
+            "enableLabel": "Activer la liste blanche",
+            "modeUnknown": "Inconnu",
+            "serverUnavailable": "Démarrez le serveur pour gérer la liste blanche.",
+            "addLabel": "Nom du joueur",
+            "addPlaceholder": "Saisissez un nom ou choisissez une suggestion",
+            "add": "Ajouter à la liste blanche",
+            "remove": "Retirer de la liste blanche",
+            "alreadyListed": "Ce joueur figure déjà sur la liste blanche.",
+            "added": "{{name}} a été ajouté à la liste blanche.",
+            "removed": "{{name}} a été retiré de la liste blanche.",
+            "enabledSuccess": "Liste blanche activée.",
+            "disabledSuccess": "Liste blanche désactivée.",
+            "pending": "En attente de la confirmation du serveur…",
+            "verificationFailed": "Le serveur n’a pas confirmé cette modification. Le dernier état confirmé est affiché.",
+            "actionFailed": "Impossible d’envoyer la modification de la liste blanche."
         },
         "ban": {
-            "question": "Banni ?",
-            "listed": "Banni",
-            "notListed": "Non banni"
+            "listed": "Banni"
         },
-        "moreColumn": "Plus de détails sur le joueur",
-        "moreAbout": "Plus d'informations sur {{name}}",
-        "detailsEyebrow": "DÉTAILS DU JOUEUR",
+        "actions": "Actions",
+        "actionsFor": "Actions pour {{name}}",
+        "detailsAction": "Détails du joueur",
         "closeDetails": "Fermer les détails du joueur",
         "lastJoined": "Dernière connexion",
-        "neverJoined": "Aucune date de connexion enregistrée",
+        "neverJoined": "Jamais connecté",
         "playerId": "Identifiant du joueur",
         "noPlayers": "Aucun joueur enregistré",
         "noPlayersHint": "Les joueurs apparaîtront ici après leur première connexion ou leur ajout à une liste d’accès.",

@@ -96,11 +96,8 @@
         "wsDisconnected": "Live-Statusstrom getrennt"
     },
     "players": {
-        "eyebrow": "SERVER-VERZEICHNIS",
         "title": "Spieler",
         "subtitle": "Alle für diese Welt bekannten Spieler mit Verbindungs- und Zugriffsstatus.",
-        "refreshing": "Spielerliste wird aktualisiert…",
-        "refreshInterval": "Aktualisierung alle 3 Sekunden",
         "refreshFailed": "Die letzte Aktualisierung ist fehlgeschlagen. Die zuletzt geladene Liste wird angezeigt.",
         "listLabel": "Spielerliste",
         "allPlayers": "Alle Spieler",
@@ -109,6 +106,7 @@
         "searchPlaceholder": "Name, Spieler-ID oder Rolle",
         "name": "Name",
         "sortByName": "Nach Namen sortieren, {{direction}}",
+        "sortByColumn": "Nach {{column}} sortieren, {{direction}}",
         "sort": {
             "ascending": "aufsteigend",
             "descending": "absteigend"
@@ -121,22 +119,40 @@
         },
         "role": "Rolle",
         "unknownValue": "Unbekannt",
+        "access": {
+            "header": "Zugriff",
+            "none": "Weder auf der Whitelist noch gebannt",
+            "both": "Auf der Whitelist und gebannt"
+        },
         "whitelist": {
-            "question": "Auf der Whitelist?",
             "listed": "Aufgenommen",
-            "notListed": "Nicht aufgenommen"
+            "title": "Whitelist",
+            "description": "Wähle bekannte Spieler aus den Vorschlägen oder gib einen neuen Namen ein.",
+            "enableLabel": "Whitelist aktivieren",
+            "modeUnknown": "Unbekannt",
+            "serverUnavailable": "Starte den Spielserver, um die Whitelist zu verwalten.",
+            "addLabel": "Spielername",
+            "addPlaceholder": "Namen eingeben oder Vorschlag auswählen",
+            "add": "Zur Whitelist hinzufügen",
+            "remove": "Von der Whitelist entfernen",
+            "alreadyListed": "Dieser Spieler steht bereits auf der Whitelist.",
+            "added": "{{name}} wurde zur Whitelist hinzugefügt.",
+            "removed": "{{name}} wurde von der Whitelist entfernt.",
+            "enabledSuccess": "Whitelist aktiviert.",
+            "disabledSuccess": "Whitelist deaktiviert.",
+            "pending": "Warte auf die Bestätigung des Servers…",
+            "verificationFailed": "Der Server hat die Änderung nicht bestätigt. Der letzte bestätigte Stand wird angezeigt.",
+            "actionFailed": "Die Whitelist-Änderung konnte nicht gesendet werden."
         },
         "ban": {
-            "question": "Gebannt?",
-            "listed": "Gebannt",
-            "notListed": "Nicht gebannt"
+            "listed": "Gebannt"
         },
-        "moreColumn": "Weitere Spielerdetails",
-        "moreAbout": "Weitere Informationen zu {{name}}",
-        "detailsEyebrow": "SPIELERDETAILS",
+        "actions": "Aktionen",
+        "actionsFor": "Aktionen für {{name}}",
+        "detailsAction": "Spielerdetails",
         "closeDetails": "Spielerdetails schließen",
         "lastJoined": "Zuletzt beigetreten",
-        "neverJoined": "Kein Beitrittsdatum gespeichert",
+        "neverJoined": "Nie beigetreten",
         "playerId": "Spieler-ID",
         "noPlayers": "Noch keine Spieler gespeichert",
         "noPlayersHint": "Spieler erscheinen hier, sobald sie beitreten oder einer Zugriffsliste hinzugefügt werden.",

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 
 import { useToast } from '../components/toast'
 import { ConsoleTerminal } from '../components/console/ConsoleTerminal'
+import { Title } from '../components/ui/Title'
 import type { ConsoleTerminalHandle } from '../components/console/ConsoleTerminal'
 import { useConsoleWs } from '../hooks/useConsoleWs'
 import type { SessionState } from '../api/ws-types'
@@ -45,12 +46,10 @@ export function ConsolePage() {
     return (
         <div className="flex h-full min-h-0 flex-col">
             <div className="shrink-0">
-                <h1 className="text-2xl font-semibold tracking-tight">
-                    {t('console.title')}
-                </h1>
-                <p className="mt-1 text-sm text-text-muted">
+                <Title level="h1">{t('console.title')}</Title>
+                <Title level="sub" className="mt-1">
                     {t('console.subtitle')}
-                </p>
+                </Title>
             </div>
 
             <div className="mt-4 flex min-h-0 flex-1 flex-col rounded-lg border bg-surface p-2 sm:p-4">

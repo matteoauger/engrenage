@@ -7,6 +7,7 @@ import { endpoints } from '../api/endpoints'
 import { useToast } from '../components/toast'
 import { ServerStatusCard } from '../components/dashboard/ServerStatusCard'
 import { cn } from '../lib/cn'
+import { Title } from '../components/ui/Title'
 
 interface HealthResponse {
     status: string
@@ -21,7 +22,9 @@ function StatusCard({
 }) {
     return (
         <div className="rounded-lg border bg-surface p-4">
-            <h3 className="text-sm font-medium text-text-muted">{title}</h3>
+            <Title level="h3" className="text-sm font-medium text-text-muted">
+                {title}
+            </Title>
             <div className="mt-2">{children}</div>
         </div>
     )
@@ -55,12 +58,10 @@ export function Dashboard() {
     return (
         <div className="flex flex-col gap-6">
             <div>
-                <h1 className="text-2xl font-semibold tracking-tight">
-                    {t('dashboard.title')}
-                </h1>
-                <p className="mt-1 text-sm text-text-muted">
+                <Title level="h1">{t('dashboard.title')}</Title>
+                <Title level="sub" className="mt-1">
                     {t('dashboard.subtitle')}
-                </p>
+                </Title>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

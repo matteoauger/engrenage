@@ -4,6 +4,7 @@ import { HousekeepingPanel } from '../components/config/HousekeepingPanel'
 import { ServerSettingsPanel } from '../components/config/ServerSettingsPanel'
 import { ServerVersionPanel } from '../components/config/ServerVersionPanel'
 import { PanelGrid } from '../components/ui/PanelGrid'
+import { Title } from '../components/ui/Title'
 
 /**
  * Configuration page: panels that configure the manager itself. Server
@@ -17,9 +18,7 @@ export function ConfigPage() {
     return (
         <div className="flex flex-col gap-6">
             <div>
-                <h1 className="text-2xl font-semibold tracking-tight">
-                    {t('config.title')}
-                </h1>
+                <Title level="h1">{t('config.title')}</Title>
             </div>
             <PanelGrid>
                 <ServerVersionPanel />

@@ -30,6 +30,10 @@ export const endpoints = {
     },
     players: {
         list: '/api/players',
+        whitelist: '/api/players/whitelist',
+        whitelistMode: '/api/players/whitelist/mode',
+        whitelistPlayer: (playerId: string) =>
+            `/api/players/whitelist/${encodeURIComponent(playerId)}`,
     },
     settings: '/api/settings',
 } as const

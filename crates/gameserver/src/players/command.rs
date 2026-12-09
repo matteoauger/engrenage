@@ -109,10 +109,16 @@ impl PlayerCommand {
     pub fn to_line(&self) -> Result<String, PlayerCommandError> {
         let line = match self {
             Self::WhitelistAdd { player_name } => {
-                format!("/whitelist add {}", format_player_name(player_name)?)
+                format!(
+                    "/whitelist add {}",
+                    format_whitelist_player_name(player_name)?
+                )
             }
             Self::WhitelistRemove { player_name } => {
-                format!("/whitelist remove {}", format_player_name(player_name)?)
+                format!(
+                    "/whitelist remove {}",
+                    format_whitelist_player_name(player_name)?
+                )
             }
             Self::WhitelistEnabled { enabled } => {
                 format!("/whitelist {}", if *enabled { "on" } else { "off" })
@@ -172,13 +178,23 @@ impl PlayerCommand {
 }
 
 fn format_player_name(player_name: &str) -> Result<String, PlayerCommandError> {
+    let player_name = validate_player_name(player_name)?;
+    let escaped = player_name.replace('\\', "\\\\").replace('"', "\\\"");
+    Ok(format!("\"{escaped}\""))
+}
+
+/// Vintage Story's whitelist parser treats quotes as part of the player name,
+/// so whitelist selectors must be sent as raw, validated text.
+fn format_whitelist_player_name(player_name: &str) -> Result<&str, PlayerCommandError> {
+    validate_player_name(player_name)
+}
+
+fn validate_player_name(player_name: &str) -> Result<&str, PlayerCommandError> {
     let player_name = player_name.trim();
     if player_name.is_empty() || player_name.chars().any(char::is_control) {
         return Err(PlayerCommandError::InvalidPlayerName);
     }
-
-    let escaped = player_name.replace('\\', "\\\\").replace('"', "\\\"");
-    Ok(format!("\"{escaped}\""))
+    Ok(player_name)
 }
 
 fn validate_role_code(role_code: &str) -> Result<&str, PlayerCommandError> {
@@ -210,20 +226,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn whitelist_commands_should_be_rendered_as_one_line() {
+    fn whitelist_enabled_command_should_be_rendered_as_one_line() {
         assert_eq!(
             PlayerCommand::WhitelistEnabled { enabled: true }
                 .to_line()
                 .expect("valid command"),
             "/whitelist on"
         );
+    }
+
+    #[test]
+    fn whitelist_add_should_use_an_unquoted_player_name() {
         assert_eq!(
             PlayerCommand::WhitelistAdd {
-                player_name: "Player One".to_owned()
+                player_name: "friend".to_owned()
             }
             .to_line()
             .expect("valid command"),
-            "/whitelist add \"Player One\""
+            "/whitelist add friend"
+        );
+    }
+
+    #[test]
+    fn whitelist_remove_should_preserve_unquoted_multiword_player_names() {
+        assert_eq!(
+            PlayerCommand::WhitelistRemove {
+                player_name: " Player One ".to_owned()
+            }
+            .to_line()
+            .expect("valid command"),
+            "/whitelist remove Player One"
         );
     }
 

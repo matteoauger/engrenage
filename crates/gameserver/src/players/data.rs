@@ -161,6 +161,39 @@ pub async fn read_snapshot(player_data_dir: &Path) -> Result<PlayerSnapshot, Pla
     merge_records(players, whitelisted, banned)
 }
 
+/// Read the live dedicated-server whitelist mode from `serverconfig.json`.
+///
+/// The file belongs to Vintage Story and is only observed here. Missing,
+/// malformed, or unrecognized values are represented as `None` so the roster
+/// remains available while the UI presents the mode as unknown.
+pub async fn read_whitelist_enabled(server_config_path: &Path) -> Option<bool> {
+    let contents = tokio::fs::read_to_string(server_config_path).await.ok()?;
+    let config = serde_json::from_str::<RawServerConfig>(&contents).ok()?;
+    parse_whitelist_enabled(&config.whitelist_mode?)
+}
+
+fn parse_whitelist_enabled(value: &serde_json::Value) -> Option<bool> {
+    match value {
+        serde_json::Value::Number(number) => match number.as_i64()? {
+            0 | 2 => Some(true),
+            1 => Some(false),
+            _ => None,
+        },
+        serde_json::Value::String(mode) => match mode.trim().to_ascii_lowercase().as_str() {
+            "default" | "on" => Some(true),
+            "off" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RawServerConfig {
+    #[serde(rename = "WhitelistMode")]
+    whitelist_mode: Option<serde_json::Value>,
+}
+
 async fn read_collection<T: DeserializeOwned>(
     path: &Path,
     file: PlayerDataFile,
@@ -297,6 +330,35 @@ fn required_id(player_id: Option<String>, file: PlayerDataFile) -> Result<String
 mod tests {
     use super::*;
 
+    #[test]
+    fn whitelist_mode_should_map_documented_numeric_and_string_values() {
+        assert_eq!(parse_whitelist_enabled(&serde_json::json!(0)), Some(true));
+        assert_eq!(parse_whitelist_enabled(&serde_json::json!(1)), Some(false));
+        assert_eq!(parse_whitelist_enabled(&serde_json::json!(2)), Some(true));
+        assert_eq!(
+            parse_whitelist_enabled(&serde_json::json!("default")),
+            Some(true)
+        );
+        assert_eq!(
+            parse_whitelist_enabled(&serde_json::json!("off")),
+            Some(false)
+        );
+        assert_eq!(
+            parse_whitelist_enabled(&serde_json::json!("on")),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn whitelist_mode_should_return_unknown_for_unrecognized_values() {
+        assert_eq!(parse_whitelist_enabled(&serde_json::json!(3)), None);
+        assert_eq!(
+            parse_whitelist_enabled(&serde_json::json!("sometimes")),
+            None
+        );
+        assert_eq!(parse_whitelist_enabled(&serde_json::json!(null)), None);
+    }
+
     #[tokio::test]
     async fn read_snapshot_should_return_empty_when_data_files_are_missing() {
         let temp = tempfile::tempdir().expect("temporary player-data directory");
@@ -304,6 +366,25 @@ mod tests {
         let snapshot = read_snapshot(temp.path()).await.expect("empty snapshot");
 
         assert!(snapshot.players.is_empty());
+    }
+
+    #[tokio::test]
+    async fn read_whitelist_enabled_should_return_unknown_when_config_is_missing() {
+        let temp = tempfile::tempdir().expect("temporary server-data directory");
+
+        assert_eq!(
+            read_whitelist_enabled(&temp.path().join("serverconfig.json")).await,
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn read_whitelist_enabled_should_return_unknown_for_malformed_config() {
+        let temp = tempfile::tempdir().expect("temporary server-data directory");
+        let path = temp.path().join("serverconfig.json");
+        std::fs::write(&path, "not-json").expect("write malformed server config");
+
+        assert_eq!(read_whitelist_enabled(&path).await, None);
     }
 
     #[tokio::test]

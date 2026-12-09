@@ -96,11 +96,8 @@
         "wsDisconnected": "Live status stream disconnected"
     },
     "players": {
-        "eyebrow": "SERVER DIRECTORY",
         "title": "Players",
         "subtitle": "Every player known to this world, with live connection and access status.",
-        "refreshing": "Refreshing roster…",
-        "refreshInterval": "Refreshes every 3 seconds",
         "refreshFailed": "The latest refresh failed. Showing the last loaded roster.",
         "listLabel": "Player roster",
         "allPlayers": "All players",
@@ -109,6 +106,7 @@
         "searchPlaceholder": "Name, player ID, or role",
         "name": "Name",
         "sortByName": "Sort by name, {{direction}}",
+        "sortByColumn": "Sort by {{column}}, {{direction}}",
         "sort": {
             "ascending": "ascending",
             "descending": "descending"
@@ -121,22 +119,40 @@
         },
         "role": "Role",
         "unknownValue": "Unknown",
+        "access": {
+            "header": "Access",
+            "none": "Neither whitelisted nor banned",
+            "both": "Whitelisted and banned"
+        },
         "whitelist": {
-            "question": "Whitelisted?",
             "listed": "Whitelisted",
-            "notListed": "Not whitelisted"
+            "title": "Whitelist",
+            "description": "Add known players from suggestions, or enter a name for someone new.",
+            "enableLabel": "Enable whitelist",
+            "modeUnknown": "Unknown",
+            "serverUnavailable": "Start the game server to manage whitelist settings.",
+            "addLabel": "Player name",
+            "addPlaceholder": "Enter a name or choose a suggestion",
+            "add": "Add to whitelist",
+            "remove": "Remove from whitelist",
+            "alreadyListed": "This player is already on the whitelist.",
+            "added": "{{name}} added to the whitelist.",
+            "removed": "{{name}} removed from the whitelist.",
+            "enabledSuccess": "Whitelist enabled.",
+            "disabledSuccess": "Whitelist disabled.",
+            "pending": "Waiting for the server to confirm the change…",
+            "verificationFailed": "The server did not confirm this change. Showing the latest confirmed state.",
+            "actionFailed": "The whitelist change could not be sent."
         },
         "ban": {
-            "question": "Banned?",
-            "listed": "Banned",
-            "notListed": "Not banned"
+            "listed": "Banned"
         },
-        "moreColumn": "More player details",
-        "moreAbout": "More information about {{name}}",
-        "detailsEyebrow": "PLAYER DETAILS",
+        "actions": "Actions",
+        "actionsFor": "Actions for {{name}}",
+        "detailsAction": "Player details",
         "closeDetails": "Close player details",
         "lastJoined": "Last joined",
-        "neverJoined": "No join date recorded",
+        "neverJoined": "Never joined",
         "playerId": "Player ID",
         "noPlayers": "No players recorded yet",
         "noPlayersHint": "Players will appear here after they join or are added to an access list.",
