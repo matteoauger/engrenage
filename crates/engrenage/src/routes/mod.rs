@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod players;
 pub mod server;
 pub mod settings;
 pub mod versions;
@@ -14,6 +15,7 @@ use tower_http::trace::TraceLayer;
 use crate::auth::handlers;
 use crate::auth::middleware::auth_middleware;
 use crate::error::AppError;
+use crate::routes::players as player_handlers;
 use crate::routes::server as server_handlers;
 use crate::routes::settings as settings_handlers;
 use crate::routes::versions as versions_handlers;
@@ -45,6 +47,36 @@ pub fn build_router(state: AppState) -> Router {
                     post(versions_handlers::start_download)
                         .get(versions_handlers::download_status)
                         .delete(versions_handlers::delete_download),
+                ),
+        )
+        .nest(
+            "/players",
+            Router::new()
+                .route("/", get(player_handlers::list))
+                .route(
+                    "/whitelist",
+                    axum::routing::post(player_handlers::add_whitelist_player),
+                )
+                .route(
+                    "/whitelist/mode",
+                    axum::routing::put(player_handlers::set_whitelist_mode),
+                )
+                .route(
+                    "/whitelist/{player_id}",
+                    axum::routing::delete(player_handlers::remove_whitelist_player),
+                )
+                .route(
+                    "/{player_id}/kick",
+                    axum::routing::post(player_handlers::kick_player),
+                )
+                .route(
+                    "/{player_id}/ban",
+                    axum::routing::post(player_handlers::ban_player)
+                        .delete(player_handlers::unban_player),
+                )
+                .route(
+                    "/{player_id}/role",
+                    axum::routing::put(player_handlers::set_player_role),
                 ),
         )
         .nest(

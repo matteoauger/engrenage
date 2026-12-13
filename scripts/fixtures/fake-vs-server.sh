@@ -3,7 +3,9 @@
 #
 # Emulates the server lifecycle without the real game binary:
 #   - prints startup lines, then the readiness marker, then idles on stdin
-#   - every non-"/stop" line read on stdin is answered with "ack: <line>"
+#   - ordinary non-"/stop" lines read on stdin are answered with "ack: <line>"
+#   - the test-only /fixture-join, /fixture-leave, and /fixture-malformed
+#     lines emit player events
 #   - "/stop" (or EOF on stdin, or SIGINT) triggers a graceful shutdown
 #   - all output is mirrored to "<dataPath>/Logs/server-main.log"
 #
@@ -99,6 +101,10 @@ while true; do
 
   case "$line" in
     /stop) shutdown ;;
+    /fixture-join) say "[Server Event] Known [::ffff:127.0.0.1]:4242 joins." ;;
+    /fixture-join-spaced) say "[Server Event] Known Player [::ffff:127.0.0.1]:4242 joins." ;;
+    /fixture-leave) say "[Server Event] Player Known left." ;;
+    /fixture-malformed) say "[Server Event] Player event joins." ;;
     *) say "ack: $line" ;;
   esac
 done

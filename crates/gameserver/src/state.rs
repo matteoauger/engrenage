@@ -6,6 +6,7 @@ use downloader::Downloader;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::lifecycle::ServerManager;
+use crate::players::{PlayerCommand, PlayerCommandError, PlayerDataError, PlayerSnapshot};
 
 /// Server-domain services constructed by the application composition root.
 #[derive(Clone)]
@@ -76,6 +77,39 @@ impl GameServer {
         line: &str,
     ) -> Result<(), crate::lifecycle::error::ManagerError> {
         self.services.server.console_write(line).await
+    }
+
+    /// Read and merge the game's player, whitelist, and ban snapshots.
+    pub async fn player_snapshot(&self) -> Result<PlayerSnapshot, PlayerDataError> {
+        let player_data_dir = self.config.get().server_data_dir().join("Playerdata");
+        crate::players::read_snapshot(&player_data_dir).await
+    }
+
+    /// Read whitelist enforcement from the game's current server config.
+    ///
+    /// This is a read-only observation; the running server remains the
+    /// authority and changes are dispatched through typed console commands.
+    pub async fn whitelist_enabled(&self) -> Option<bool> {
+        let server_config_path = self
+            .config
+            .get()
+            .server_data_dir()
+            .join("serverconfig.json");
+        crate::players::read_whitelist_enabled(&server_config_path).await
+    }
+
+    /// Dispatch one typed player-management command to the server.
+    ///
+    /// Success means the command was written to stdin; it does not assert
+    /// that Vintage Story accepted the command. Callers must verify the
+    /// resulting game state separately.
+    pub async fn dispatch_player_command(
+        &self,
+        command: PlayerCommand,
+    ) -> Result<(), PlayerCommandError> {
+        let line = command.to_line()?;
+        self.services.server.send_command(&line).await?;
+        Ok(())
     }
 
     /// Start the currently assigned and installed server version.

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
 
 import { Button } from './ui/Button'
+import { Title } from './ui/Title'
 
 /**
  * Small confirmation modal (used for destructive/risky actions like
@@ -18,6 +20,8 @@ export function ConfirmDialog({
     confirmLabel,
     cancelLabel,
     tone = 'default',
+    confirmDisabled = false,
+    children,
     onConfirm,
     onCancel,
 }: {
@@ -26,6 +30,8 @@ export function ConfirmDialog({
     body: string
     confirmLabel: string
     cancelLabel: string
+    children?: ReactNode
+    confirmDisabled?: boolean
     /** `danger` renders the confirm button in the destructive color. */
     tone?: 'default' | 'danger'
     onConfirm: () => void
@@ -33,6 +39,11 @@ export function ConfirmDialog({
 }) {
     const dialogRef = useRef<HTMLDivElement>(null)
     const cancelRef = useRef<HTMLButtonElement>(null)
+    const onCancelRef = useRef(onCancel)
+
+    useEffect(() => {
+        onCancelRef.current = onCancel
+    }, [onCancel])
 
     // Escape + minimal Tab cycling while open.
     useEffect(() => {
@@ -43,12 +54,12 @@ export function ConfirmDialog({
         function onKeyDown(event: globalThis.KeyboardEvent) {
             if (event.key === 'Escape') {
                 event.preventDefault()
-                onCancel()
+                onCancelRef.current()
                 return
             }
             if (event.key !== 'Tab') return
             const focusables = dialogRef.current?.querySelectorAll<HTMLElement>(
-                'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+                'button:not(:disabled):not([aria-disabled="true"]), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"]):not([aria-disabled="true"])'
             )
             if (!focusables || focusables.length === 0) return
             const first = focusables[0]
@@ -65,7 +76,7 @@ export function ConfirmDialog({
 
         document.addEventListener('keydown', onKeyDown)
         return () => document.removeEventListener('keydown', onKeyDown)
-    }, [open, onCancel])
+    }, [open])
 
     if (!open) return null
 
@@ -83,18 +94,22 @@ export function ConfirmDialog({
                 onClick={(event) => event.stopPropagation()}
                 className="w-full max-w-sm rounded-lg border bg-surface p-6 shadow-lg"
             >
-                <h2
+                <Title
+                    level="h2"
                     id="confirm-dialog-title"
                     className="text-lg font-semibold tracking-tight"
                 >
                     {title}
-                </h2>
+                </Title>
                 <p
                     id="confirm-dialog-body"
                     className="mt-2 text-sm break-words text-text-muted"
                 >
                     {body}
                 </p>
+                {children && (
+                    <div className="mt-4 flex flex-col gap-3">{children}</div>
+                )}
                 <div className="mt-6 flex justify-end gap-2">
                     <Button
                         ref={cancelRef}
@@ -105,6 +120,7 @@ export function ConfirmDialog({
                     </Button>
                     <Button
                         variant={tone === 'danger' ? 'danger' : 'primary'}
+                        disabled={confirmDisabled}
                         onClick={onConfirm}
                     >
                         {confirmLabel}

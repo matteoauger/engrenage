@@ -9,6 +9,7 @@ export interface Column<Row> {
     header: ReactNode
     cell: (row: Row) => ReactNode
     className?: string
+    ariaSort?: 'ascending' | 'descending' | 'none'
 }
 
 /**
@@ -57,6 +58,7 @@ export function DataTable<Row>({
                                 <th
                                     key={column.id}
                                     scope="col"
+                                    aria-sort={column.ariaSort}
                                     className={cn(
                                         'px-3 py-2 font-medium',
                                         column.className

@@ -65,5 +65,8 @@ CI parity (`.github/workflows/ci.yml`): Rust side = fmt → clippy → `cargo te
 
 - Small reusable components, clear separation of responsibilities, robust to errors, clear `tracing` logging on the backend.
 - **UI work is responsive by default**: mobile-first Tailwind (base styles target phones; `sm:`/`lg:`/`xl:` scale up). Check layouts at ~375px and desktop widths before shipping — the drawer-style sidebar in `AppLayout` is the reference pattern.
+- **Use the web design system first**: check `web/src/components/ui/` for an existing primitive before building one-off UI. Shared, reusable patterns belong in the design system and should be completed in the same change (API, accessibility semantics, responsive defaults, tests, and consumer migration); avoid parallel bespoke versions.
+- **Use `Title` for web headings and subtitles**: `web/src/components/ui/Title.tsx` maps `level="h1"` through `"h6"` to matching semantic heading elements and `level="sub"` to supporting paragraph text. Base typography comes from the level; use its `className` override only for intentional exceptions. Do not add raw `<h1>`–`<h6>` elements elsewhere in the SPA.
+- Keep components focused: pages should compose feature components, and components over 500 lines should be split by responsibility rather than extended further.
 - Library code must not use `unwrap`/`expect`/`unwrap_or_default`: propagate typed errors instead. Tests may use them (a panicking test is the point).
 - Keep the hand-written TypeScript API client in `web/src/api/` consistent with the axum routes (no codegen).

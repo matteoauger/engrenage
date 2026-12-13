@@ -647,6 +647,8 @@ dependencies = [
  "config",
  "db",
  "downloader",
+ "serde",
+ "serde_json",
  "system",
  "tempfile",
  "thiserror",

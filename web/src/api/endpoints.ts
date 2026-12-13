@@ -28,5 +28,18 @@ export const endpoints = {
         download: (version: string) =>
             `/api/versions/${encodeURIComponent(version)}/download`,
     },
+    players: {
+        list: '/api/players',
+        whitelist: '/api/players/whitelist',
+        whitelistMode: '/api/players/whitelist/mode',
+        whitelistPlayer: (playerId: string) =>
+            `/api/players/whitelist/${encodeURIComponent(playerId)}`,
+        kickPlayer: (playerId: string) =>
+            `/api/players/${encodeURIComponent(playerId)}/kick`,
+        banPlayer: (playerId: string) =>
+            `/api/players/${encodeURIComponent(playerId)}/ban`,
+        playerRole: (playerId: string) =>
+            `/api/players/${encodeURIComponent(playerId)}/role`,
+    },
     settings: '/api/settings',
 } as const

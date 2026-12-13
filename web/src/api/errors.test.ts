@@ -79,6 +79,7 @@ describe('error-code wiring', () => {
             'version_not_downloaded',
             'version_in_use',
             'server_port_in_use',
+            'player_data_unavailable',
         ]
 
         for (const code of codes) {

@@ -8,6 +8,7 @@ import type { ChipTone } from '../ui/Chip'
 import { useToast } from '../toast'
 import { formatUptime } from '../../lib/formatUptime'
 import { cn } from '../../lib/cn'
+import { Title } from '../ui/Title'
 
 const STATE_TONE: Record<ServerStatusResponse['state'], ChipTone> = {
     stopped: 'neutral',
@@ -119,7 +120,10 @@ export function ServerStatusCard({ title }: { title: string }) {
     return (
         <div className="flex h-full flex-col rounded-lg border bg-surface p-4">
             <div className="flex items-start justify-between gap-2">
-                <h3 className="flex items-center gap-2 text-sm font-medium text-text-muted">
+                <Title
+                    level="h3"
+                    className="flex items-center gap-2 text-sm font-medium text-text-muted"
+                >
                     {title}
                     {/* Live-feed indicator: the card renders the shared
                         status WS stream, so its freshness matters. */}
@@ -134,7 +138,7 @@ export function ServerStatusCard({ title }: { title: string }) {
                             ws.connected ? 'bg-success' : 'bg-danger'
                         )}
                     />
-                </h3>
+                </Title>
                 {state && <Chip tone={STATE_TONE[state]}>{stateLabel}</Chip>}
             </div>
 

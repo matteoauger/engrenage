@@ -30,6 +30,12 @@ External documentation relevant to this project.
 - **Mod detail:** `GET https://mods.vintagestory.at/api/mod/{modid}`
 - **Download redirect:** `GET https://mods.vintagestory.at/download/{fileid}`
   → 302 to the CDN file.
-- **Mod search:** `GET /api/modlist` requires specific query parameters
-  (empty query answers `{"statuscode":"400"}`) — pin down the accepted
-  parameter set when implementing the mods domain.
+- **Mod search (documented V1 API):** `GET /api/mods`; supports `text`,
+  `gameversion`/`gv`, `gameversions[]`, `tagids[]`, `author`, `orderby`, and
+  `orderdirection`. Details and release metadata come from `/api/mod/{modid}`.
+- **V2 API:** documented by the upstream repository but still marked in
+  development. Verify endpoint behavior and response fixtures before choosing
+  V1 or V2 for the implementation.
+- **Caution:** honor the full download URI returned by the API rather than
+  constructing a CDN URL. API response formats and available metadata must be
+  verified against current fixtures during implementation.

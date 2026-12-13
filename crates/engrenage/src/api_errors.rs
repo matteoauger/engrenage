@@ -3,6 +3,33 @@
 use crate::error::{AppError, ErrorCode};
 use system::error::ProcessError;
 
+impl From<gameserver::players::PlayerDataError> for AppError {
+    fn from(err: gameserver::players::PlayerDataError) -> Self {
+        tracing::error!(error = ?err, "player-data snapshot could not be read");
+        AppError::Unavailable(
+            ErrorCode::PlayerDataUnavailable,
+            "player data is unavailable".to_owned(),
+        )
+    }
+}
+
+impl From<gameserver::players::PlayerCommandError> for AppError {
+    fn from(err: gameserver::players::PlayerCommandError) -> Self {
+        use gameserver::players::PlayerCommandError;
+
+        match err {
+            PlayerCommandError::InvalidPlayerName
+            | PlayerCommandError::InvalidRoleCode
+            | PlayerCommandError::InvalidReason
+            | PlayerCommandError::InvalidDuration
+            | PlayerCommandError::CommandTooLong => {
+                AppError::BadRequest(ErrorCode::BadRequest, "invalid player command".to_owned())
+            }
+            PlayerCommandError::Dispatch(err) => err.into(),
+        }
+    }
+}
+
 impl From<gameserver::versions::error::RefreshError> for AppError {
     fn from(err: gameserver::versions::error::RefreshError) -> Self {
         AppError::Internal(err.into())

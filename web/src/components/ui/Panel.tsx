@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { Button, type ButtonVariant } from './Button'
+import { Title } from './Title'
 
 export interface PanelAction {
     label: ReactNode
@@ -31,9 +32,13 @@ export function Panel({
 }) {
     return (
         <div className="flex flex-col rounded-lg border bg-surface p-4">
-            <h3 className="text-sm font-medium text-text-muted">{title}</h3>
+            <Title level="h3" className="text-sm font-medium text-text-muted">
+                {title}
+            </Title>
             {description && (
-                <p className="mt-1 text-xs text-text-muted">{description}</p>
+                <Title level="sub" className="mt-1 text-xs">
+                    {description}
+                </Title>
             )}
             {/* Content grows so footer actions stay anchored at the card's
                 bottom edge when a parent context stretches the card. */}
