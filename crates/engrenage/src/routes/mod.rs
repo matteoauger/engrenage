@@ -73,6 +73,10 @@ pub fn build_router(state: AppState) -> Router {
                     "/{player_id}/ban",
                     axum::routing::post(player_handlers::ban_player)
                         .delete(player_handlers::unban_player),
+                )
+                .route(
+                    "/{player_id}/role",
+                    axum::routing::put(player_handlers::set_player_role),
                 ),
         )
         .nest(

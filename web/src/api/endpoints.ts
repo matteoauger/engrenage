@@ -38,6 +38,8 @@ export const endpoints = {
             `/api/players/${encodeURIComponent(playerId)}/kick`,
         banPlayer: (playerId: string) =>
             `/api/players/${encodeURIComponent(playerId)}/ban`,
+        playerRole: (playerId: string) =>
+            `/api/players/${encodeURIComponent(playerId)}/role`,
     },
     settings: '/api/settings',
 } as const

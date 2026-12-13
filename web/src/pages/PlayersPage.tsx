@@ -9,6 +9,7 @@ import {
     PlayerModerationDialog,
     type ModerationDialogAction,
 } from '../components/players/PlayerModerationDialog'
+import { PlayerRoleDialog } from '../components/players/PlayerRoleDialog'
 import { PlayersTable } from '../components/players/PlayersTable'
 import { WhitelistManagementPanel } from '../components/players/WhitelistManagementPanel'
 import { Title } from '../components/ui/Title'
@@ -20,6 +21,7 @@ export function PlayersPage() {
     const [detailsPlayer, setDetailsPlayer] = useState<PlayerInfo | null>(null)
     const [moderationAction, setModerationAction] =
         useState<ModerationDialogAction | null>(null)
+    const [rolePlayer, setRolePlayer] = useState<PlayerInfo | null>(null)
 
     return (
         <div className="flex flex-col gap-5">
@@ -63,6 +65,7 @@ export function PlayersPage() {
                 }
                 onBan={(player) => setModerationAction({ kind: 'ban', player })}
                 onUnban={(player) => void playersPage.unbanPlayer(player)}
+                onChangeRole={setRolePlayer}
             />
 
             <PlayerModerationDialog
@@ -78,6 +81,14 @@ export function PlayersPage() {
                 }
                 onBan={(player, preset: BanPreset, reason) =>
                     void playersPage.banPlayer(player, preset, reason)
+                }
+            />
+            <PlayerRoleDialog
+                key={rolePlayer ? `role:${rolePlayer.playerId}` : 'closed'}
+                player={rolePlayer}
+                onClose={() => setRolePlayer(null)}
+                onSetRole={(player, roleCode) =>
+                    void playersPage.setPlayerRole(player, roleCode)
                 }
             />
             <PlayerDetailsDialog

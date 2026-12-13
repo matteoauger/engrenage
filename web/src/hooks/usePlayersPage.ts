@@ -18,6 +18,7 @@ import {
     isWhitelistNameDuplicate,
     snapshotHasWhitelistName,
 } from '../lib/playerWhitelist'
+import type { PlayerRoleCode } from '../lib/playerRole'
 
 const EMPTY_PLAYERS: PlayerInfo[] = []
 const PLAYER_QUERY_KEY = ['players'] as const
@@ -248,6 +249,33 @@ export function usePlayersPage() {
         )
     }
 
+    async function setPlayerRole(
+        player: PlayerInfo,
+        roleCode: PlayerRoleCode
+    ): Promise<void> {
+        const targetName = whitelistTargetName(player)
+        if (!targetName) return
+
+        await runPlayerAction(
+            'set_role',
+            () =>
+                apiPut<PlayerCommandResponse>(
+                    endpoints.players.playerRole(player.playerId),
+                    { roleCode }
+                ),
+            (response) =>
+                response.players.some(
+                    (candidate) =>
+                        candidate.playerId === player.playerId &&
+                        candidate.roleCode?.trim().toLowerCase() === roleCode
+                ),
+            t('players.roleActions.roleChanged', {
+                name: targetName,
+                role: t(`players.roleNames.${roleCode}`),
+            })
+        )
+    }
+
     return {
         players,
         whitelistEnabled,
@@ -265,5 +293,6 @@ export function usePlayersPage() {
         kickPlayer,
         banPlayer,
         unbanPlayer,
+        setPlayerRole,
     }
 }

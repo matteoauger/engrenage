@@ -59,6 +59,24 @@ pub struct BanPlayerRequest {
     reason: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetPlayerRole {
+    role_code: String,
+}
+
+const PLAYER_ROLE_CODES: [&str; 9] = [
+    "uvisitor",
+    "crvisitor",
+    "limitedsuplayer",
+    "limitedcrplayer",
+    "suplayer",
+    "crplayer",
+    "sumod",
+    "crmod",
+    "admin",
+];
+
 #[derive(Debug, Serialize)]
 pub struct PlayerCommandAccepted {
     accepted: bool,
@@ -73,6 +91,40 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<PlayersResponse>
         players: snapshot.players,
         whitelist_enabled,
     }))
+}
+
+/// `PUT /api/players/{player_id}/role` — assign a supported server role.
+pub async fn set_player_role(
+    State(state): State<AppState>,
+    Path(player_id): Path<String>,
+    Json(request): Json<SetPlayerRole>,
+) -> Result<(StatusCode, Json<PlayerCommandAccepted>), AppError> {
+    let role_code = supported_player_role(&request.role_code)?;
+    let snapshot = state.services.server.player_snapshot().await?;
+    let player = player_by_id(&snapshot, &player_id)?;
+    if player
+        .role_code
+        .as_deref()
+        .is_some_and(|current| current.trim().eq_ignore_ascii_case(role_code))
+    {
+        return Err(AppError::Conflict(
+            ErrorCode::Conflict,
+            "player already has this role".to_owned(),
+        ));
+    }
+
+    let player_name = command_player_name(player)?.to_owned();
+    state
+        .services
+        .server
+        .dispatch_player_command(PlayerCommand::SetRole {
+            player_name,
+            role_code: role_code.to_owned(),
+        })
+        .await
+        .map_err(AppError::from)?;
+
+    Ok(accepted_command())
 }
 
 /// `POST /api/players/{player_id}/kick` — kick an online player.
@@ -378,6 +430,16 @@ fn required_ban_reason(reason: Option<String>) -> Result<String, AppError> {
                 ErrorCode::BadRequest,
                 "a reason is required for timed bans".to_owned(),
             )
+        })
+}
+
+fn supported_player_role(role_code: &str) -> Result<&'static str, AppError> {
+    PLAYER_ROLE_CODES
+        .iter()
+        .copied()
+        .find(|candidate| candidate.eq_ignore_ascii_case(role_code.trim()))
+        .ok_or_else(|| {
+            AppError::BadRequest(ErrorCode::BadRequest, "unsupported player role".to_owned())
         })
 }
 

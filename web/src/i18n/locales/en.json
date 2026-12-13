@@ -190,6 +190,37 @@
             "noReason": "No reason recorded",
             "issuedBy": "Issued by"
         },
+        "roleActions": {
+            "changeRole": "Change role",
+            "changeRoleTitle": "Change {{name}}’s role?",
+            "changeRoleConfirmation": "Choose a new server role for this player. This change is permanent.",
+            "confirmChangeRole": "Change role",
+            "selectRole": "Player role",
+            "privilegeLevel": "Privilege level: {{level}}",
+            "roleChanged": "{{name}}’s role was changed to {{role}}."
+        },
+        "roleNames": {
+            "uvisitor": "Survival Visitor",
+            "crvisitor": "Creative Visitor",
+            "limitedsuplayer": "Limited Survival Player",
+            "limitedcrplayer": "Limited Creative Player",
+            "suplayer": "Survival Player",
+            "crplayer": "Creative Player",
+            "sumod": "Survival Moderator",
+            "crmod": "Creative Moderator",
+            "admin": "Admin"
+        },
+        "roleDescriptions": {
+            "uvisitor": "Can look around and chat. Cannot build or interact.",
+            "crvisitor": "Can look around, chat, and fly. Cannot build or interact.",
+            "limitedsuplayer": "Can build and interact, but cannot claim land.",
+            "limitedcrplayer": "Can build, interact, fly, and control game mode. Cannot claim land.",
+            "suplayer": "Can build, interact, and claim land.",
+            "crplayer": "Survival Player privileges plus flight and game mode control.",
+            "sumod": "Can kick, ban, announce, and build inside claimed areas.",
+            "crmod": "Moderator privileges plus flight, game mode, and player commands.",
+            "admin": "Every privilege, including granting admin to others."
+        },
         "actions": "Actions",
         "actionsFor": "Actions for {{name}}",
         "detailsAction": "Player details",

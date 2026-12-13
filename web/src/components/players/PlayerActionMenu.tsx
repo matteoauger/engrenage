@@ -15,6 +15,7 @@ export function PlayerActionMenu({
     onKick,
     onBan,
     onUnban,
+    onChangeRole,
     serverAvailable,
     actionPending,
 }: {
@@ -24,6 +25,7 @@ export function PlayerActionMenu({
     onKick: (player: PlayerInfo) => void
     onBan: (player: PlayerInfo) => void
     onUnban: (player: PlayerInfo) => void
+    onChangeRole: (player: PlayerInfo) => void
     serverAvailable: boolean
     actionPending: boolean
 }) {
@@ -112,7 +114,7 @@ export function PlayerActionMenu({
                     const rect = triggerRef.current?.getBoundingClientRect()
                     if (!rect) return
                     const menuWidth = 192
-                    const menuHeight = 32 * (3 + Number(online)) + 8
+                    const menuHeight = 32 * (4 + Number(online)) + 8
                     const edgeGap = 8
                     const top =
                         rect.bottom + menuHeight + edgeGap > window.innerHeight
@@ -183,6 +185,20 @@ export function PlayerActionMenu({
                                     ? 'players.moderation.unban'
                                     : 'players.moderation.ban'
                             )}
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={
+                                !serverAvailable || actionPending || !targetName
+                            }
+                            onClick={() => {
+                                closeMenu()
+                                onChangeRole(player)
+                            }}
+                            className="justify-start"
+                        >
+                            {t('players.roleActions.changeRole')}
                         </Button>
                         <Button
                             variant="ghost"

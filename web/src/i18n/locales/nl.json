@@ -190,6 +190,37 @@
             "noReason": "Geen reden geregistreerd",
             "issuedBy": "Uitgevoerd door"
         },
+        "roleActions": {
+            "changeRole": "Rol wijzigen",
+            "changeRoleTitle": "Rol van {{name}} wijzigen?",
+            "changeRoleConfirmation": "Kies een nieuwe serverrol voor deze speler. Deze wijziging is permanent.",
+            "confirmChangeRole": "Rol wijzigen",
+            "selectRole": "Spelersrol",
+            "privilegeLevel": "Privilegeniveau: {{level}}",
+            "roleChanged": "De rol van {{name}} is gewijzigd naar {{role}}."
+        },
+        "roleNames": {
+            "uvisitor": "Overlevingsbezoeker",
+            "crvisitor": "Creatieve bezoeker",
+            "limitedsuplayer": "Beperkte overlevingsspeler",
+            "limitedcrplayer": "Beperkte creatieve speler",
+            "suplayer": "Overlevingsspeler",
+            "crplayer": "Creatieve speler",
+            "sumod": "Overlevingsmoderator",
+            "crmod": "Creatieve moderator",
+            "admin": "Beheerder"
+        },
+        "roleDescriptions": {
+            "uvisitor": "Kan rondkijken en chatten, maar niet bouwen of interageren.",
+            "crvisitor": "Kan rondkijken, chatten en vliegen, maar niet bouwen of interageren.",
+            "limitedsuplayer": "Kan bouwen en interageren, maar geen land claimen.",
+            "limitedcrplayer": "Kan bouwen, interageren, vliegen en de spelmodus beheren, maar geen land claimen.",
+            "suplayer": "Kan bouwen, interageren en land claimen.",
+            "crplayer": "Rechten van een overlevingsspeler, plus vliegen en spelmodus beheren.",
+            "sumod": "Kan spelers kicken en verbannen, aankondigingen doen en binnen geclaimd land bouwen.",
+            "crmod": "Moderatorrechten, plus vliegen, spelmodus beheren en spelerscommando's gebruiken.",
+            "admin": "Alle rechten, inclusief beheerdersrechten aan anderen geven."
+        },
         "actions": "Acties",
         "actionsFor": "Acties voor {{name}}",
         "detailsAction": "Spelersgegevens",

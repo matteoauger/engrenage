@@ -190,6 +190,37 @@
             "noReason": "Nessun motivo registrato",
             "issuedBy": "Emesso da"
         },
+        "roleActions": {
+            "changeRole": "Cambia ruolo",
+            "changeRoleTitle": "Cambiare il ruolo di {{name}}?",
+            "changeRoleConfirmation": "Scegli un nuovo ruolo del server per questo giocatore. La modifica è permanente.",
+            "confirmChangeRole": "Cambia ruolo",
+            "selectRole": "Ruolo giocatore",
+            "privilegeLevel": "Livello di privilegio: {{level}}",
+            "roleChanged": "Il ruolo di {{name}} è stato cambiato in {{role}}."
+        },
+        "roleNames": {
+            "uvisitor": "Visitatore sopravvivenza",
+            "crvisitor": "Visitatore creativa",
+            "limitedsuplayer": "Giocatore sopravvivenza limitato",
+            "limitedcrplayer": "Giocatore creativa limitato",
+            "suplayer": "Giocatore sopravvivenza",
+            "crplayer": "Giocatore creativa",
+            "sumod": "Moderatore sopravvivenza",
+            "crmod": "Moderatore creativa",
+            "admin": "Amministratore"
+        },
+        "roleDescriptions": {
+            "uvisitor": "Può guardarsi intorno e chattare, ma non costruire né interagire.",
+            "crvisitor": "Può guardarsi intorno, chattare e volare, ma non costruire né interagire.",
+            "limitedsuplayer": "Può costruire e interagire, ma non reclamare terreni.",
+            "limitedcrplayer": "Può costruire, interagire, volare e controllare la modalità di gioco, ma non reclamare terreni.",
+            "suplayer": "Può costruire, interagire e reclamare terreni.",
+            "crplayer": "Privilegi del giocatore sopravvivenza, con volo e controllo della modalità di gioco.",
+            "sumod": "Può espellere, bannare, annunciare e costruire nelle aree reclamate.",
+            "crmod": "Privilegi di moderatore, con volo, modalità di gioco e comandi giocatore.",
+            "admin": "Tutti i privilegi, inclusa la possibilità di concedere il ruolo admin."
+        },
         "actions": "Azioni",
         "actionsFor": "Azioni per {{name}}",
         "detailsAction": "Dettagli giocatore",

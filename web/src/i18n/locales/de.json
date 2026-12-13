@@ -190,6 +190,37 @@
             "noReason": "Kein Grund gespeichert",
             "issuedBy": "Ausgestellt von"
         },
+        "roleActions": {
+            "changeRole": "Rolle ändern",
+            "changeRoleTitle": "Rolle von {{name}} ändern?",
+            "changeRoleConfirmation": "Wähle eine neue Serverrolle für diesen Spieler. Diese Änderung ist dauerhaft.",
+            "confirmChangeRole": "Rolle ändern",
+            "selectRole": "Spielerrolle",
+            "privilegeLevel": "Berechtigungsstufe: {{level}}",
+            "roleChanged": "Die Rolle von {{name}} wurde zu {{role}} geändert."
+        },
+        "roleNames": {
+            "uvisitor": "Überlebens-Besucher",
+            "crvisitor": "Kreativ-Besucher",
+            "limitedsuplayer": "Eingeschränkter Überlebensspieler",
+            "limitedcrplayer": "Eingeschränkter Kreativspieler",
+            "suplayer": "Überlebensspieler",
+            "crplayer": "Kreativspieler",
+            "sumod": "Überlebens-Moderator",
+            "crmod": "Kreativ-Moderator",
+            "admin": "Admin"
+        },
+        "roleDescriptions": {
+            "uvisitor": "Kann sich umsehen und chatten, aber nicht bauen oder interagieren.",
+            "crvisitor": "Kann sich umsehen, chatten und fliegen, aber nicht bauen oder interagieren.",
+            "limitedsuplayer": "Kann bauen und interagieren, aber kein Land beanspruchen.",
+            "limitedcrplayer": "Kann bauen, interagieren, fliegen und den Spielmodus steuern, aber kein Land beanspruchen.",
+            "suplayer": "Kann bauen, interagieren und Land beanspruchen.",
+            "crplayer": "Berechtigungen eines Überlebensspielers sowie Flug- und Spielmodussteuerung.",
+            "sumod": "Kann kicken, bannen, Ankündigungen senden und in beanspruchten Gebieten bauen.",
+            "crmod": "Moderator-Berechtigungen sowie Flug, Spielmodus und Spielerbefehle.",
+            "admin": "Alle Berechtigungen, einschließlich der Vergabe von Adminrechten."
+        },
         "actions": "Aktionen",
         "actionsFor": "Aktionen für {{name}}",
         "detailsAction": "Spielerdetails",

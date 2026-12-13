@@ -17,9 +17,6 @@ pub enum PlayerCommand {
     WhitelistEnabled {
         enabled: bool,
     },
-    GrantAdmin {
-        player_name: String,
-    },
     SetRole {
         player_name: String,
         role_code: String,
@@ -116,9 +113,6 @@ impl PlayerCommand {
             }
             Self::WhitelistEnabled { enabled } => {
                 format!("/whitelist {}", if *enabled { "on" } else { "off" })
-            }
-            Self::GrantAdmin { player_name } => {
-                format!("/op {}", format_player_name(player_name)?)
             }
             Self::SetRole {
                 player_name,

@@ -6,10 +6,10 @@ Decisions captured while preparing issue [#42: Player management](https://github
 
 - The Players page lists all known players from `playerdata.json`, including offline players. Merge whitelist and ban records so their status is visible even if a record is absent from the player roster.
 - The main table has dedicated columns for **Name**, **Online status**, **Role**, **Whitelist status**, and **Ban status**.
-- A row overflow menu shows **Last joined**, **Player ID** (`PlayerUID`), and player actions. Place OP grant/revoke, kick, ban, and unban actions in this menu.
+- A row overflow menu shows **Last joined**, **Player ID** (`PlayerUID`), and player actions. Place role change, kick, ban, and unban actions in this menu.
 - A dedicated Whitelist page shows entries, allows enabling/disabling the whitelist, and supports autocomplete plus manual name entry when the player is not already known.
 - Include a banned-player view and unban action as part of moderation management.
-- Kick and ban allow an optional reason. Kick, ban, and OP changes require a confirmation dialog; enter the reason in that flow.
+- Kick and ban allow an optional reason. Kick, ban, and role changes require a confirmation dialog; enter the reason in that flow where applicable.
 - Timed ban choices default to 1 hour, 1 day, 7 days, and 30 days, plus permanent. The Config page will let the admin edit the timed presets.
 - Player-group management and milestone server/performance stats are outside issue #42.
 
@@ -35,7 +35,7 @@ Decisions captured while preparing issue [#42: Player management](https://github
 ## Command behavior
 
 - Whitelist: add/remove entries and enable/disable enforcement using verified server commands.
-- OP: grant with `/op <player>`. There is no documented `/deop`; revoke by restoring the player's previous role. Persist the pre-OP role so it survives Engrenage/server restarts.
+- Role: use a dedicated dialog to assign one of the supported roles with `/player <player> role <role>`. The choices are `uvisitor`, `crvisitor`, `limitedsuplayer`, `limitedcrplayer`, `suplayer` (default), `crplayer`, `sumod`, `crmod`, and `admin`. This is a direct, lasting assignment; do not save or restore a previous role.
 - Kick: `/kick <player> [reason]`, subject to live-server syntax verification.
 - Ban: expose the configured timed presets and permanent choice; pass the optional reason where supported. Current 1.22-era references distinguish `/ban` from `/hardban`.
 - Unban: use the verified server unban command.
@@ -48,14 +48,14 @@ Each module should include its relevant backend/frontend work and focused verifi
 2. **Live online-presence tracking** — Parse join/leave/removal events from the captured output, replay session output to seed the set, map names to player UIDs, and test chunking/session reset behavior.
 3. **Whitelist management** — Build the dedicated page, entry list, mode toggle, autocomplete/manual addition, removal, command handling, and tests.
 4. **Moderation and bans** — Add kick, timed/permanent ban, banned-player display, unban, confirmation/reason flows, and tests.
-5. **OP and role restoration** — Add OP grant/revoke and persistent prior-role restoration, including tests across manager restarts.
+5. **Player role management** — Add a localized role selector, direct typed role assignment, command verification, and tests for the supported roles.
 6. **Ban-preset settings and integration** — Add editable presets to the Config page and configuration API/store; finish navigation, translations, responsive behavior, audit coverage, and end-to-end checks.
 
 ## Implementation checks
 
 1. Verify join, leave, and removal event formats in `manager-console.out` on Vintage Story 1.22.7, including player names with spaces and split output chunks.
 2. Confirm whitelist, kick, timed/permanent ban, unban, and role-change syntax and response text with live `/help`.
-3. Define behavior for a player whose role changes outside Engrenage while they are temporarily promoted to admin.
+3. Keep the supported role choices aligned with the running server's `/help` output.
 4. Define validation for configured ban presets (positive duration, supported unit, unique display label) and behavior if the configured list is empty.
 
 ## References

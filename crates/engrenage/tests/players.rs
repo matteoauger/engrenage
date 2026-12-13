@@ -92,9 +92,13 @@ async fn get_players_should_return_empty_snapshot_when_files_are_missing() {
     .await;
 
     assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let body: Value = serde_json::from_str(&body_string(response).await).expect("player JSON");
     assert_eq!(
-        body_string(response).await,
-        json!({"players": [], "whitelistEnabled": null}).to_string()
+        body,
+        json!({
+            "players": [],
+            "whitelistEnabled": null
+        })
     );
 }
 
@@ -699,6 +703,94 @@ async fn unban_endpoint_should_resolve_player_id_and_dispatch_command() {
     wait_for_command_ack(&app, "/unban Known Player").await;
 }
 
+#[tokio::test]
+async fn set_player_role_endpoint_should_allow_supported_roles_only() {
+    let server = ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    let player_dir = app.data_dir.join("server_data").join("Playerdata");
+    std::fs::create_dir_all(&player_dir).expect("create player-data directory");
+    let roster_path = player_dir.join("playerdata.json");
+    std::fs::write(
+        &roster_path,
+        r#"[{"PlayerUID":"uid-known","LastKnownPlayername":"Known Player","RoleCode":"custom"}]"#,
+    )
+    .expect("write player roster");
+    assign_version(&app, &cookie, "1.22.7").await;
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    for role_code in [
+        "uvisitor",
+        "crvisitor",
+        "limitedsuplayer",
+        "limitedcrplayer",
+        "suplayer",
+        "crplayer",
+        "sumod",
+        "crmod",
+        "admin",
+    ] {
+        let response = send(
+            app.router.clone(),
+            "PUT",
+            "/api/players/uid-known/role",
+            Some(json!({"roleCode": role_code}).to_string()),
+            Some(&cookie),
+        )
+        .await;
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::ACCEPTED,
+            "role {role_code} should be accepted"
+        );
+        wait_for_command_ack(&app, &format!("/player Known Player role {role_code}")).await;
+        write_player_role(&roster_path, role_code);
+    }
+
+    let response = send(
+        app.router.clone(),
+        "PUT",
+        "/api/players/uid-known/role",
+        Some(json!({"roleCode": "admin"}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::CONFLICT);
+
+    let response = send(
+        app.router.clone(),
+        "PUT",
+        "/api/players/uid-known/role",
+        Some(json!({"roleCode": "custom"}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+}
+
+fn write_player_role(path: &std::path::Path, role_code: &str) {
+    let contents = std::fs::read_to_string(path).expect("read player roster");
+    let mut roster: Value = serde_json::from_str(&contents).expect("parse player roster");
+    roster[0]["RoleCode"] = json!(role_code);
+    std::fs::write(
+        path,
+        serde_json::to_vec(&roster).expect("serialize player roster"),
+    )
+    .expect("write player role");
+}
+
 async fn wait_for_player_status(app: &common::TestApp, cookie: &str, expected: &str) {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
@@ -724,17 +816,21 @@ async fn wait_for_player_status(app: &common::TestApp, cookie: &str, expected: &
 }
 
 async fn wait_for_command_ack(app: &common::TestApp, command: &str) {
+    let expected = format!("ack: {command}");
+    wait_for_log_entry(app, &expected).await;
+}
+
+async fn wait_for_log_entry(app: &common::TestApp, expected: &str) -> String {
     let log_path = app
         .data_dir
         .join("server_data")
         .join("Logs")
         .join("server-main.log");
-    let expected = format!("ack: {command}");
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         let contents = std::fs::read_to_string(&log_path).unwrap_or_default();
-        if contents.contains(&expected) {
-            return;
+        if contents.contains(expected) {
+            return contents;
         }
         assert!(
             Instant::now() < deadline,

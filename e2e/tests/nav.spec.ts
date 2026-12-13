@@ -333,6 +333,13 @@ test('players page searches, sorts and refreshes the roster', async ({
     await expect(rows.nth(0)).toContainText('Zelda')
     await expect(rows.nth(4)).toContainText('Ada')
 
+    await page.getByRole('button', { name: 'Actions for Ada' }).click()
+    const adaActions = page.getByRole('group', { name: 'Actions for Ada' })
+    await expect(
+        adaActions.getByRole('button', { name: 'Change role' })
+    ).toBeDisabled()
+    await page.keyboard.press('Escape')
+
     await page.getByRole('button', { name: 'Actions for Zelda' }).click()
     const rowActions = page.getByRole('group', { name: 'Actions for Zelda' })
     await expect(
@@ -456,7 +463,6 @@ test('moderation confirms actions and toasts only after roster verification', as
                 banEntry: null,
             },
         ]
-
         await page.route('**/api/players', async (route) => {
             if (route.request().method() !== 'GET') {
                 await route.continue()
@@ -477,6 +483,22 @@ test('moderation confirms actions and toasts only after roster verification', as
             roster = roster.map((player) =>
                 player.playerId === 'uid-online'
                     ? { ...player, onlineStatus: 'offline' }
+                    : player
+            )
+            await route.fulfill({
+                status: 202,
+                contentType: 'application/json',
+                body: JSON.stringify({ accepted: true }),
+            })
+        })
+        await page.route('**/api/players/uid-online/role', async (route) => {
+            expect(route.request().method()).toBe('PUT')
+            expect(route.request().postDataJSON()).toEqual({
+                roleCode: 'crmod',
+            })
+            roster = roster.map((player) =>
+                player.playerId === 'uid-online'
+                    ? { ...player, roleCode: 'crmod' }
                     : player
             )
             await route.fulfill({
@@ -527,6 +549,41 @@ test('moderation confirms actions and toasts only after roster verification', as
         })
 
         await page.goto('/players')
+
+        await page
+            .getByRole('button', { name: 'Actions for Online Player' })
+            .click()
+        await page
+            .getByRole('group', { name: 'Actions for Online Player' })
+            .getByRole('button', { name: 'Change role' })
+            .click()
+        const roleDialog = page.getByRole('dialog', {
+            name: 'Change Online Player’s role?',
+        })
+        const rolePicker = roleDialog.getByRole('button', {
+            name: 'Player role',
+        })
+        await expect(rolePicker).toContainText('Survival Player')
+        await rolePicker.click()
+        await page
+            .getByRole('option', { name: /Creative Moderator.*crmod/ })
+            .click()
+        await expect(
+            roleDialog.getByText(
+                'Moderator privileges plus flight, game mode, and player commands.'
+            )
+        ).toBeVisible()
+        await roleDialog
+            .getByRole('button', { name: 'Change role', exact: true })
+            .click()
+        await expect(
+            page.getByText(
+                'Online Player’s role was changed to Creative Moderator.'
+            )
+        ).toBeVisible()
+        await expect(
+            page.locator('tbody tr').filter({ hasText: 'Online Player' })
+        ).toContainText('Creative Moderator')
 
         await page
             .getByRole('button', { name: 'Actions for Online Player' })

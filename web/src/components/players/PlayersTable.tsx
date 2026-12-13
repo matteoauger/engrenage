@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
     faArrowDownAZ,
@@ -22,6 +22,7 @@ import {
     type SortDirection,
 } from '../../lib/playerSort'
 import { getBanRecordState } from '../../lib/playerBan'
+import { isPlayerRoleCode } from '../../lib/playerRole'
 import { PlayerActionMenu } from './PlayerActionMenu'
 import { playerName } from './playerUtils'
 
@@ -128,6 +129,7 @@ export function PlayersTable({
     onKick,
     onBan,
     onUnban,
+    onChangeRole,
 }: {
     players: PlayerInfo[]
     serverAvailable: boolean
@@ -141,6 +143,7 @@ export function PlayersTable({
     onKick: (player: PlayerInfo) => void
     onBan: (player: PlayerInfo) => void
     onUnban: (player: PlayerInfo) => void
+    onChangeRole: (player: PlayerInfo) => void
 }) {
     const { t, i18n } = useTranslation()
     const [search, setSearch] = useState('')
@@ -164,6 +167,19 @@ export function PlayersTable({
             }),
         [i18n.language]
     )
+
+    const localizedRoleName = useCallback(
+        (roleCode: string | null) => {
+            const trimmedRoleCode = roleCode?.trim()
+            if (!trimmedRoleCode) return null
+            const normalized = trimmedRoleCode.toLowerCase()
+            return isPlayerRoleCode(normalized)
+                ? t(`players.roleNames.${normalized}`)
+                : trimmedRoleCode
+        },
+        [t]
+    )
+
     const scopedPlayers =
         view === 'banned'
             ? players.filter((player) => player.banStatus === 'listed')
@@ -200,8 +216,8 @@ export function PlayersTable({
             }
             if (sort.column === 'role') {
                 return compareNullableText(
-                    left.roleCode,
-                    right.roleCode,
+                    localizedRoleName(left.roleCode),
+                    localizedRoleName(right.roleCode),
                     collator,
                     sort.direction
                 )
@@ -212,7 +228,7 @@ export function PlayersTable({
             )
             return sort.direction === 'ascending' ? comparison : -comparison
         })
-    }, [i18n.language, scopedPlayers, search, sort])
+    }, [i18n.language, localizedRoleName, scopedPlayers, search, sort])
 
     function sortHeader(column: SortColumn, label: string) {
         const direction = sort.column === column ? sort.direction : 'ascending'
@@ -287,8 +303,9 @@ export function PlayersTable({
             header: sortHeader('role', t('players.role')),
             ariaSort: sort.column === 'role' ? sort.direction : 'none',
             cell: (player) => (
-                <span className="font-mono text-xs">
-                    {player.roleCode ?? t('players.unknownValue')}
+                <span>
+                    {localizedRoleName(player.roleCode) ??
+                        t('players.unknownValue')}
                 </span>
             ),
         },
@@ -363,6 +380,7 @@ export function PlayersTable({
                     onKick={onKick}
                     onBan={onBan}
                     onUnban={onUnban}
+                    onChangeRole={onChangeRole}
                     serverAvailable={serverAvailable}
                     actionPending={actionPending}
                 />

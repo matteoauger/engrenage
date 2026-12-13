@@ -190,6 +190,37 @@
             "noReason": "Aucun motif enregistré",
             "issuedBy": "Émis par"
         },
+        "roleActions": {
+            "changeRole": "Changer le rôle",
+            "changeRoleTitle": "Changer le rôle de {{name}} ?",
+            "changeRoleConfirmation": "Choisissez un nouveau rôle serveur pour ce joueur. Cette modification est permanente.",
+            "confirmChangeRole": "Changer le rôle",
+            "selectRole": "Rôle du joueur",
+            "privilegeLevel": "Niveau de privilège : {{level}}",
+            "roleChanged": "Le rôle de {{name}} a été changé en {{role}}."
+        },
+        "roleNames": {
+            "uvisitor": "Visiteur survie",
+            "crvisitor": "Visiteur créatif",
+            "limitedsuplayer": "Joueur survie limité",
+            "limitedcrplayer": "Joueur créatif limité",
+            "suplayer": "Joueur survie",
+            "crplayer": "Joueur créatif",
+            "sumod": "Modérateur survie",
+            "crmod": "Modérateur créatif",
+            "admin": "Administrateur"
+        },
+        "roleDescriptions": {
+            "uvisitor": "Peut regarder et discuter, mais ne peut pas construire ni interagir.",
+            "crvisitor": "Peut regarder, discuter et voler, mais ne peut pas construire ni interagir.",
+            "limitedsuplayer": "Peut construire et interagir, mais ne peut pas revendiquer de terrain.",
+            "limitedcrplayer": "Peut construire, interagir, voler et contrôler le mode de jeu, mais ne peut pas revendiquer de terrain.",
+            "suplayer": "Peut construire, interagir et revendiquer du terrain.",
+            "crplayer": "Privilèges du joueur survie, avec le vol et le contrôle du mode de jeu.",
+            "sumod": "Peut expulser, bannir, annoncer et construire dans les zones revendiquées.",
+            "crmod": "Privilèges de modérateur, avec le vol, le mode de jeu et les commandes joueur.",
+            "admin": "Tous les privilèges, y compris l’octroi des droits admin."
+        },
         "actions": "Actions",
         "actionsFor": "Actions pour {{name}}",
         "detailsAction": "Détails du joueur",
