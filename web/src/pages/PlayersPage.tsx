@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { BanPreset } from '../api/types'
@@ -22,6 +22,11 @@ export function PlayersPage() {
     const [moderationAction, setModerationAction] =
         useState<ModerationDialogAction | null>(null)
     const [rolePlayer, setRolePlayer] = useState<PlayerInfo | null>(null)
+    const closeModerationDialog = useCallback(
+        () => setModerationAction(null),
+        []
+    )
+    const closeRoleDialog = useCallback(() => setRolePlayer(null), [])
 
     return (
         <div className="flex flex-col gap-5">
@@ -75,7 +80,7 @@ export function PlayersPage() {
                         : 'closed'
                 }
                 action={moderationAction}
-                onClose={() => setModerationAction(null)}
+                onClose={closeModerationDialog}
                 onKick={(player, reason) =>
                     void playersPage.kickPlayer(player, reason)
                 }
@@ -86,7 +91,7 @@ export function PlayersPage() {
             <PlayerRoleDialog
                 key={rolePlayer ? `role:${rolePlayer.playerId}` : 'closed'}
                 player={rolePlayer}
-                onClose={() => setRolePlayer(null)}
+                onClose={closeRoleDialog}
                 onSetRole={(player, roleCode) =>
                     void playersPage.setPlayerRole(player, roleCode)
                 }

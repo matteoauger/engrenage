@@ -180,14 +180,15 @@ export function PlayersTable({
         [t]
     )
 
-    const scopedPlayers =
-        view === 'banned'
-            ? players.filter((player) => player.banStatus === 'listed')
-            : view === 'whitelisted'
-              ? players.filter((player) => player.whitelistStatus === 'listed')
-              : players
-
     const visiblePlayers = useMemo(() => {
+        const scopedPlayers =
+            view === 'banned'
+                ? players.filter((player) => player.banStatus === 'listed')
+                : view === 'whitelisted'
+                  ? players.filter(
+                        (player) => player.whitelistStatus === 'listed'
+                    )
+                  : players
         const needle = search.trim().toLocaleLowerCase(i18n.language)
         const collator = new Intl.Collator(i18n.language, {
             sensitivity: 'base',
@@ -228,7 +229,7 @@ export function PlayersTable({
             )
             return sort.direction === 'ascending' ? comparison : -comparison
         })
-    }, [i18n.language, localizedRoleName, scopedPlayers, search, sort])
+    }, [i18n.language, localizedRoleName, players, search, sort, view])
 
     function sortHeader(column: SortColumn, label: string) {
         const direction = sort.column === column ? sort.direction : 'ascending'
@@ -484,6 +485,7 @@ export function PlayersTable({
                 </div>
             ) : (
                 <DataTable
+                    key={`${view}:${search}`}
                     columns={columns}
                     rows={visiblePlayers}
                     getRowId={(player) => player.playerId}

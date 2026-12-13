@@ -39,6 +39,11 @@ export function ConfirmDialog({
 }) {
     const dialogRef = useRef<HTMLDivElement>(null)
     const cancelRef = useRef<HTMLButtonElement>(null)
+    const onCancelRef = useRef(onCancel)
+
+    useEffect(() => {
+        onCancelRef.current = onCancel
+    }, [onCancel])
 
     // Escape + minimal Tab cycling while open.
     useEffect(() => {
@@ -49,12 +54,12 @@ export function ConfirmDialog({
         function onKeyDown(event: globalThis.KeyboardEvent) {
             if (event.key === 'Escape') {
                 event.preventDefault()
-                onCancel()
+                onCancelRef.current()
                 return
             }
             if (event.key !== 'Tab') return
             const focusables = dialogRef.current?.querySelectorAll<HTMLElement>(
-                'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+                'button:not(:disabled):not([aria-disabled="true"]), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"]):not([aria-disabled="true"])'
             )
             if (!focusables || focusables.length === 0) return
             const first = focusables[0]
@@ -71,7 +76,7 @@ export function ConfirmDialog({
 
         document.addEventListener('keydown', onKeyDown)
         return () => document.removeEventListener('keydown', onKeyDown)
-    }, [open, onCancel])
+    }, [open])
 
     if (!open) return null
 
