@@ -25,14 +25,8 @@ import { getBanRecordState } from '../../lib/playerBan'
 import { PlayerActionMenu } from './PlayerActionMenu'
 import { playerName } from './playerUtils'
 
-type SortColumn = 'name' | 'lastJoined' | 'role' | 'access'
-type PlayerView = 'all' | 'banned'
-
-function accessSortRank(player: PlayerInfo): number {
-    const whitelisted = player.whitelistStatus === 'listed'
-    const banned = player.banStatus === 'listed'
-    return Number(whitelisted) + Number(banned) * 2
-}
+type SortColumn = 'name' | 'lastJoined' | 'role'
+type PlayerView = 'all' | 'banned' | 'whitelisted'
 
 function PlayerPresence({ status }: { status: PlayerInfo['onlineStatus'] }) {
     const { t } = useTranslation()
@@ -173,7 +167,9 @@ export function PlayersTable({
     const scopedPlayers =
         view === 'banned'
             ? players.filter((player) => player.banStatus === 'listed')
-            : players
+            : view === 'whitelisted'
+              ? players.filter((player) => player.whitelistStatus === 'listed')
+              : players
 
     const visiblePlayers = useMemo(() => {
         const needle = search.trim().toLocaleLowerCase(i18n.language)
@@ -210,11 +206,6 @@ export function PlayersTable({
                     sort.direction
                 )
             }
-            if (sort.column === 'access') {
-                const comparison = accessSortRank(left) - accessSortRank(right)
-                return sort.direction === 'ascending' ? comparison : -comparison
-            }
-
             const comparison = collator.compare(
                 playerName(left),
                 playerName(right)
@@ -301,13 +292,6 @@ export function PlayersTable({
                 </span>
             ),
         },
-        {
-            id: 'access',
-            header: sortHeader('access', t('players.access.header')),
-            className: 'w-20 text-center',
-            ariaSort: sort.column === 'access' ? sort.direction : 'none',
-            cell: (player) => <PlayerAccess player={player} now={now} />,
-        },
         ...(view === 'banned'
             ? [
                   {
@@ -362,6 +346,12 @@ export function PlayersTable({
               ]
             : []),
         {
+            id: 'access',
+            header: t('players.access.header'),
+            className: 'w-20 text-center',
+            cell: (player) => <PlayerAccess player={player} now={now} />,
+        },
+        {
             id: 'more',
             header: t('players.actions'),
             className: 'w-12 text-right',
@@ -392,7 +382,9 @@ export function PlayersTable({
                             {t(
                                 view === 'banned'
                                     ? 'players.bannedPlayers'
-                                    : 'players.allPlayers'
+                                    : view === 'whitelisted'
+                                      ? 'players.whitelistedPlayers'
+                                      : 'players.allPlayers'
                             )}
                         </Title>
                         {!initialLoading && !initialError && (
@@ -423,6 +415,16 @@ export function PlayersTable({
                             onClick={() => setView('banned')}
                         >
                             {t('players.viewBanned')}
+                        </Button>
+                        <Button
+                            variant={
+                                view === 'whitelisted' ? 'secondary' : 'ghost'
+                            }
+                            size="sm"
+                            aria-pressed={view === 'whitelisted'}
+                            onClick={() => setView('whitelisted')}
+                        >
+                            {t('players.viewWhitelisted')}
                         </Button>
                     </div>
                 </div>
@@ -482,7 +484,9 @@ export function PlayersTable({
                                     : t(
                                           view === 'banned'
                                               ? 'players.noBannedPlayers'
-                                              : 'players.noPlayers'
+                                              : view === 'whitelisted'
+                                                ? 'players.noWhitelistedPlayers'
+                                                : 'players.noPlayers'
                                       )}
                             </p>
                             <p className="mt-1 max-w-sm text-xs text-text-muted">
@@ -491,7 +495,9 @@ export function PlayersTable({
                                     : t(
                                           view === 'banned'
                                               ? 'players.noBannedPlayersHint'
-                                              : 'players.noPlayersHint'
+                                              : view === 'whitelisted'
+                                                ? 'players.noWhitelistedPlayersHint'
+                                                : 'players.noPlayersHint'
                                       )}
                             </p>
                         </div>

@@ -173,7 +173,7 @@ test('players page searches, sorts and refreshes the roster', async ({
                         banStatus: 'listed',
                         banEntry: {
                             playerName: 'Morgan',
-                            untilDate: null,
+                            untilDate: '3026-12-08T00:00:00Z',
                             reason: 'test',
                             issuedByPlayerName: 'Console',
                         },
@@ -238,6 +238,9 @@ test('players page searches, sorts and refreshes the roster', async ({
         page.getByRole('columnheader', { name: 'Access' })
     ).toBeVisible()
     await expect(
+        page.getByRole('columnheader', { name: 'Access' }).getByRole('button')
+    ).toHaveCount(0)
+    await expect(
         page.getByRole('columnheader', { name: 'Last joined' })
     ).toBeVisible()
     await expect(page.locator('thead th')).toHaveText([
@@ -260,11 +263,39 @@ test('players page searches, sorts and refreshes the roster', async ({
     ).toBeVisible()
     await expect(page.locator('datalist option')).toHaveCount(3)
 
+    await page
+        .getByRole('group', { name: 'Player view' })
+        .getByRole('button', { name: 'Whitelisted' })
+        .click()
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(0)).toContainText('Morgan')
+    await expect(
+        rows.nth(0).getByRole('img', { name: 'Whitelisted and banned' })
+    ).toBeVisible()
+    await expect(rows.nth(1)).toContainText('Zelda')
+    await expect(
+        page.getByRole('columnheader', { name: 'Expires at' })
+    ).toHaveCount(0)
+    await page
+        .getByRole('group', { name: 'Player view' })
+        .getByRole('button', { name: 'All' })
+        .click()
+    await expect(rows).toHaveCount(5)
+
     await page.getByRole('button', { name: 'Banned', exact: true }).click()
     await expect(rows).toHaveCount(3)
     await expect(
-        page.getByRole('columnheader', { name: 'Ban expires' })
+        page.getByRole('columnheader', { name: 'Expires at' })
     ).toBeVisible()
+    await expect(page.locator('thead th')).toHaveText([
+        'Status',
+        'Name',
+        'Last joined',
+        'Role',
+        'Expires at',
+        'Access',
+        'Actions',
+    ])
     await expect(rows.nth(1)).toContainText('Expired')
     await expect(rows.nth(2)).toContainText('Permanent')
     await page.getByRole('button', { name: 'Actions for Morgan' }).click()
@@ -294,12 +325,6 @@ test('players page searches, sorts and refreshes the roster', async ({
 
     await page.getByRole('button', { name: 'Sort by Role, ascending' }).click()
     await expect(rows.nth(0)).toContainText('Ada')
-
-    await page
-        .getByRole('button', { name: 'Sort by Access, ascending' })
-        .click()
-    await expect(rows.nth(0)).toContainText('Sam')
-    await expect(rows.nth(4)).toContainText('Morgan')
 
     await page.getByRole('button', { name: 'Sort by name, ascending' }).click()
     await expect(rows.nth(0)).toContainText('Ada')

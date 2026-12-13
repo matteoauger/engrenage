@@ -15,5 +15,10 @@ export function getBanRecordState(
 
     const expiry = Date.parse(untilDate)
     if (Number.isNaN(expiry)) return 'unknown'
+
+    const permanentThreshold = new Date(now)
+    permanentThreshold.setUTCFullYear(permanentThreshold.getUTCFullYear() + 100)
+    if (expiry > permanentThreshold.getTime()) return 'permanent'
+
     return expiry <= now ? 'expired' : 'active'
 }
