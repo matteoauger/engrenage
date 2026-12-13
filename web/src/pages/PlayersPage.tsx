@@ -1,9 +1,14 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import type { BanPreset } from '../api/types'
 import type { PlayerInfo } from '../api/types'
 import { Alert } from '../components/ui/Alert'
 import { PlayerDetailsDialog } from '../components/players/PlayerDetailsDialog'
+import {
+    PlayerModerationDialog,
+    type ModerationDialogAction,
+} from '../components/players/PlayerModerationDialog'
 import { PlayersTable } from '../components/players/PlayersTable'
 import { WhitelistManagementPanel } from '../components/players/WhitelistManagementPanel'
 import { Title } from '../components/ui/Title'
@@ -13,6 +18,8 @@ export function PlayersPage() {
     const { t } = useTranslation()
     const playersPage = usePlayersPage()
     const [detailsPlayer, setDetailsPlayer] = useState<PlayerInfo | null>(null)
+    const [moderationAction, setModerationAction] =
+        useState<ModerationDialogAction | null>(null)
 
     return (
         <div className="flex flex-col gap-5">
@@ -51,8 +58,28 @@ export function PlayersPage() {
                 onWhitelistChange={(player) =>
                     void playersPage.changePlayerWhitelist(player)
                 }
+                onKick={(player) =>
+                    setModerationAction({ kind: 'kick', player })
+                }
+                onBan={(player) => setModerationAction({ kind: 'ban', player })}
+                onUnban={(player) => void playersPage.unbanPlayer(player)}
             />
 
+            <PlayerModerationDialog
+                key={
+                    moderationAction
+                        ? `${moderationAction.kind}:${moderationAction.player.playerId}`
+                        : 'closed'
+                }
+                action={moderationAction}
+                onClose={() => setModerationAction(null)}
+                onKick={(player, reason) =>
+                    void playersPage.kickPlayer(player, reason)
+                }
+                onBan={(player, preset: BanPreset, reason) =>
+                    void playersPage.banPlayer(player, preset, reason)
+                }
+            />
             <PlayerDetailsDialog
                 player={detailsPlayer}
                 onClose={() => setDetailsPlayer(null)}

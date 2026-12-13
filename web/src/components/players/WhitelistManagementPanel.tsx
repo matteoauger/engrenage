@@ -11,7 +11,7 @@ import {
     getUnlistedPlayerSuggestions,
     isWhitelistNameDuplicate,
 } from '../../lib/playerWhitelist'
-import type { WhitelistActionKind } from '../../lib/playerWhitelist'
+import type { PlayerActionKind } from '../../lib/playerActions'
 
 export function WhitelistManagementPanel({
     players,
@@ -26,7 +26,7 @@ export function WhitelistManagementPanel({
     whitelistEnabled: boolean | null
     canManage: boolean
     serverAvailable: boolean
-    pendingAction: WhitelistActionKind | null
+    pendingAction: PlayerActionKind | null
     onAddPlayer: (name: string) => Promise<boolean>
     onSetWhitelistEnabled: (enabled: boolean) => void
 }) {

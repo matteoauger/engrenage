@@ -57,9 +57,12 @@ export interface PlayersResponse {
     whitelistEnabled: boolean | null
 }
 
-export interface WhitelistCommandResponse {
+export interface PlayerCommandResponse {
     accepted: true
 }
+
+export type BanPreset =
+    'one_hour' | 'one_day' | 'seven_days' | 'thirty_days' | 'permanent'
 
 export type PlayerOnlineStatus = 'unknown' | 'online' | 'offline'
 export type PlayerListStatus = 'listed' | 'not_listed'

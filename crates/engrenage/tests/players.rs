@@ -506,6 +506,199 @@ async fn whitelist_mode_endpoint_should_dispatch_the_requested_mode() {
     wait_for_command_ack(&app, "/whitelist off").await;
 }
 
+#[tokio::test]
+async fn kick_endpoint_should_require_an_online_player_and_dispatch_reason() {
+    let server = ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    let player_dir = app.data_dir.join("server_data").join("Playerdata");
+    std::fs::create_dir_all(&player_dir).expect("create player-data directory");
+    std::fs::write(
+        player_dir.join("playerdata.json"),
+        r#"[{"PlayerUID":"uid-known","LastKnownPlayername":"Known Player"}]"#,
+    )
+    .expect("write player roster");
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/players/uid-known/kick",
+        Some(json!({"reason": "Repeated griefing"}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::CONFLICT);
+
+    assign_version(&app, &cookie, "1.22.7").await;
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    app.state
+        .services
+        .server
+        .console_write("/fixture-join-spaced\n")
+        .await
+        .expect("emit player join event");
+    wait_for_player_status(&app, &cookie, "online").await;
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/players/uid-known/kick",
+        Some(json!({"reason": "Repeated griefing"}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+    wait_for_command_ack(&app, "/kick Known Player Repeated griefing").await;
+}
+
+#[tokio::test]
+async fn timed_ban_endpoint_should_dispatch_the_selected_preset_and_reason() {
+    let server = ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    let player_dir = app.data_dir.join("server_data").join("Playerdata");
+    std::fs::create_dir_all(&player_dir).expect("create player-data directory");
+    std::fs::write(
+        player_dir.join("playerdata.json"),
+        r#"[{"PlayerUID":"uid-known","LastKnownPlayername":"Known Player"}]"#,
+    )
+    .expect("write player roster");
+    assign_version(&app, &cookie, "1.22.7").await;
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/players/uid-known/ban",
+        Some(json!({"preset": "one_day"}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/players/uid-known/ban",
+        Some(json!({"preset": "one_day", "reason": "Repeated griefing"}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+    wait_for_command_ack(&app, "/ban Known Player 1 day Repeated griefing").await;
+}
+
+#[tokio::test]
+async fn permanent_ban_endpoint_should_dispatch_hardban_without_a_reason() {
+    let server = ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    let player_dir = app.data_dir.join("server_data").join("Playerdata");
+    std::fs::create_dir_all(&player_dir).expect("create player-data directory");
+    std::fs::write(
+        player_dir.join("playerdata.json"),
+        r#"[{"PlayerUID":"uid-known","LastKnownPlayername":"Known Player"}]"#,
+    )
+    .expect("write player roster");
+    assign_version(&app, &cookie, "1.22.7").await;
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/players/uid-known/ban",
+        Some(json!({"preset": "permanent"}).to_string()),
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+    wait_for_command_ack(&app, "/hardban Known Player").await;
+}
+
+#[tokio::test]
+async fn unban_endpoint_should_resolve_player_id_and_dispatch_command() {
+    let server = ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![FIXTURE.to_owned()]),
+        ..ServerConfig::default()
+    };
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await;
+    let player_dir = app.data_dir.join("server_data").join("Playerdata");
+    std::fs::create_dir_all(&player_dir).expect("create player-data directory");
+    std::fs::write(
+        player_dir.join("playerdata.json"),
+        r#"[{"PlayerUID":"uid-known","LastKnownPlayername":"Known Player"}]"#,
+    )
+    .expect("write player roster");
+    std::fs::write(
+        player_dir.join("playersbanned.json"),
+        r#"[{"PlayerUID":"uid-known","PlayerName":"Old Player Name"}]"#,
+    )
+    .expect("write ban snapshot");
+    assign_version(&app, &cookie, "1.22.7").await;
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+
+    let response = send(
+        app.router.clone(),
+        "DELETE",
+        "/api/players/uid-known/ban",
+        None,
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::ACCEPTED);
+    wait_for_command_ack(&app, "/unban Known Player").await;
+}
+
 async fn wait_for_player_status(app: &common::TestApp, cookie: &str, expected: &str) {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {

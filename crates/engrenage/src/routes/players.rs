@@ -8,7 +8,9 @@ use axum::{
 use bridge::presence::PresenceSnapshot;
 use gameserver::{
     ServerStatus,
-    players::{ListStatus, OnlineStatus, PlayerCommand, PlayerInfo},
+    players::{
+        BanDuration, BanUnit, ListStatus, OnlineStatus, PlayerCommand, PlayerInfo, PlayerSnapshot,
+    },
 };
 use serde::{Deserialize, Serialize};
 
@@ -34,29 +36,38 @@ pub struct SetWhitelistMode {
     enabled: bool,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KickPlayerRequest {
+    reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BanPreset {
+    OneHour,
+    OneDay,
+    SevenDays,
+    ThirtyDays,
+    Permanent,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BanPlayerRequest {
+    preset: BanPreset,
+    reason: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
-pub struct WhitelistCommandAccepted {
+pub struct PlayerCommandAccepted {
     accepted: bool,
 }
 
 /// `GET /api/players` — merge known players with whitelist and ban records.
 pub async fn list(State(state): State<AppState>) -> Result<Json<PlayersResponse>, AppError> {
-    let mut snapshot = state.services.server.player_snapshot().await?;
+    let snapshot = player_snapshot_with_presence(&state).await?;
     let whitelist_enabled = state.services.server.whitelist_enabled().await;
-    let server_status = match state.services.server.status() {
-        Ok(status) => status,
-        Err(error) => {
-            tracing::warn!(error = %error, "could not read server status for player presence");
-            ServerStatus::Unknown
-        }
-    };
-    let presence = state
-        .services
-        .session
-        .current()
-        .map(|session| session.console().presence_snapshot());
-
-    apply_presence(&mut snapshot.players, &server_status, presence.as_ref());
 
     Ok(Json(PlayersResponse {
         players: snapshot.players,
@@ -64,11 +75,127 @@ pub async fn list(State(state): State<AppState>) -> Result<Json<PlayersResponse>
     }))
 }
 
+/// `POST /api/players/{player_id}/kick` — kick an online player.
+pub async fn kick_player(
+    State(state): State<AppState>,
+    Path(player_id): Path<String>,
+    Json(request): Json<KickPlayerRequest>,
+) -> Result<(StatusCode, Json<PlayerCommandAccepted>), AppError> {
+    let snapshot = player_snapshot_with_presence(&state).await?;
+    let player = player_by_id(&snapshot, &player_id)?;
+    if player.online_status != OnlineStatus::Online {
+        return Err(AppError::Conflict(
+            ErrorCode::Conflict,
+            "player is not online".to_owned(),
+        ));
+    }
+
+    state
+        .services
+        .server
+        .dispatch_player_command(PlayerCommand::Kick {
+            player_name: command_player_name(player)?.to_owned(),
+            reason: request.reason,
+        })
+        .await
+        .map_err(AppError::from)?;
+
+    Ok(accepted_command())
+}
+
+/// `POST /api/players/{player_id}/ban` — apply a timed or permanent ban.
+pub async fn ban_player(
+    State(state): State<AppState>,
+    Path(player_id): Path<String>,
+    Json(request): Json<BanPlayerRequest>,
+) -> Result<(StatusCode, Json<PlayerCommandAccepted>), AppError> {
+    let snapshot = state.services.server.player_snapshot().await?;
+    let player = player_by_id(&snapshot, &player_id)?;
+    if player.ban_status == ListStatus::Listed {
+        return Err(AppError::Conflict(
+            ErrorCode::Conflict,
+            "player already has a ban record".to_owned(),
+        ));
+    }
+
+    let player_name = command_player_name(player)?.to_owned();
+    let command = match request.preset {
+        BanPreset::Permanent => {
+            if request
+                .reason
+                .as_deref()
+                .is_some_and(|reason| !reason.trim().is_empty())
+            {
+                return Err(AppError::BadRequest(
+                    ErrorCode::BadRequest,
+                    "permanent bans do not support a reason".to_owned(),
+                ));
+            }
+            PlayerCommand::PermanentBan { player_name }
+        }
+        BanPreset::OneHour => PlayerCommand::TimedBan {
+            player_name,
+            duration: BanDuration::new(1, BanUnit::Hour).map_err(AppError::from)?,
+            reason: required_ban_reason(request.reason)?,
+        },
+        BanPreset::OneDay => PlayerCommand::TimedBan {
+            player_name,
+            duration: BanDuration::new(1, BanUnit::Day).map_err(AppError::from)?,
+            reason: required_ban_reason(request.reason)?,
+        },
+        BanPreset::SevenDays => PlayerCommand::TimedBan {
+            player_name,
+            duration: BanDuration::new(7, BanUnit::Day).map_err(AppError::from)?,
+            reason: required_ban_reason(request.reason)?,
+        },
+        BanPreset::ThirtyDays => PlayerCommand::TimedBan {
+            player_name,
+            duration: BanDuration::new(30, BanUnit::Day).map_err(AppError::from)?,
+            reason: required_ban_reason(request.reason)?,
+        },
+    };
+
+    state
+        .services
+        .server
+        .dispatch_player_command(command)
+        .await
+        .map_err(AppError::from)?;
+
+    Ok(accepted_command())
+}
+
+/// `DELETE /api/players/{player_id}/ban` — remove any recorded ban.
+pub async fn unban_player(
+    State(state): State<AppState>,
+    Path(player_id): Path<String>,
+) -> Result<(StatusCode, Json<PlayerCommandAccepted>), AppError> {
+    let snapshot = state.services.server.player_snapshot().await?;
+    let player = player_by_id(&snapshot, &player_id)?;
+    if player.ban_status != ListStatus::Listed {
+        return Err(AppError::Conflict(
+            ErrorCode::Conflict,
+            "player has no ban record".to_owned(),
+        ));
+    }
+
+    state
+        .services
+        .server
+        .dispatch_player_command(PlayerCommand::Unban {
+            player_name: command_player_name(player)?.to_owned(),
+        })
+        .await
+        .map_err(AppError::from)?;
+
+    Ok(accepted_command())
+}
+
 /// `POST /api/players/whitelist` — send a typed add command to the server.
 pub async fn add_whitelist_player(
     State(state): State<AppState>,
     Json(request): Json<AddWhitelistPlayer>,
-) -> Result<(StatusCode, Json<WhitelistCommandAccepted>), AppError> {
+) -> Result<(StatusCode, Json<PlayerCommandAccepted>), AppError> {
     let requested_name = request.player_name.trim();
     if requested_name.is_empty() || requested_name.chars().any(char::is_control) {
         return Err(AppError::BadRequest(
@@ -119,7 +246,7 @@ pub async fn add_whitelist_player(
 pub async fn remove_whitelist_player(
     State(state): State<AppState>,
     Path(player_id): Path<String>,
-) -> Result<(StatusCode, Json<WhitelistCommandAccepted>), AppError> {
+) -> Result<(StatusCode, Json<PlayerCommandAccepted>), AppError> {
     let snapshot = state.services.server.player_snapshot().await?;
     let Some(player) = snapshot
         .players
@@ -167,7 +294,7 @@ pub async fn remove_whitelist_player(
 pub async fn set_whitelist_mode(
     State(state): State<AppState>,
     Json(request): Json<SetWhitelistMode>,
-) -> Result<(StatusCode, Json<WhitelistCommandAccepted>), AppError> {
+) -> Result<(StatusCode, Json<PlayerCommandAccepted>), AppError> {
     state
         .services
         .server
@@ -180,11 +307,78 @@ pub async fn set_whitelist_mode(
     Ok(accepted_command())
 }
 
-fn accepted_command() -> (StatusCode, Json<WhitelistCommandAccepted>) {
+fn accepted_command() -> (StatusCode, Json<PlayerCommandAccepted>) {
     (
         StatusCode::ACCEPTED,
-        Json(WhitelistCommandAccepted { accepted: true }),
+        Json(PlayerCommandAccepted { accepted: true }),
     )
+}
+
+async fn player_snapshot_with_presence(state: &AppState) -> Result<PlayerSnapshot, AppError> {
+    let mut snapshot = state.services.server.player_snapshot().await?;
+    let server_status = match state.services.server.status() {
+        Ok(status) => status,
+        Err(error) => {
+            tracing::warn!(error = %error, "could not read server status for player presence");
+            ServerStatus::Unknown
+        }
+    };
+    let presence = state
+        .services
+        .session
+        .current()
+        .map(|session| session.console().presence_snapshot());
+
+    apply_presence(&mut snapshot.players, &server_status, presence.as_ref());
+    Ok(snapshot)
+}
+
+fn player_by_id<'a>(
+    snapshot: &'a PlayerSnapshot,
+    player_id: &str,
+) -> Result<&'a PlayerInfo, AppError> {
+    snapshot
+        .players
+        .iter()
+        .find(|player| player.player_id == player_id)
+        .ok_or_else(|| AppError::NotFound("player was not found".to_owned()))
+}
+
+fn command_player_name(player: &PlayerInfo) -> Result<&str, AppError> {
+    player
+        .name
+        .as_deref()
+        .or_else(|| {
+            player
+                .whitelist_entry
+                .as_ref()
+                .and_then(|entry| entry.player_name.as_deref())
+        })
+        .or_else(|| {
+            player
+                .ban_entry
+                .as_ref()
+                .and_then(|entry| entry.player_name.as_deref())
+        })
+        .filter(|name| !name.trim().is_empty())
+        .ok_or_else(|| {
+            AppError::Unavailable(
+                ErrorCode::PlayerDataUnavailable,
+                "player name is unavailable".to_owned(),
+            )
+        })
+}
+
+fn required_ban_reason(reason: Option<String>) -> Result<String, AppError> {
+    reason
+        .map(|reason| reason.trim().to_owned())
+        .filter(|reason| !reason.is_empty())
+        .ok_or_else(|| {
+            AppError::BadRequest(
+                ErrorCode::BadRequest,
+                "a reason is required for timed bans".to_owned(),
+            )
+        })
 }
 
 fn player_matches_name(player: &PlayerInfo, name: &str) -> bool {

@@ -1,7 +1,20 @@
+import { execSync } from 'node:child_process'
+import fs from 'node:fs'
+
 import { expect, test, type Page } from '@playwright/test'
 
 const BOOTSTRAP_PASSWORD = 'engrenage-e2e-password'
 const NEW_PASSWORD = 'changed-password-1'
+const DATA_DIR = '/tmp/engrenage-e2e-data'
+const VERSION = '1.22.7'
+
+function seedVersion(version: string) {
+    const db = `${DATA_DIR}/engrenage.db`
+    execSync(
+        `sqlite3 '${db}' "INSERT OR IGNORE INTO game_versions (name, channel, source, discovered_at) VALUES ('${version}', 'stable', 'manual', 0);"`
+    )
+    fs.mkdirSync(`${DATA_DIR}/runners/${version}`, { recursive: true })
+}
 
 /**
  * Mobile-nav e2e suite — the responsive shell at phone width.
@@ -160,7 +173,24 @@ test('players page searches, sorts and refreshes the roster', async ({
                         banStatus: 'listed',
                         banEntry: {
                             playerName: 'Morgan',
-                            untilDate: '2075-01-01T00:00:00Z',
+                            untilDate: null,
+                            reason: 'test',
+                            issuedByPlayerName: 'Console',
+                        },
+                    },
+                    {
+                        playerId: 'uid-expired',
+                        name: 'Expired Player',
+                        roleCode: 'suplayer',
+                        firstJoined: null,
+                        lastJoined: '11/27/2026 8:00 PM',
+                        onlineStatus: 'offline',
+                        whitelistStatus: 'not_listed',
+                        whitelistEntry: null,
+                        banStatus: 'listed',
+                        banEntry: {
+                            playerName: 'Expired Player',
+                            untilDate: '2000-01-01T00:00:00Z',
                             reason: 'test',
                             issuedByPlayerName: 'Console',
                         },
@@ -176,23 +206,30 @@ test('players page searches, sorts and refreshes the roster', async ({
     ).toBeVisible()
 
     const rows = page.locator('tbody tr')
-    await expect(rows).toHaveCount(4)
+    await expect(rows).toHaveCount(5)
     await expect(rows.nth(0)).toContainText('Ada')
-    await expect(rows.nth(1)).toContainText('Morgan')
-    await expect(rows.nth(2)).toContainText('Sam')
-    await expect(rows.nth(3)).toContainText('Zelda')
-    await expect(rows.nth(3).getByRole('img', { name: 'Online' })).toBeVisible()
+    await expect(rows.nth(1)).toContainText('Expired Player')
+    await expect(rows.nth(2)).toContainText('Morgan')
+    await expect(rows.nth(3)).toContainText('Sam')
+    await expect(rows.nth(4)).toContainText('Zelda')
+    await expect(rows.nth(4).getByRole('img', { name: 'Online' })).toBeVisible()
     await expect(rows.nth(0).getByRole('img', { name: 'Banned' })).toBeVisible()
+    await expect(rows.nth(0).locator('[title="Banned"]')).toBeVisible()
     await expect(
-        rows.nth(1).getByRole('img', { name: 'Whitelisted and banned' })
+        rows.nth(1).getByRole('img', { name: 'Expired ban' })
+    ).toBeVisible()
+    await expect(rows.nth(1).locator('[title="Expired ban"]')).toBeVisible()
+    await expect(rows.nth(4).locator('[title="Whitelisted"]')).toBeVisible()
+    await expect(
+        rows.nth(2).getByRole('img', { name: 'Whitelisted and banned' })
     ).toBeVisible()
     await expect(
-        rows.nth(2).getByRole('img', {
+        rows.nth(3).getByRole('img', {
             name: 'Neither whitelisted nor banned',
         })
     ).toBeVisible()
     await expect(
-        rows.nth(3).getByRole('img', { name: 'Whitelisted' })
+        rows.nth(4).getByRole('img', { name: 'Whitelisted' })
     ).toBeVisible()
     await expect(
         page.getByRole('columnheader', { name: 'Status' })
@@ -211,7 +248,7 @@ test('players page searches, sorts and refreshes the roster', async ({
         'Access',
         'Actions',
     ])
-    await expect(rows.nth(2)).toContainText('Never joined')
+    await expect(rows.nth(3)).toContainText('Never joined')
     await expect(
         page.getByRole('heading', { name: 'Whitelist', exact: true })
     ).toBeVisible()
@@ -221,14 +258,39 @@ test('players page searches, sorts and refreshes the roster', async ({
     await expect(
         page.getByRole('combobox', { name: 'Player name' })
     ).toBeVisible()
-    await expect(page.locator('datalist option')).toHaveCount(2)
+    await expect(page.locator('datalist option')).toHaveCount(3)
+
+    await page.getByRole('button', { name: 'Banned', exact: true }).click()
+    await expect(rows).toHaveCount(3)
+    await expect(
+        page.getByRole('columnheader', { name: 'Ban expires' })
+    ).toBeVisible()
+    await expect(rows.nth(1)).toContainText('Expired')
+    await expect(rows.nth(2)).toContainText('Permanent')
+    await page.getByRole('button', { name: 'Actions for Morgan' }).click()
+    const morganActions = page.getByRole('group', {
+        name: 'Actions for Morgan',
+    })
+    await expect(
+        morganActions.getByRole('button', { name: 'Unban' })
+    ).toBeDisabled()
+    await morganActions.getByRole('button', { name: 'Player details' }).click()
+    const morganDetails = page.getByRole('dialog', { name: 'Morgan' })
+    await expect(morganDetails).toContainText('Ban reason')
+    await expect(morganDetails).toContainText('Issued by')
+    await expect(morganDetails).toContainText('Console')
+    await morganDetails
+        .getByRole('button', { name: 'Close player details' })
+        .click()
+    await page.getByRole('button', { name: 'All', exact: true }).click()
+    await expect(rows).toHaveCount(5)
 
     await page
         .getByRole('button', { name: 'Sort by Last joined, ascending' })
         .click()
-    await expect(rows.nth(0)).toContainText('Morgan')
-    await expect(rows.nth(1)).toContainText('Ada')
-    await expect(rows.nth(3)).toContainText('Sam')
+    await expect(rows.nth(0)).toContainText('Expired Player')
+    await expect(rows.nth(1)).toContainText('Morgan')
+    await expect(rows.nth(4)).toContainText('Sam')
 
     await page.getByRole('button', { name: 'Sort by Role, ascending' }).click()
     await expect(rows.nth(0)).toContainText('Ada')
@@ -237,17 +299,21 @@ test('players page searches, sorts and refreshes the roster', async ({
         .getByRole('button', { name: 'Sort by Access, ascending' })
         .click()
     await expect(rows.nth(0)).toContainText('Sam')
-    await expect(rows.nth(3)).toContainText('Morgan')
+    await expect(rows.nth(4)).toContainText('Morgan')
 
     await page.getByRole('button', { name: 'Sort by name, ascending' }).click()
     await expect(rows.nth(0)).toContainText('Ada')
-    await expect(rows.nth(3)).toContainText('Zelda')
+    await expect(rows.nth(4)).toContainText('Zelda')
     await page.getByRole('button', { name: 'Sort by name, ascending' }).click()
     await expect(rows.nth(0)).toContainText('Zelda')
-    await expect(rows.nth(3)).toContainText('Ada')
+    await expect(rows.nth(4)).toContainText('Ada')
 
     await page.getByRole('button', { name: 'Actions for Zelda' }).click()
     const rowActions = page.getByRole('group', { name: 'Actions for Zelda' })
+    await expect(
+        rowActions.getByRole('button', { name: 'Kick' })
+    ).toBeDisabled()
+    await expect(rowActions.getByRole('button', { name: 'Ban' })).toBeDisabled()
     await expect(
         rowActions.getByRole('button', { name: 'Remove from whitelist' })
     ).toBeDisabled()
@@ -320,6 +386,188 @@ test('players page searches, sorts and refreshes the roster', async ({
     await expect
         .poll(() => playerRequests, { timeout: 5_000 })
         .toBeGreaterThan(1)
+})
+
+test('moderation confirms actions and toasts only after roster verification', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion(VERSION)
+
+    try {
+        const assignment = await page.request.put('/api/server/version', {
+            data: { version: VERSION },
+        })
+        expect(assignment.status()).toBe(200)
+        const start = await page.request.post('/api/server/start')
+        expect(start.status()).toBe(200)
+        await expect(page.getByText('running', { exact: true })).toBeVisible({
+            timeout: 10_000,
+        })
+
+        let roster: Array<Record<string, unknown>> = [
+            {
+                playerId: 'uid-online',
+                name: 'Online Player',
+                roleCode: 'suplayer',
+                firstJoined: null,
+                lastJoined: null,
+                onlineStatus: 'online',
+                whitelistStatus: 'not_listed',
+                whitelistEntry: null,
+                banStatus: 'not_listed',
+                banEntry: null,
+            },
+            {
+                playerId: 'uid-offline',
+                name: 'Offline Player',
+                roleCode: 'suplayer',
+                firstJoined: null,
+                lastJoined: null,
+                onlineStatus: 'offline',
+                whitelistStatus: 'not_listed',
+                whitelistEntry: null,
+                banStatus: 'not_listed',
+                banEntry: null,
+            },
+        ]
+
+        await page.route('**/api/players', async (route) => {
+            if (route.request().method() !== 'GET') {
+                await route.continue()
+                return
+            }
+            await route.fulfill({
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    players: roster,
+                    whitelistEnabled: true,
+                }),
+            })
+        })
+        await page.route('**/api/players/uid-online/kick', async (route) => {
+            expect(route.request().postDataJSON()).toEqual({
+                reason: 'Repeated griefing',
+            })
+            roster = roster.map((player) =>
+                player.playerId === 'uid-online'
+                    ? { ...player, onlineStatus: 'offline' }
+                    : player
+            )
+            await route.fulfill({
+                status: 202,
+                contentType: 'application/json',
+                body: JSON.stringify({ accepted: true }),
+            })
+        })
+        await page.route('**/api/players/uid-offline/ban', async (route) => {
+            if (route.request().method() === 'POST') {
+                expect(route.request().postDataJSON()).toEqual({
+                    preset: 'seven_days',
+                    reason: 'Repeated griefing',
+                })
+                roster = roster.map((player) =>
+                    player.playerId === 'uid-offline'
+                        ? {
+                              ...player,
+                              banStatus: 'listed',
+                              banEntry: {
+                                  playerName: 'Offline Player',
+                                  untilDate: '2000-01-01T00:00:00Z',
+                                  reason: 'Repeated griefing',
+                                  issuedByPlayerName: 'Console',
+                              },
+                          }
+                        : player
+                )
+                await route.fulfill({
+                    status: 202,
+                    contentType: 'application/json',
+                    body: JSON.stringify({ accepted: true }),
+                })
+                return
+            }
+
+            expect(route.request().method()).toBe('DELETE')
+            roster = roster.map((player) =>
+                player.playerId === 'uid-offline'
+                    ? { ...player, banStatus: 'not_listed', banEntry: null }
+                    : player
+            )
+            await route.fulfill({
+                status: 202,
+                contentType: 'application/json',
+                body: JSON.stringify({ accepted: true }),
+            })
+        })
+
+        await page.goto('/players')
+
+        await page
+            .getByRole('button', { name: 'Actions for Online Player' })
+            .click()
+        await page
+            .getByRole('group', { name: 'Actions for Online Player' })
+            .getByRole('button', { name: 'Kick' })
+            .click()
+        const kickDialog = page.getByRole('dialog', {
+            name: 'Kick Online Player?',
+        })
+        await kickDialog
+            .getByRole('textbox', { name: 'Reason (optional)' })
+            .fill('Repeated griefing')
+        await kickDialog.getByRole('button', { name: 'Kick player' }).click()
+        await expect(page.getByText('Online Player was kicked.')).toBeVisible()
+
+        await page
+            .getByRole('button', { name: 'Actions for Offline Player' })
+            .click()
+        await page
+            .getByRole('group', { name: 'Actions for Offline Player' })
+            .getByRole('button', { name: 'Ban' })
+            .click()
+        const banDialog = page.getByRole('dialog', {
+            name: 'Ban Offline Player?',
+        })
+        await banDialog.getByRole('button', { name: 'Ban duration' }).click()
+        await page.getByRole('option', { name: 'Permanent' }).click()
+        await expect(
+            banDialog.getByRole('textbox', { name: 'Reason (required)' })
+        ).toHaveCount(0)
+        await banDialog.getByRole('button', { name: 'Ban duration' }).click()
+        await page.getByRole('option', { name: '7 days' }).click()
+        await expect(
+            banDialog.getByRole('button', { name: 'Apply ban' })
+        ).toBeDisabled()
+        await banDialog
+            .getByRole('textbox', { name: 'Reason (required)' })
+            .fill('Repeated griefing')
+        await banDialog.getByRole('button', { name: 'Apply ban' }).click()
+        await expect(page.getByText('Offline Player was banned.')).toBeVisible()
+
+        await page
+            .getByRole('group', { name: 'Player view' })
+            .getByRole('button', { name: 'Banned' })
+            .click()
+        await expect(page.locator('tbody tr')).toHaveCount(1)
+        await expect(page.locator('tbody tr')).toContainText('Expired')
+        await expect(
+            page.locator('tbody tr').getByRole('img', { name: 'Expired ban' })
+        ).toBeVisible()
+        await page
+            .getByRole('button', { name: 'Actions for Offline Player' })
+            .click()
+        await page
+            .getByRole('group', { name: 'Actions for Offline Player' })
+            .getByRole('button', { name: 'Unban' })
+            .click()
+        await expect(
+            page.getByText('Ban removed for Offline Player.')
+        ).toBeVisible()
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+    } finally {
+        await page.request.post('/api/server/stop')
+    }
 })
 
 test('server controls stay in the header across app pages on phone width', async ({

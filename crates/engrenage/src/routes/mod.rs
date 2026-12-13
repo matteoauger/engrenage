@@ -64,6 +64,15 @@ pub fn build_router(state: AppState) -> Router {
                 .route(
                     "/whitelist/{player_id}",
                     axum::routing::delete(player_handlers::remove_whitelist_player),
+                )
+                .route(
+                    "/{player_id}/kick",
+                    axum::routing::post(player_handlers::kick_player),
+                )
+                .route(
+                    "/{player_id}/ban",
+                    axum::routing::post(player_handlers::ban_player)
+                        .delete(player_handlers::unban_player),
                 ),
         )
         .nest(

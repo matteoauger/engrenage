@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
 
 import { Button } from './ui/Button'
 import { Title } from './ui/Title'
@@ -19,6 +20,8 @@ export function ConfirmDialog({
     confirmLabel,
     cancelLabel,
     tone = 'default',
+    confirmDisabled = false,
+    children,
     onConfirm,
     onCancel,
 }: {
@@ -27,6 +30,8 @@ export function ConfirmDialog({
     body: string
     confirmLabel: string
     cancelLabel: string
+    children?: ReactNode
+    confirmDisabled?: boolean
     /** `danger` renders the confirm button in the destructive color. */
     tone?: 'default' | 'danger'
     onConfirm: () => void
@@ -97,6 +102,9 @@ export function ConfirmDialog({
                 >
                     {body}
                 </p>
+                {children && (
+                    <div className="mt-4 flex flex-col gap-3">{children}</div>
+                )}
                 <div className="mt-6 flex justify-end gap-2">
                     <Button
                         ref={cancelRef}
@@ -107,6 +115,7 @@ export function ConfirmDialog({
                     </Button>
                     <Button
                         variant={tone === 'danger' ? 'danger' : 'primary'}
+                        disabled={confirmDisabled}
                         onClick={onConfirm}
                     >
                         {confirmLabel}

@@ -1,7 +1,5 @@
 import type { PlayerInfo } from '../api/types'
 
-export type WhitelistActionKind = 'add' | 'remove' | 'mode'
-
 function normalizedName(name: string): string {
     return name.trim().toLocaleLowerCase()
 }

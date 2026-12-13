@@ -64,6 +64,28 @@ export function PlayerDetailsDialog({
                 </Button>
             </div>
             <dl className="grid gap-4 p-4 text-sm">
+                {player.banEntry && (
+                    <>
+                        <div>
+                            <dt className="text-xs font-medium text-text-muted">
+                                {t('players.moderation.banReason')}
+                            </dt>
+                            <dd className="mt-1 break-words">
+                                {player.banEntry.reason?.trim() ||
+                                    t('players.moderation.noReason')}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-xs font-medium text-text-muted">
+                                {t('players.moderation.issuedBy')}
+                            </dt>
+                            <dd className="mt-1 break-words">
+                                {player.banEntry.issuedByPlayerName?.trim() ||
+                                    t('players.unknownValue')}
+                            </dd>
+                        </div>
+                    </>
+                )}
                 <div>
                     <dt className="text-xs font-medium text-text-muted">
                         {t('players.playerId')}

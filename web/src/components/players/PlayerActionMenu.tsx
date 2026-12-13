@@ -12,12 +12,18 @@ export function PlayerActionMenu({
     player,
     onOpenDetails,
     onWhitelistChange,
+    onKick,
+    onBan,
+    onUnban,
     serverAvailable,
     actionPending,
 }: {
     player: PlayerInfo
     onOpenDetails: (player: PlayerInfo) => void
     onWhitelistChange: (player: PlayerInfo) => void
+    onKick: (player: PlayerInfo) => void
+    onBan: (player: PlayerInfo) => void
+    onUnban: (player: PlayerInfo) => void
     serverAvailable: boolean
     actionPending: boolean
 }) {
@@ -31,6 +37,8 @@ export function PlayerActionMenu({
     const menuId = useId()
     const name = playerName(player)
     const listed = player.whitelistStatus === 'listed'
+    const banned = player.banStatus === 'listed'
+    const online = player.onlineStatus === 'online'
     const targetName = whitelistTargetName(player)
 
     useEffect(() => {
@@ -104,7 +112,7 @@ export function PlayerActionMenu({
                     const rect = triggerRef.current?.getBoundingClientRect()
                     if (!rect) return
                     const menuWidth = 192
-                    const menuHeight = 88
+                    const menuHeight = 32 * (3 + Number(online)) + 8
                     const edgeGap = 8
                     const top =
                         rect.bottom + menuHeight + edgeGap > window.innerHeight
@@ -135,6 +143,47 @@ export function PlayerActionMenu({
                             left: menuPosition.left,
                         }}
                     >
+                        {online && (
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={
+                                    !serverAvailable ||
+                                    actionPending ||
+                                    !targetName
+                                }
+                                onClick={() => {
+                                    closeMenu()
+                                    onKick(player)
+                                }}
+                                className="justify-start"
+                            >
+                                {t('players.moderation.kick')}
+                            </Button>
+                        )}
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={
+                                !serverAvailable || actionPending || !targetName
+                            }
+                            onClick={() => {
+                                closeMenu()
+                                if (banned) onUnban(player)
+                                else onBan(player)
+                            }}
+                            className={
+                                banned
+                                    ? 'justify-start text-danger'
+                                    : 'justify-start'
+                            }
+                        >
+                            {t(
+                                banned
+                                    ? 'players.moderation.unban'
+                                    : 'players.moderation.ban'
+                            )}
+                        </Button>
                         <Button
                             variant="ghost"
                             size="sm"

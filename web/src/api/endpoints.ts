@@ -34,6 +34,10 @@ export const endpoints = {
         whitelistMode: '/api/players/whitelist/mode',
         whitelistPlayer: (playerId: string) =>
             `/api/players/whitelist/${encodeURIComponent(playerId)}`,
+        kickPlayer: (playerId: string) =>
+            `/api/players/${encodeURIComponent(playerId)}/kick`,
+        banPlayer: (playerId: string) =>
+            `/api/players/${encodeURIComponent(playerId)}/ban`,
     },
     settings: '/api/settings',
 } as const

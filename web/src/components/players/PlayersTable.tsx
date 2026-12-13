@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
     faArrowDownAZ,
     faArrowUpAZ,
     faBan,
-    faCheck,
+    faFileCircleCheck,
     faMagnifyingGlass,
 } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
@@ -21,10 +21,12 @@ import {
     compareNullableText,
     type SortDirection,
 } from '../../lib/playerSort'
+import { getBanRecordState } from '../../lib/playerBan'
 import { PlayerActionMenu } from './PlayerActionMenu'
 import { playerName } from './playerUtils'
 
 type SortColumn = 'name' | 'lastJoined' | 'role' | 'access'
+type PlayerView = 'all' | 'banned'
 
 function accessSortRank(player: PlayerInfo): number {
     const whitelisted = player.whitelistStatus === 'listed'
@@ -56,18 +58,40 @@ function PlayerPresence({ status }: { status: PlayerInfo['onlineStatus'] }) {
     )
 }
 
-function PlayerAccess({ player }: { player: PlayerInfo }) {
+function PlayerAccess({ player, now }: { player: PlayerInfo; now: number }) {
     const { t } = useTranslation()
     const whitelisted = player.whitelistStatus === 'listed'
-    const banned = player.banStatus === 'listed'
+    const banState = getBanRecordState(player, now)
+    const banned = banState !== 'not_banned'
+    const activeBan = banState === 'active' || banState === 'permanent'
     const accessibleLabel =
-        whitelisted && banned
+        whitelisted && activeBan
             ? t('players.access.both')
-            : whitelisted
-              ? t('players.whitelist.listed')
-              : banned
-                ? t('players.ban.listed')
-                : t('players.access.none')
+            : whitelisted && banState === 'expired'
+              ? t('players.access.whitelistedAndBanExpired')
+              : whitelisted && banState === 'unknown'
+                ? t('players.access.whitelistedAndBanUnknown')
+                : whitelisted
+                  ? t('players.whitelist.listed')
+                  : activeBan
+                    ? t('players.ban.listed')
+                    : banState === 'expired'
+                      ? t('players.access.expiredBan')
+                      : banState === 'unknown'
+                        ? t('players.access.unknownBan')
+                        : t('players.access.none')
+    const banIconTone =
+        banState === 'expired'
+            ? 'text-text-muted'
+            : banState === 'unknown'
+              ? 'text-warning'
+              : 'text-danger'
+    const banTooltip =
+        banState === 'expired'
+            ? t('players.access.expiredBan')
+            : banState === 'unknown'
+              ? t('players.access.unknownBan')
+              : t('players.ban.listed')
 
     return (
         <span
@@ -76,18 +100,22 @@ function PlayerAccess({ player }: { player: PlayerInfo }) {
             className="inline-flex min-h-4 min-w-4 items-center justify-center gap-1"
         >
             {whitelisted && (
-                <FontAwesomeIcon
-                    icon={faCheck}
-                    aria-hidden="true"
-                    className="text-success"
-                />
+                <span title={t('players.whitelist.listed')}>
+                    <FontAwesomeIcon
+                        icon={faFileCircleCheck}
+                        aria-hidden="true"
+                        className="text-success"
+                    />
+                </span>
             )}
             {banned && (
-                <FontAwesomeIcon
-                    icon={faBan}
-                    aria-hidden="true"
-                    className="text-danger"
-                />
+                <span title={banTooltip}>
+                    <FontAwesomeIcon
+                        icon={faBan}
+                        aria-hidden="true"
+                        className={banIconTone}
+                    />
+                </span>
             )}
         </span>
     )
@@ -103,6 +131,9 @@ export function PlayersTable({
     onRetry,
     onOpenDetails,
     onWhitelistChange,
+    onKick,
+    onBan,
+    onUnban,
 }: {
     players: PlayerInfo[]
     serverAvailable: boolean
@@ -113,13 +144,36 @@ export function PlayersTable({
     onRetry: () => void
     onOpenDetails: (player: PlayerInfo) => void
     onWhitelistChange: (player: PlayerInfo) => void
+    onKick: (player: PlayerInfo) => void
+    onBan: (player: PlayerInfo) => void
+    onUnban: (player: PlayerInfo) => void
 }) {
     const { t, i18n } = useTranslation()
     const [search, setSearch] = useState('')
+    const [view, setView] = useState<PlayerView>('all')
     const [sort, setSort] = useState<{
         column: SortColumn
         direction: SortDirection
     }>({ column: 'name', direction: 'ascending' })
+    const [now, setNow] = useState(() => Date.now())
+
+    useEffect(() => {
+        const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+        return () => window.clearInterval(timer)
+    }, [])
+
+    const dateFormatter = useMemo(
+        () =>
+            new Intl.DateTimeFormat(i18n.language, {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+            }),
+        [i18n.language]
+    )
+    const scopedPlayers =
+        view === 'banned'
+            ? players.filter((player) => player.banStatus === 'listed')
+            : players
 
     const visiblePlayers = useMemo(() => {
         const needle = search.trim().toLocaleLowerCase(i18n.language)
@@ -128,7 +182,7 @@ export function PlayersTable({
             numeric: true,
         })
         const filtered = needle
-            ? players.filter((player) =>
+            ? scopedPlayers.filter((player) =>
                   [
                       playerName(player),
                       player.playerId,
@@ -137,7 +191,7 @@ export function PlayersTable({
                       value.toLocaleLowerCase(i18n.language).includes(needle)
                   )
               )
-            : players
+            : scopedPlayers
 
         return [...filtered].sort((left, right) => {
             if (sort.column === 'lastJoined') {
@@ -167,7 +221,7 @@ export function PlayersTable({
             )
             return sort.direction === 'ascending' ? comparison : -comparison
         })
-    }, [i18n.language, players, search, sort])
+    }, [i18n.language, scopedPlayers, search, sort])
 
     function sortHeader(column: SortColumn, label: string) {
         const direction = sort.column === column ? sort.direction : 'ascending'
@@ -252,8 +306,61 @@ export function PlayersTable({
             header: sortHeader('access', t('players.access.header')),
             className: 'w-20 text-center',
             ariaSort: sort.column === 'access' ? sort.direction : 'none',
-            cell: (player) => <PlayerAccess player={player} />,
+            cell: (player) => <PlayerAccess player={player} now={now} />,
         },
+        ...(view === 'banned'
+            ? [
+                  {
+                      id: 'banExpires',
+                      header: t('players.moderation.expiresHeader'),
+                      className: 'min-w-40',
+                      cell: (player: PlayerInfo) => {
+                          const banState = getBanRecordState(player, now)
+                          const untilDate = player.banEntry?.untilDate?.trim()
+
+                          if (banState === 'permanent') {
+                              return (
+                                  <span className="text-xs text-text-muted">
+                                      {t('players.moderation.permanent')}
+                                  </span>
+                              )
+                          }
+                          if (banState === 'unknown') {
+                              return (
+                                  <span className="text-xs text-warning">
+                                      {t('players.moderation.expiryUnknown')}
+                                  </span>
+                              )
+                          }
+                          if (banState === 'active' || banState === 'expired') {
+                              const expiry = Date.parse(untilDate ?? '')
+                              const date = dateFormatter.format(
+                                  new Date(expiry)
+                              )
+                              return (
+                                  <span
+                                      className={`text-xs ${
+                                          banState === 'expired'
+                                              ? 'text-text-muted'
+                                              : 'text-text'
+                                      }`}
+                                  >
+                                      {banState === 'expired'
+                                          ? t('players.moderation.expiredAt', {
+                                                date,
+                                            })
+                                          : date}
+                                  </span>
+                              )
+                          }
+
+                          return (
+                              <span className="text-xs text-text-muted">—</span>
+                          )
+                      },
+                  },
+              ]
+            : []),
         {
             id: 'more',
             header: t('players.actions'),
@@ -263,6 +370,9 @@ export function PlayersTable({
                     player={player}
                     onOpenDetails={onOpenDetails}
                     onWhitelistChange={onWhitelistChange}
+                    onKick={onKick}
+                    onBan={onBan}
+                    onUnban={onUnban}
                     serverAvailable={serverAvailable}
                     actionPending={actionPending}
                 />
@@ -276,17 +386,45 @@ export function PlayersTable({
             className="overflow-hidden rounded-lg border bg-surface"
         >
             <div className="flex flex-col gap-3 border-b p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
-                <div className="flex items-baseline gap-2">
-                    <Title level="h2" className="text-sm font-semibold">
-                        {t('players.allPlayers')}
-                    </Title>
-                    {!initialLoading && !initialError && (
-                        <span className="text-xs text-text-muted">
-                            {t('players.playerCount', {
-                                count: visiblePlayers.length,
-                            })}
-                        </span>
-                    )}
+                <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-baseline gap-2">
+                        <Title level="h2" className="text-sm font-semibold">
+                            {t(
+                                view === 'banned'
+                                    ? 'players.bannedPlayers'
+                                    : 'players.allPlayers'
+                            )}
+                        </Title>
+                        {!initialLoading && !initialError && (
+                            <span className="text-xs text-text-muted">
+                                {t('players.playerCount', {
+                                    count: visiblePlayers.length,
+                                })}
+                            </span>
+                        )}
+                    </div>
+                    <div
+                        role="group"
+                        aria-label={t('players.viewFilterLabel')}
+                        className="flex items-center gap-1"
+                    >
+                        <Button
+                            variant={view === 'all' ? 'secondary' : 'ghost'}
+                            size="sm"
+                            aria-pressed={view === 'all'}
+                            onClick={() => setView('all')}
+                        >
+                            {t('players.viewAll')}
+                        </Button>
+                        <Button
+                            variant={view === 'banned' ? 'secondary' : 'ghost'}
+                            size="sm"
+                            aria-pressed={view === 'banned'}
+                            onClick={() => setView('banned')}
+                        >
+                            {t('players.viewBanned')}
+                        </Button>
+                    </div>
                 </div>
                 <div className="relative w-full sm:max-w-xs">
                     <FontAwesomeIcon
@@ -341,12 +479,20 @@ export function PlayersTable({
                             <p className="text-sm font-medium">
                                 {search
                                     ? t('players.noSearchResults')
-                                    : t('players.noPlayers')}
+                                    : t(
+                                          view === 'banned'
+                                              ? 'players.noBannedPlayers'
+                                              : 'players.noPlayers'
+                                      )}
                             </p>
                             <p className="mt-1 max-w-sm text-xs text-text-muted">
                                 {search
                                     ? t('players.noSearchResultsHint')
-                                    : t('players.noPlayersHint')}
+                                    : t(
+                                          view === 'banned'
+                                              ? 'players.noBannedPlayersHint'
+                                              : 'players.noPlayersHint'
+                                      )}
                             </p>
                         </div>
                     }

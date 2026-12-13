@@ -31,7 +31,7 @@ pub enum PlayerCommand {
     TimedBan {
         player_name: String,
         duration: BanDuration,
-        reason: Option<String>,
+        reason: String,
     },
     PermanentBan {
         player_name: String,
@@ -94,7 +94,7 @@ pub enum PlayerCommandError {
     InvalidPlayerName,
     #[error("role code is empty or contains unsupported characters")]
     InvalidRoleCode,
-    #[error("reason contains unsupported control characters")]
+    #[error("reason is empty or contains unsupported control characters")]
     InvalidReason,
     #[error("ban duration must be greater than zero")]
     InvalidDuration,
@@ -109,16 +109,10 @@ impl PlayerCommand {
     pub fn to_line(&self) -> Result<String, PlayerCommandError> {
         let line = match self {
             Self::WhitelistAdd { player_name } => {
-                format!(
-                    "/whitelist add {}",
-                    format_whitelist_player_name(player_name)?
-                )
+                format!("/whitelist add {}", format_player_name(player_name)?)
             }
             Self::WhitelistRemove { player_name } => {
-                format!(
-                    "/whitelist remove {}",
-                    format_whitelist_player_name(player_name)?
-                )
+                format!("/whitelist remove {}", format_player_name(player_name)?)
             }
             Self::WhitelistEnabled { enabled } => {
                 format!("/whitelist {}", if *enabled { "on" } else { "off" })
@@ -155,7 +149,7 @@ impl PlayerCommand {
                     duration.amount(),
                     duration.unit().as_str()
                 );
-                append_reason(&mut line, reason.as_deref())?;
+                append_required_reason(&mut line, reason)?;
                 line
             }
             Self::PermanentBan { player_name } => {
@@ -177,15 +171,9 @@ impl PlayerCommand {
     }
 }
 
-fn format_player_name(player_name: &str) -> Result<String, PlayerCommandError> {
-    let player_name = validate_player_name(player_name)?;
-    let escaped = player_name.replace('\\', "\\\\").replace('"', "\\\"");
-    Ok(format!("\"{escaped}\""))
-}
-
-/// Vintage Story's whitelist parser treats quotes as part of the player name,
-/// so whitelist selectors must be sent as raw, validated text.
-fn format_whitelist_player_name(player_name: &str) -> Result<&str, PlayerCommandError> {
+/// Vintage Story's player argument parser treats quotes as part of the name,
+/// so player selectors must be sent as raw, validated text.
+fn format_player_name(player_name: &str) -> Result<&str, PlayerCommandError> {
     validate_player_name(player_name)
 }
 
@@ -214,6 +202,16 @@ fn append_reason(line: &mut String, reason: Option<&str>) -> Result<(), PlayerCo
         return Ok(());
     };
     if reason.chars().any(char::is_control) {
+        return Err(PlayerCommandError::InvalidReason);
+    }
+    line.push(' ');
+    line.push_str(reason);
+    Ok(())
+}
+
+fn append_required_reason(line: &mut String, reason: &str) -> Result<(), PlayerCommandError> {
+    let reason = reason.trim();
+    if reason.is_empty() || reason.chars().any(char::is_control) {
         return Err(PlayerCommandError::InvalidReason);
     }
     line.push(' ');
@@ -268,7 +266,7 @@ mod tests {
             }
             .to_line()
             .expect("valid command"),
-            "/kick \"Player One\" Repeated griefing"
+            "/kick Player One Repeated griefing"
         );
     }
 
@@ -302,12 +300,26 @@ mod tests {
             PlayerCommand::TimedBan {
                 player_name: "Player".to_owned(),
                 duration,
-                reason: None,
+                reason: "Griefing".to_owned(),
             }
             .to_line()
             .expect("valid command"),
-            "/ban \"Player\" 7 day"
+            "/ban Player 7 day Griefing"
         );
+    }
+
+    #[test]
+    fn timed_ban_should_reject_a_missing_reason() {
+        let duration = BanDuration::new(1, BanUnit::Hour).expect("positive duration");
+        assert!(matches!(
+            PlayerCommand::TimedBan {
+                player_name: "Player".to_owned(),
+                duration,
+                reason: "  ".to_owned(),
+            }
+            .to_line(),
+            Err(PlayerCommandError::InvalidReason)
+        ));
     }
 
     #[test]

@@ -6,22 +6,23 @@ import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
 import { localizeKnownApiError } from '../api/errors'
 import { endpoints } from '../api/endpoints'
 import type {
+    BanPreset,
+    PlayerCommandResponse,
     PlayerInfo,
     PlayersResponse,
-    WhitelistCommandResponse,
 } from '../api/types'
 import { useToast } from '../components/toast'
 import { useServerStatusWs } from './statusWs'
+import type { PlayerActionKind } from '../lib/playerActions'
 import {
     isWhitelistNameDuplicate,
     snapshotHasWhitelistName,
-    type WhitelistActionKind,
 } from '../lib/playerWhitelist'
 
 const EMPTY_PLAYERS: PlayerInfo[] = []
 const PLAYER_QUERY_KEY = ['players'] as const
-const WHITELIST_VERIFY_TIMEOUT_MS = 10_000
-const WHITELIST_VERIFY_INTERVAL_MS = 500
+const PLAYER_VERIFY_TIMEOUT_MS = 10_000
+const PLAYER_VERIFY_INTERVAL_MS = 500
 
 function whitelistTargetName(player: PlayerInfo): string | null {
     return (
@@ -29,13 +30,13 @@ function whitelistTargetName(player: PlayerInfo): string | null {
     )
 }
 
-class WhitelistVerificationError extends Error {}
+class PlayerVerificationError extends Error {}
 
-async function waitForWhitelistSnapshot(
+async function waitForPlayerSnapshot(
     queryClient: ReturnType<typeof useQueryClient>,
     isConfirmed: (response: PlayersResponse) => boolean
 ): Promise<void> {
-    const deadline = Date.now() + WHITELIST_VERIFY_TIMEOUT_MS
+    const deadline = Date.now() + PLAYER_VERIFY_TIMEOUT_MS
 
     while (Date.now() < deadline) {
         try {
@@ -53,11 +54,11 @@ async function waitForWhitelistSnapshot(
         }
 
         await new Promise((resolve) =>
-            window.setTimeout(resolve, WHITELIST_VERIFY_INTERVAL_MS)
+            window.setTimeout(resolve, PLAYER_VERIFY_INTERVAL_MS)
         )
     }
 
-    throw new WhitelistVerificationError()
+    throw new PlayerVerificationError()
 }
 
 export function usePlayersPage() {
@@ -65,8 +66,9 @@ export function usePlayersPage() {
     const { push } = useToast()
     const queryClient = useQueryClient()
     const statusWs = useServerStatusWs()
-    const [pendingAction, setPendingAction] =
-        useState<WhitelistActionKind | null>(null)
+    const [pendingAction, setPendingAction] = useState<PlayerActionKind | null>(
+        null
+    )
 
     const playersQuery = useQuery({
         queryKey: PLAYER_QUERY_KEY,
@@ -84,8 +86,8 @@ export function usePlayersPage() {
     const canManageWhitelist =
         serverAvailable && Boolean(playersQuery.data) && !actionPending
 
-    async function runWhitelistAction(
-        action: WhitelistActionKind,
+    async function runPlayerAction(
+        action: PlayerActionKind,
         sendCommand: () => Promise<unknown>,
         isConfirmed: (response: PlayersResponse) => boolean,
         successMessage: string
@@ -93,22 +95,22 @@ export function usePlayersPage() {
         if (!serverAvailable || actionPending) return false
 
         setPendingAction(action)
-        push({ variant: 'info', title: t('players.whitelist.pending') })
+        push({ variant: 'info', title: t('players.actionPending') })
         try {
             await sendCommand()
-            await waitForWhitelistSnapshot(queryClient, isConfirmed)
+            await waitForPlayerSnapshot(queryClient, isConfirmed)
             push({ variant: 'success', title: successMessage })
             return true
         } catch (error) {
-            if (error instanceof WhitelistVerificationError) {
+            if (error instanceof PlayerVerificationError) {
                 push({
                     variant: 'error',
-                    title: t('players.whitelist.verificationFailed'),
+                    title: t('players.actionVerificationFailed'),
                 })
             } else {
                 push({
                     variant: 'error',
-                    title: t('players.whitelist.actionFailed'),
+                    title: t('players.actionFailed'),
                     detail: localizeKnownApiError(t, error),
                 })
             }
@@ -124,10 +126,10 @@ export function usePlayersPage() {
             return false
         }
 
-        return runWhitelistAction(
+        return runPlayerAction(
             'add',
             () =>
-                apiPost<WhitelistCommandResponse>(endpoints.players.whitelist, {
+                apiPost<PlayerCommandResponse>(endpoints.players.whitelist, {
                     playerName: targetName,
                 }),
             (response) =>
@@ -142,10 +144,10 @@ export function usePlayersPage() {
         if (!targetName) return
 
         if (listed) {
-            await runWhitelistAction(
+            await runPlayerAction(
                 'remove',
                 () =>
-                    apiDelete<WhitelistCommandResponse>(
+                    apiDelete<PlayerCommandResponse>(
                         endpoints.players.whitelistPlayer(player.playerId)
                     ),
                 (response) =>
@@ -162,19 +164,87 @@ export function usePlayersPage() {
     }
 
     async function setWhitelistEnabled(enabled: boolean): Promise<void> {
-        await runWhitelistAction(
+        await runPlayerAction(
             'mode',
             () =>
-                apiPut<WhitelistCommandResponse>(
-                    endpoints.players.whitelistMode,
-                    { enabled }
-                ),
+                apiPut<PlayerCommandResponse>(endpoints.players.whitelistMode, {
+                    enabled,
+                }),
             (response) => response.whitelistEnabled === enabled,
             t(
                 enabled
                     ? 'players.whitelist.enabledSuccess'
                     : 'players.whitelist.disabledSuccess'
             )
+        )
+    }
+
+    async function kickPlayer(
+        player: PlayerInfo,
+        reason?: string
+    ): Promise<void> {
+        const targetName = whitelistTargetName(player)
+        if (!targetName) return
+
+        await runPlayerAction(
+            'kick',
+            () =>
+                apiPost<PlayerCommandResponse>(
+                    endpoints.players.kickPlayer(player.playerId),
+                    { reason: reason?.trim() || null }
+                ),
+            (response) =>
+                response.players.some(
+                    (candidate) =>
+                        candidate.playerId === player.playerId &&
+                        candidate.onlineStatus === 'offline'
+                ),
+            t('players.moderation.kicked', { name: targetName })
+        )
+    }
+
+    async function banPlayer(
+        player: PlayerInfo,
+        preset: BanPreset,
+        reason?: string
+    ): Promise<void> {
+        const targetName = whitelistTargetName(player)
+        if (!targetName) return
+
+        await runPlayerAction(
+            'ban',
+            () =>
+                apiPost<PlayerCommandResponse>(
+                    endpoints.players.banPlayer(player.playerId),
+                    { preset, reason: reason?.trim() || null }
+                ),
+            (response) =>
+                response.players.some(
+                    (candidate) =>
+                        candidate.playerId === player.playerId &&
+                        candidate.banStatus === 'listed'
+                ),
+            t('players.moderation.banned', { name: targetName })
+        )
+    }
+
+    async function unbanPlayer(player: PlayerInfo): Promise<void> {
+        const targetName = whitelistTargetName(player)
+        if (!targetName) return
+
+        await runPlayerAction(
+            'unban',
+            () =>
+                apiDelete<PlayerCommandResponse>(
+                    endpoints.players.banPlayer(player.playerId)
+                ),
+            (response) =>
+                !response.players.some(
+                    (candidate) =>
+                        candidate.playerId === player.playerId &&
+                        candidate.banStatus === 'listed'
+                ),
+            t('players.moderation.unbanned', { name: targetName })
         )
     }
 
@@ -192,5 +262,8 @@ export function usePlayersPage() {
         addPlayerToWhitelist,
         changePlayerWhitelist,
         setWhitelistEnabled,
+        kickPlayer,
+        banPlayer,
+        unbanPlayer,
     }
 }

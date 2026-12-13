@@ -102,6 +102,7 @@ while true; do
   case "$line" in
     /stop) shutdown ;;
     /fixture-join) say "[Server Event] Known [::ffff:127.0.0.1]:4242 joins." ;;
+    /fixture-join-spaced) say "[Server Event] Known Player [::ffff:127.0.0.1]:4242 joins." ;;
     /fixture-leave) say "[Server Event] Player Known left." ;;
     /fixture-malformed) say "[Server Event] Player event joins." ;;
     *) say "ack: $line" ;;
