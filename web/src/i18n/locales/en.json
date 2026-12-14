@@ -355,6 +355,9 @@
         "startupWarning": "Startup is taking longer than expected. The process is alive but has not reported readiness.",
         "notRunning": "Server not running",
         "notRunningHint": "Start the server from the dashboard to use the console.",
+        "commandLabel": "Command",
+        "commandPlaceholder": "Enter a server command",
+        "send": "Send",
         "errorToast": "Console error"
     }
 }

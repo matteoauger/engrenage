@@ -355,6 +355,9 @@
         "startupWarning": "Het opstarten duurt langer dan verwacht. Het proces is actief, maar de gereedheid is niet bevestigd.",
         "notRunning": "Server draait niet",
         "notRunningHint": "Start de server vanaf het dashboard om de console te gebruiken.",
+        "commandLabel": "Opdracht",
+        "commandPlaceholder": "Voer een serveropdracht in",
+        "send": "Verzenden",
         "errorToast": "Consolefout"
     }
 }

@@ -7,6 +7,9 @@ import { endpoints } from '../api/endpoints'
 import type { SettingsResponse } from '../api/types'
 import { useToast } from '../components/toast'
 import { ConsoleTerminal } from '../components/console/ConsoleTerminal'
+import { Button } from '../components/ui/Button'
+import { Form } from '../components/ui/form/Form'
+import { TextField } from '../components/ui/form/TextField'
 import { Title } from '../components/ui/Title'
 import type { ConsoleTerminalHandle } from '../components/console/ConsoleTerminal'
 import { useServerStatusWs } from '../hooks/statusWs'
@@ -16,8 +19,8 @@ import type { SessionState } from '../api/ws-types'
 /**
  * The interactive server console: xterm over the console WebSocket. The
  * terminal receives the session's history replay on every (re)connect and
- * live output afterwards; input lines go to the server's stdin with the
- * local line editor owning echo and editing.
+ * live output afterwards; a separate command field sends lines to the
+ * server's stdin.
  */
 export function ConsolePage() {
     const { t } = useTranslation()
@@ -25,6 +28,7 @@ export function ConsolePage() {
     const statusWs = useServerStatusWs()
     const termRef = useRef<ConsoleTerminalHandle>(null)
     const [session, setSession] = useState<SessionState | null>(null)
+    const [command, setCommand] = useState('')
     const settingsQuery = useQuery({
         queryKey: ['settings'],
         queryFn: () => apiGet<SettingsResponse>(endpoints.settings),
@@ -55,9 +59,15 @@ export function ConsolePage() {
         },
     })
 
-    // The line editor owns echo/editing; this side only adds the framing
-    // newline the server's stdin expects.
-    const handleLine = (line: string) => ws.send(line + '\n')
+    const canSend = ws.connected && session === 'started'
+
+    function handleCommandSubmit() {
+        if (!canSend || command.trim() === '') return
+
+        termRef.current?.echoInput(command)
+        ws.send(command + '\n')
+        setCommand('')
+    }
 
     return (
         <div className="flex h-full min-h-0 flex-col">
@@ -121,7 +131,6 @@ export function ConsolePage() {
                 <div className="relative min-h-0 flex-1">
                     <ConsoleTerminal
                         ref={termRef}
-                        onLine={handleLine}
                         palette={
                             settingsQuery.data?.consolePalette ?? 'default'
                         }
@@ -137,6 +146,30 @@ export function ConsolePage() {
                         </div>
                     )}
                 </div>
+                <Form onSubmit={handleCommandSubmit} className="mt-3 shrink-0">
+                    <div className="flex min-w-0 items-end gap-2">
+                        <div className="min-w-0 flex-1">
+                            <TextField
+                                aria-label={t('console.commandLabel')}
+                                placeholder={t('console.commandPlaceholder')}
+                                value={command}
+                                onChange={(event) =>
+                                    setCommand(event.target.value)
+                                }
+                                disabled={!canSend}
+                                autoComplete="off"
+                                className="w-full"
+                            />
+                        </div>
+                        <Button
+                            type="submit"
+                            variant="primary"
+                            disabled={!canSend || command.trim() === ''}
+                        >
+                            {t('console.send')}
+                        </Button>
+                    </div>
+                </Form>
             </div>
         </div>
     )

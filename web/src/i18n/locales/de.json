@@ -355,6 +355,9 @@
         "startupWarning": "Der Start dauert länger als erwartet. Der Prozess läuft, aber die Bereitschaft wurde noch nicht bestätigt.",
         "notRunning": "Server läuft nicht",
         "notRunningHint": "Starte den Server im Dashboard, um die Konsole zu nutzen.",
+        "commandLabel": "Befehl",
+        "commandPlaceholder": "Serverbefehl eingeben",
+        "send": "Senden",
         "errorToast": "Konsolenfehler"
     }
 }

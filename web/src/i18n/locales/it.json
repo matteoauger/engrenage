@@ -355,6 +355,9 @@
         "startupWarning": "L’avvio sta richiedendo più tempo del previsto. Il processo è attivo, ma la disponibilità non è stata confermata.",
         "notRunning": "Server non avviato",
         "notRunningHint": "Avvia il server dalla dashboard per usare la console.",
+        "commandLabel": "Comando",
+        "commandPlaceholder": "Inserisci un comando del server",
+        "send": "Invia",
         "errorToast": "Errore della console"
     }
 }

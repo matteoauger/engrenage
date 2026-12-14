@@ -355,6 +355,9 @@
         "startupWarning": "El inicio está tardando más de lo esperado. El proceso sigue activo, pero no se ha confirmado que esté listo.",
         "notRunning": "Servidor no iniciado",
         "notRunningHint": "Inicia el servidor desde el panel para usar la consola.",
+        "commandLabel": "Comando",
+        "commandPlaceholder": "Introduce un comando del servidor",
+        "send": "Enviar",
         "errorToast": "Error de la consola"
     }
 }

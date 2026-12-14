@@ -355,6 +355,9 @@
         "startupWarning": "Le démarrage prend plus de temps que prévu. Le processus est actif, mais son état prêt n’a pas été confirmé.",
         "notRunning": "Serveur non démarré",
         "notRunningHint": "Démarrez le serveur depuis le tableau de bord pour utiliser la console.",
+        "commandLabel": "Commande",
+        "commandPlaceholder": "Saisissez une commande serveur",
+        "send": "Envoyer",
         "errorToast": "Erreur de la console"
     }
 }
