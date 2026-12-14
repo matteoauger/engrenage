@@ -59,4 +59,33 @@ describe('ConsoleLogColorizer', () => {
             )
         ).toBe('[Server Notification] Café, déjà vu\r\n')
     })
+
+    it('interprets server HTML while keeping code in console formatting', () => {
+        expect(
+            colorizer().push(
+                '[Server Notification] <code>/setblock <i>&lt;block code&gt;</i></code> : Set a block<br> More info: <a href="chattype:///help">/help</a>\n',
+                'default'
+            )
+        ).toBe(
+            '[Server Notification] /setblock \u001b[3m<block code>\u001b[23m : Set a block\n More info: /help\n'
+        )
+    })
+
+    it('decodes numeric and named entities in HTML fragments', () => {
+        expect(
+            colorizer().push(
+                '[Server Notification] &quot;A&nbsp;&amp;&#x42;&#67;&apos;\n',
+                'default'
+            )
+        ).toBe('[Server Notification] "A\u00a0&BC\'\n')
+    })
+
+    it('leaves plain console text unchanged', () => {
+        expect(
+            colorizer().push(
+                '[Server Notification] Use <position> to target a block\n',
+                'default'
+            )
+        ).toBe('[Server Notification] Use <position> to target a block\n')
+    })
 })
