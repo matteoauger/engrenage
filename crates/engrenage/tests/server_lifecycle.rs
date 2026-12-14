@@ -41,6 +41,20 @@ async fn lifecycle_app_with_autostart(autostart: bool) -> (TestApp, String) {
     app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await
 }
 
+async fn lifecycle_app_without_readiness() -> (TestApp, String) {
+    let server = engrenage::config::ServerConfig {
+        port: common::available_tcp_port(),
+        stop_timeout_secs: 2,
+        child_command: Some(vec![
+            FIXTURE.to_owned(),
+            "--fake-mode".to_owned(),
+            "no-readiness".to_owned(),
+        ]),
+        ..engrenage::config::ServerConfig::default()
+    };
+    app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await
+}
+
 /// Same, with the fixture in hang mode: SIGINT is ignored, so a stop stays
 /// in its graceful window until SIGKILL escalation — the case where status
 /// reads used to block on the slot for the whole window.
@@ -140,7 +154,11 @@ async fn start_stop_stop_cycle() {
 
     let (status, body) = lifecycle(&app, &cookie, "start").await;
     assert_eq!(status, StatusCode::OK, "start body: {body}");
-    assert_eq!(body["state"], "running");
+    assert!(
+        body["state"] == "starting" || body["state"] == "running",
+        "state must be starting or already ready: {body}"
+    );
+    assert_eq!(body["startupWarning"], false);
 
     let running = wait_for_state(&app, &cookie, "running", 40).await;
     assert!(running["pid"].as_u64().unwrap() > 0, "{running}");
@@ -157,6 +175,25 @@ async fn start_stop_stop_cycle() {
 }
 
 #[tokio::test]
+async fn live_process_without_readiness_marker_remains_starting() {
+    let (app, cookie) = lifecycle_app_without_readiness().await;
+    assign_version(&app, &cookie, "1.22.7").await;
+
+    let (status, body) = lifecycle(&app, &cookie, "start").await;
+    assert_eq!(status, StatusCode::OK, "start body: {body}");
+    assert_eq!(body["state"], "starting");
+
+    tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+    let snapshot = get_status(&app, &cookie).await;
+    assert_eq!(snapshot["state"], "starting");
+    assert_eq!(snapshot["startupWarning"], false);
+
+    let (status, body) = lifecycle(&app, &cookie, "stop").await;
+    assert_eq!(status, StatusCode::OK, "stop body: {body}");
+    assert_eq!(body["state"], "stopped");
+}
+
+#[tokio::test]
 async fn restart_cycles_back_to_running() {
     let (app, cookie) = lifecycle_app().await;
     assign_version(&app, &cookie, "1.22.7").await;
@@ -166,7 +203,11 @@ async fn restart_cycles_back_to_running() {
 
     let (status, body) = lifecycle(&app, &cookie, "restart").await;
     assert_eq!(status, StatusCode::OK, "restart body: {body}");
-    assert_eq!(body["state"], "running");
+    assert!(
+        body["state"] == "starting" || body["state"] == "running",
+        "state must be starting or already ready: {body}"
+    );
+    assert_eq!(body["startupWarning"], false);
 
     wait_for_state(&app, &cookie, "running", 40).await;
     lifecycle(&app, &cookie, "stop").await;

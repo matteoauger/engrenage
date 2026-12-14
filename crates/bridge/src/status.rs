@@ -93,14 +93,18 @@ async fn poll_task(
 
 /// Everything broadcast-worthy about a status, with uptime stripped out.
 #[derive(Debug, PartialEq, Eq)]
-struct BroadcastKey(ServerState, Option<u32>, Option<String>);
+struct BroadcastKey(ServerState, Option<u32>, Option<String>, Option<bool>);
 
 impl BroadcastKey {
     fn of(message: &StatusMessage) -> Self {
         let StatusMessage::Status {
-            state, pid, detail, ..
+            state,
+            pid,
+            detail,
+            startup_warning,
+            ..
         } = message;
-        Self(state.clone(), *pid, detail.clone())
+        Self(state.clone(), *pid, detail.clone(), *startup_warning)
     }
 }
 
@@ -108,7 +112,7 @@ impl BroadcastKey {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use tokio::sync::broadcast::error::TryRecvError;
 
     const TIMEOUT: Duration = Duration::from_secs(2);
@@ -129,6 +133,7 @@ mod tests {
                 pid,
                 uptime_ms,
                 detail: None,
+                startup_warning: None,
                 assigned_version: None,
                 autostart: None,
                 autostart_message: None,
@@ -160,6 +165,7 @@ mod tests {
                 pid: None,
                 uptime_ms: None,
                 detail: None,
+                startup_warning: None,
                 assigned_version: None,
                 autostart: None,
                 autostart_message: None,
@@ -174,6 +180,7 @@ mod tests {
                 pid: Some(4242),
                 uptime_ms: Some(100),
                 detail: None,
+                startup_warning: None,
                 assigned_version: None,
                 autostart: None,
                 autostart_message: None,
@@ -196,6 +203,7 @@ mod tests {
                 pid: None,
                 uptime_ms: None,
                 detail: None,
+                startup_warning: None,
                 assigned_version: None,
                 autostart: None,
                 autostart_message: None,
@@ -221,5 +229,51 @@ mod tests {
         counter.store(2, Ordering::SeqCst);
         let StatusMessage::Status { pid, .. } = recv_one(&mut receiver).await;
         assert_eq!(pid, Some(2));
+    }
+
+    #[tokio::test]
+    async fn status_bridge_should_broadcast_when_startup_warning_changes() {
+        let warning = Arc::new(AtomicBool::new(false));
+        let source_warning = Arc::clone(&warning);
+        let bridge = StatusBridge::spawn(Box::new(move || StatusMessage::Status {
+            state: ServerState::Starting,
+            pid: None,
+            uptime_ms: None,
+            detail: None,
+            startup_warning: Some(source_warning.load(Ordering::SeqCst)),
+            assigned_version: None,
+            autostart: None,
+            autostart_message: None,
+        }));
+        let mut receiver = bridge.subscribe();
+
+        assert_eq!(
+            recv_one(&mut receiver).await,
+            StatusMessage::Status {
+                state: ServerState::Starting,
+                pid: None,
+                uptime_ms: None,
+                detail: None,
+                startup_warning: Some(false),
+                assigned_version: None,
+                autostart: None,
+                autostart_message: None,
+            }
+        );
+
+        warning.store(true, Ordering::SeqCst);
+        assert_eq!(
+            recv_one(&mut receiver).await,
+            StatusMessage::Status {
+                state: ServerState::Starting,
+                pid: None,
+                uptime_ms: None,
+                detail: None,
+                startup_warning: Some(true),
+                assigned_version: None,
+                autostart: None,
+                autostart_message: None,
+            }
+        );
     }
 }

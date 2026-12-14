@@ -69,6 +69,10 @@ pub enum StatusMessage {
         /// Technical detail (e.g. the failure message of a failed state).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
+        /// True when the process has exceeded the startup warning threshold
+        /// without emitting the application readiness marker.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        startup_warning: Option<bool>,
         /// The currently assigned game version, if any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         assigned_version: Option<String>,
@@ -189,6 +193,7 @@ mod tests {
             pid: Some(4242),
             uptime_ms: Some(12_345),
             detail: Some("detail".to_owned()),
+            startup_warning: None,
             assigned_version: Some("1.22.7".to_owned()),
             autostart: Some(AutostartState::Started),
             autostart_message: None,
@@ -205,6 +210,7 @@ mod tests {
             pid: None,
             uptime_ms: None,
             detail: None,
+            startup_warning: None,
             assigned_version: None,
             autostart: None,
             autostart_message: None,
@@ -222,11 +228,30 @@ mod tests {
                 pid: None,
                 uptime_ms: None,
                 detail: None,
+                startup_warning: None,
                 assigned_version: None,
                 autostart: None,
                 autostart_message: None,
             }
         );
+    }
+
+    #[test]
+    fn status_message_should_roundtrip_startup_warning() {
+        let message = StatusMessage::Status {
+            state: ServerState::Starting,
+            pid: None,
+            uptime_ms: None,
+            detail: None,
+            startup_warning: Some(true),
+            assigned_version: None,
+            autostart: None,
+            autostart_message: None,
+        };
+        let json = serde_json::to_string(&message).expect("serialization");
+
+        assert!(json.contains(r#""startupWarning":true"#));
+        assert_eq!(roundtrip(&message), message);
     }
 
     /// Every console message survives a JSON round-trip unchanged.

@@ -14,6 +14,7 @@
 #   - file:  a ".fake-mode" file next to this script
 #   crash        - print a fatal line and exit 1 immediately
 #   no-readiness - run without ever printing the readiness marker
+#   delayed-readiness - wait before printing the readiness marker
 #   hang         - ignore SIGINT and never exit (forces SIGKILL escalation)
 #   close-stdin  - close stdin while staying alive (supervisor writes get
 #                  EPIPE although the process still runs)
@@ -83,6 +84,10 @@ esac
 say "Vintage Story Server 1.22.7 (fake)"
 say "Loading assets..."
 say "Loading world..."
+
+if [[ "$mode" == "delayed-readiness" ]]; then
+  sleep 1
+fi
 
 if [[ "$mode" != "no-readiness" ]]; then
   say "Dedicated Server now running on Port 42420 and all ips!"

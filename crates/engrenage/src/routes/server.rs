@@ -35,6 +35,7 @@ pub struct ServerStatusResponse {
     pid: Option<u32>,
     uptime_ms: Option<u64>,
     detail: Option<String>,
+    startup_warning: bool,
     /// What the boot-time autostart did for this manager's lifetime.
     autostart: AutostartState,
     /// Technical detail, present only for `failed`.
@@ -49,6 +50,7 @@ impl ServerStatusResponse {
             pid,
             uptime_ms,
             detail,
+            startup_warning,
             ..
         } = crate::server_status::to_message(&status);
         let outcome = state.services.server.autostart_outcome();
@@ -60,6 +62,7 @@ impl ServerStatusResponse {
             pid,
             uptime_ms,
             detail,
+            startup_warning: startup_warning.unwrap_or(false),
             autostart,
             autostart_message,
         })

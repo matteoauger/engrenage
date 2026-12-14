@@ -6,7 +6,7 @@
 use std::sync::Mutex as StdMutex;
 use std::sync::{
     Arc, RwLock,
-    atomic::{AtomicU8, Ordering},
+    atomic::{AtomicU8, AtomicU64, Ordering},
 };
 use std::time::Duration;
 
@@ -20,13 +20,21 @@ use crate::lifecycle::error::ManagerError;
 use crate::lifecycle::server_state;
 use crate::state::GameServer;
 
+/// Time before a live process that has not emitted the readiness marker is
+/// surfaced as a delayed startup.
+const STARTUP_WARNING_AFTER: Duration = Duration::from_secs(180);
+
 /// Lifecycle-level status exposed to the API and status stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerStatus {
     /// No server process is active.
     Stopped,
     /// A server process is starting.
-    Starting,
+    Starting {
+        /// True after the process has remained unready beyond the warning
+        /// threshold. The process is still alive and is not stopped.
+        warning: bool,
+    },
     /// A server process is running.
     Running { pid: u32, uptime: Option<Duration> },
     /// The server process exited unsuccessfully.
@@ -76,6 +84,11 @@ pub struct ServerManager {
     /// not a durable state). `None` means the autostart was not attempted
     /// (the flag is off) or has not run yet.
     autostart_outcome: RwLock<Option<AutostartOutcome>>,
+    /// Monotonically identifies each spawned process so output from an old
+    /// console session cannot mark a newer process ready.
+    start_generation: AtomicU64,
+    /// Generation whose Vintage Story readiness marker has been observed.
+    ready_generation: AtomicU64,
 }
 
 /// The outcome of the boot-time autostart, surfaced on the status
@@ -113,7 +126,7 @@ impl Phase {
     fn as_status(self) -> Option<ServerStatus> {
         match self {
             Phase::Idle => None,
-            Phase::Starting => Some(ServerStatus::Starting),
+            Phase::Starting => Some(ServerStatus::Starting { warning: false }),
             Phase::Stopping => Some(ServerStatus::Stopping),
         }
     }
@@ -147,6 +160,8 @@ impl ServerManager {
             phase: AtomicU8::new(Phase::Idle as u8),
             last_status: StdMutex::new(None),
             autostart_outcome: RwLock::new(None),
+            start_generation: AtomicU64::new(0),
+            ready_generation: AtomicU64::new(0),
         }
     }
 
@@ -197,7 +212,7 @@ impl ServerManager {
             Some(process) => {
                 // `poll_status` is the sync core of the async `status()` (no
                 // awaits): safe to run inline under a short-lived guard.
-                let status: ServerStatus = process.poll_status()?.into();
+                let status = self.status_from_process(process.poll_status()?);
                 self.cache_status(status.clone());
                 Ok(Some(status))
             }
@@ -224,6 +239,41 @@ impl ServerManager {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    fn status_from_process(&self, status: ProcessStatus) -> ServerStatus {
+        match status {
+            ProcessStatus::Running { uptime, .. }
+                if self.ready_generation.load(Ordering::Acquire)
+                    != self.start_generation.load(Ordering::Acquire) =>
+            {
+                let warning = uptime.is_some_and(|elapsed| elapsed >= STARTUP_WARNING_AFTER);
+                ServerStatus::Starting { warning }
+            }
+            ProcessStatus::Running { pid, uptime } => ServerStatus::Running { pid, uptime },
+            other => other.into(),
+        }
+    }
+
+    fn begin_start(&self) -> u64 {
+        let generation = self.start_generation.fetch_add(1, Ordering::AcqRel) + 1;
+        self.ready_generation.store(0, Ordering::Release);
+        generation
+    }
+
+    /// The generation of the currently spawned process, if any.
+    pub fn readiness_generation(&self) -> u64 {
+        self.start_generation.load(Ordering::Acquire)
+    }
+
+    /// Mark a process ready if `generation` still identifies the current
+    /// process. Returns false for stale console-session notifications.
+    pub fn mark_ready(&self, generation: u64) -> bool {
+        if self.readiness_generation() != generation {
+            return false;
+        }
+        self.ready_generation.store(generation, Ordering::Release);
+        true
     }
 
     /// Current process status.
@@ -261,7 +311,9 @@ impl ServerManager {
         }
         matches!(
             self.status(),
-            Ok(ServerStatus::Running { .. } | ServerStatus::Starting | ServerStatus::Stopping)
+            Ok(ServerStatus::Running { .. }
+                | ServerStatus::Starting { .. }
+                | ServerStatus::Stopping)
         )
     }
 
@@ -315,6 +367,7 @@ impl ServerManager {
                     _ => return Err(ManagerError::Running),
                 }
             }
+            manager.begin_start();
             let mut process = ChildServerProcess::new(config);
             process.start().await?;
             *slot = Some(process);
@@ -419,6 +472,7 @@ impl ServerManager {
             }
             process.stop().await?;
             manager.set_phase(Phase::Starting);
+            manager.begin_start();
             let mut fresh = ChildServerProcess::new(config);
             fresh.start().await?;
             *slot = Some(fresh);
@@ -484,7 +538,10 @@ mod tests {
 
         manager.set_phase(Phase::Starting);
         let began = Instant::now();
-        assert_eq!(manager.status().unwrap(), ServerStatus::Starting);
+        assert_eq!(
+            manager.status().unwrap(),
+            ServerStatus::Starting { warning: false }
+        );
         assert!(began.elapsed() < Duration::from_secs(1));
 
         manager.set_phase(Phase::Stopping);
@@ -535,6 +592,59 @@ mod tests {
 
         manager.set_phase(Phase::Idle);
         assert!(!manager.is_busy());
+    }
+
+    #[test]
+    fn running_process_should_remain_starting_until_its_generation_is_ready() {
+        let manager = ServerManager::new();
+        let generation = manager.begin_start();
+        let running = ProcessStatus::Running {
+            pid: 4242,
+            uptime: Some(Duration::from_secs(5)),
+        };
+
+        assert_eq!(
+            manager.status_from_process(running.clone()),
+            ServerStatus::Starting { warning: false }
+        );
+        assert!(manager.mark_ready(generation));
+        assert_eq!(
+            manager.status_from_process(running),
+            ServerStatus::Running {
+                pid: 4242,
+                uptime: Some(Duration::from_secs(5))
+            }
+        );
+    }
+
+    #[test]
+    fn unready_process_should_warn_after_the_startup_threshold() {
+        let manager = ServerManager::new();
+        manager.begin_start();
+
+        assert_eq!(
+            manager.status_from_process(ProcessStatus::Running {
+                pid: 4242,
+                uptime: Some(STARTUP_WARNING_AFTER),
+            }),
+            ServerStatus::Starting { warning: true }
+        );
+    }
+
+    #[test]
+    fn stale_readiness_notification_should_not_ready_a_newer_start() {
+        let manager = ServerManager::new();
+        let old_generation = manager.begin_start();
+        manager.begin_start();
+
+        assert!(!manager.mark_ready(old_generation));
+        assert_eq!(
+            manager.status_from_process(ProcessStatus::Running {
+                pid: 4343,
+                uptime: Some(Duration::from_secs(1)),
+            }),
+            ServerStatus::Starting { warning: false }
+        );
     }
 
     /// The phase guard resets the phase to idle even when the operation is

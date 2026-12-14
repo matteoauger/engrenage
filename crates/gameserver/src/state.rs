@@ -60,6 +60,20 @@ impl GameServer {
         self.services.server.status()
     }
 
+    /// Generation of the process that was most recently spawned.
+    ///
+    /// The application layer uses this to associate a console session with
+    /// the process it observes.
+    pub fn readiness_generation(&self) -> u64 {
+        self.services.server.readiness_generation()
+    }
+
+    /// Mark the current process ready when the caller's generation still
+    /// matches it. Returns false when a stale console session reports ready.
+    pub fn mark_ready(&self, generation: u64) -> bool {
+        self.services.server.mark_ready(generation)
+    }
+
     /// Whether operations that change assignment or remove an installation
     /// must be refused because the server is active or transitioning.
     pub fn is_busy(&self) -> bool {
