@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+    serverControlAvailability,
     statusTransitionToast,
     statusWsReducer,
     type StatusWsAction,
@@ -101,5 +102,23 @@ describe('statusTransitionToast', () => {
         // The failure is already reported once: converging to stopped is
         // silent (the supervisor observed the same exit).
         expect(statusTransitionToast('failed', 'stopped')).toBeNull()
+    })
+})
+
+describe('serverControlAvailability', () => {
+    it('allows stopping an initializing process before it is ready', () => {
+        expect(serverControlAvailability('starting', false)).toEqual({
+            start: false,
+            restart: false,
+            stop: true,
+        })
+    })
+
+    it('does not allow lifecycle actions while another action is pending', () => {
+        expect(serverControlAvailability('starting', true)).toEqual({
+            start: false,
+            restart: false,
+            stop: false,
+        })
     })
 })
