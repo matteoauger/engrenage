@@ -5,12 +5,17 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPatch, apiPost } from '../../api/client'
 import { endpoints } from '../../api/endpoints'
 import { localizeKnownApiError } from '../../api/errors'
-import type { ServerStatusResponse, SettingsResponse } from '../../api/types'
+import type {
+    ConsoleLogPalette,
+    ServerStatusResponse,
+    SettingsResponse,
+} from '../../api/types'
 import { useStatusWsLink } from '../../hooks/statusWs'
 import { parsePort } from '../../lib/port'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { useToast } from '../toast'
 import { NumberField } from '../ui/form/NumberField'
+import { SelectField } from '../ui/form/SelectField'
 import { Panel } from '../ui/Panel'
 import { ToggleField } from '../ui/form/ToggleField'
 import { ConfigQueryState } from './ConfigQueryState'
@@ -45,6 +50,8 @@ export function ServerSettingsPanel() {
 
     const [autostartDraft, setAutostartDraft] = useState<boolean | null>(null)
     const [portDraft, setPortDraft] = useState<string>('')
+    const [consolePaletteDraft, setConsolePaletteDraft] =
+        useState<ConsoleLogPalette | null>(null)
     const [savePending, setSavePending] = useState(false)
     const [restartPending, setRestartPending] = useState(false)
     const [confirmRestart, setConfirmRestart] = useState(false)
@@ -60,6 +67,7 @@ export function ServerSettingsPanel() {
             seededRef.current = true
             setAutostartDraft(settings.autostartGameserver)
             setPortDraft(String(settings.serverPort))
+            setConsolePaletteDraft(settings.consolePalette)
         }
     }, [settings])
 
@@ -70,19 +78,29 @@ export function ServerSettingsPanel() {
     const autostartChanged =
         autostartDraft !== null &&
         autostartDraft !== settings?.autostartGameserver
+    const consolePaletteChanged =
+        consolePaletteDraft !== null &&
+        consolePaletteDraft !== settings?.consolePalette
     const saveDisabled =
-        !(autostartChanged || portChanged) ||
+        !(autostartChanged || portChanged || consolePaletteChanged) ||
         invalidPort ||
         savePending ||
         restartPending
 
     async function saveSettings() {
-        if (saveDisabled || settings === undefined || autostartDraft === null) {
+        if (
+            saveDisabled ||
+            settings === undefined ||
+            autostartDraft === null ||
+            consolePaletteDraft === null
+        ) {
             return
         }
         const autostart = autostartDraft
         const port = parsedPort
         const portDidChange = portChanged
+        const paletteDidChange = consolePaletteChanged
+        const palette = consolePaletteDraft
         setSavePending(true)
         try {
             // The port is only sent when it actually changed: the
@@ -92,6 +110,7 @@ export function ServerSettingsPanel() {
             await apiPatch<SettingsResponse>(endpoints.settings, {
                 autostartGameserver: autostart,
                 ...(portDidChange ? { serverPort: port } : {}),
+                ...(paletteDidChange ? { consolePalette: palette } : {}),
             })
             push({
                 variant: 'success',
@@ -172,7 +191,7 @@ export function ServerSettingsPanel() {
                 the real value (a blink). The fields stay enabled during
                 saves and restarts — drafts are the source of truth, and a
                 disabling flicker reads as a glitch. */}
-            {autostartDraft !== null && (
+            {autostartDraft !== null && consolePaletteDraft !== null && (
                 <div className="flex flex-col gap-4">
                     <ToggleField
                         label={t('serverSettings.autostart.label')}
@@ -198,6 +217,34 @@ export function ServerSettingsPanel() {
                         }
                         inline="sm"
                         className="sm:w-[150px]"
+                    />
+
+                    <SelectField
+                        label={t('serverSettings.consolePalette.label')}
+                        description={t(
+                            'serverSettings.consolePalette.description'
+                        )}
+                        value={consolePaletteDraft}
+                        onChange={(event) =>
+                            setConsolePaletteDraft(
+                                event.target.value as ConsoleLogPalette
+                            )
+                        }
+                        options={[
+                            {
+                                value: 'default',
+                                label: t(
+                                    'serverSettings.consolePalette.default'
+                                ),
+                            },
+                            {
+                                value: 'colorblind',
+                                label: t(
+                                    'serverSettings.consolePalette.colorblind'
+                                ),
+                            },
+                        ]}
+                        className="w-full sm:w-auto"
                     />
                 </div>
             )}

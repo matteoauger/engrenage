@@ -75,6 +75,7 @@
             "failed": "mislukt",
             "unknown": "onbekend"
         },
+        "serverStartupWarning": "Het opstarten duurt langer dan verwacht. Het proces is actief, maar de gereedheid is niet bevestigd.",
         "serverStart": "Start",
         "serverRestart": "Herstart",
         "serverStop": "Stop",
@@ -279,6 +280,12 @@
             "description": "Poort waarop de gameserver luistert.",
             "invalid": "De poort moet een getal tussen 1 en 65535 zijn."
         },
+        "consolePalette": {
+            "label": "Consolelogpalet",
+            "description": "Globale kleuren voor serverlogtypen.",
+            "default": "Standaard",
+            "colorblind": "Geschikt voor kleurenblindheid"
+        },
         "restart": {
             "title": "Herstart nodig",
             "body": "De instellingen zijn opgeslagen. De server moet opnieuw worden gestart zodat sommige van de wijzigingen van kracht worden.",
@@ -342,6 +349,10 @@
         "subtitle": "Interactieve serverconsole — opdrachten gaan rechtstreeks naar de server.",
         "connecting": "Verbinden…",
         "connectingNote": "automatisch opnieuw proberen",
+        "connected": "Console verbonden",
+        "initializing": "Server wordt geïnitialiseerd…",
+        "ready": "Server gereed",
+        "startupWarning": "Het opstarten duurt langer dan verwacht. Het proces is actief, maar de gereedheid is niet bevestigd.",
         "notRunning": "Server draait niet",
         "notRunningHint": "Start de server vanaf het dashboard om de console te gebruiken.",
         "errorToast": "Consolefout"

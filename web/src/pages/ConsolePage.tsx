@@ -1,10 +1,15 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useQuery } from '@tanstack/react-query'
 
+import { apiGet } from '../api/client'
+import { endpoints } from '../api/endpoints'
+import type { SettingsResponse } from '../api/types'
 import { useToast } from '../components/toast'
 import { ConsoleTerminal } from '../components/console/ConsoleTerminal'
 import { Title } from '../components/ui/Title'
 import type { ConsoleTerminalHandle } from '../components/console/ConsoleTerminal'
+import { useServerStatusWs } from '../hooks/statusWs'
 import { useConsoleWs } from '../hooks/useConsoleWs'
 import type { SessionState } from '../api/ws-types'
 
@@ -17,8 +22,13 @@ import type { SessionState } from '../api/ws-types'
 export function ConsolePage() {
     const { t } = useTranslation()
     const { push } = useToast()
+    const statusWs = useServerStatusWs()
     const termRef = useRef<ConsoleTerminalHandle>(null)
     const [session, setSession] = useState<SessionState | null>(null)
+    const settingsQuery = useQuery({
+        queryKey: ['settings'],
+        queryFn: () => apiGet<SettingsResponse>(endpoints.settings),
+    })
 
     const ws = useConsoleWs({
         onSession: (state, _startedAt, clearFirst) => {
@@ -28,7 +38,13 @@ export function ConsolePage() {
             // are never duplicated.
             if (clearFirst) termRef.current?.reset()
         },
-        onHistoryChunk: (data) => termRef.current?.write(data),
+        onHistoryChunk: (data) => {
+            if (data === '') {
+                termRef.current?.flushOutput()
+            } else {
+                termRef.current?.write(data)
+            }
+        },
         onOutput: (_stream, data) => termRef.current?.write(data),
         onError: (message) => {
             push({
@@ -53,23 +69,63 @@ export function ConsolePage() {
             </div>
 
             <div className="mt-4 flex min-h-0 flex-1 flex-col rounded-lg border bg-surface p-2 sm:p-4">
-                {!ws.connected && (
-                    <div className="flex shrink-0 items-center gap-2 pb-2 text-sm text-text-muted">
-                        <span className="relative flex size-2">
-                            <span className="absolute inline-flex size-2 animate-ping rounded-full bg-warning/70" />
-                            <span className="inline-flex size-2 rounded-full bg-warning" />
-                        </span>
+                <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b pb-2 text-sm">
+                    <div className="flex items-center gap-2 text-text-muted">
+                        <span
+                            className={
+                                ws.connected
+                                    ? 'size-2 rounded-full bg-success'
+                                    : 'size-2 animate-pulse rounded-full bg-warning motion-reduce:animate-none'
+                            }
+                        />
                         <span>
-                            {t('console.connecting')}
-                            <span className="ml-1 text-xs">
+                            {ws.connected
+                                ? t('console.connected')
+                                : t('console.connecting')}
+                        </span>
+                        {!ws.connected && (
+                            <span className="text-xs">
                                 {t('console.connectingNote')}
                             </span>
-                        </span>
+                        )}
                     </div>
-                )}
+                    {statusWs.status?.state === 'starting' ? (
+                        <span
+                            role={
+                                statusWs.status.startupWarning
+                                    ? 'status'
+                                    : undefined
+                            }
+                            aria-live={
+                                statusWs.status.startupWarning
+                                    ? 'polite'
+                                    : undefined
+                            }
+                            className={
+                                statusWs.status.startupWarning
+                                    ? 'text-xs text-warning'
+                                    : 'text-xs text-text-muted'
+                            }
+                        >
+                            {statusWs.status.startupWarning
+                                ? t('console.startupWarning')
+                                : t('console.initializing')}
+                        </span>
+                    ) : statusWs.status?.state === 'running' ? (
+                        <span className="text-xs text-success">
+                            {t('console.ready')}
+                        </span>
+                    ) : null}
+                </div>
 
                 <div className="relative min-h-0 flex-1">
-                    <ConsoleTerminal ref={termRef} onLine={handleLine} />
+                    <ConsoleTerminal
+                        ref={termRef}
+                        onLine={handleLine}
+                        palette={
+                            settingsQuery.data?.consolePalette ?? 'default'
+                        }
+                    />
                     {ws.connected && session === 'stopped' && (
                         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 rounded bg-surface/80 text-center">
                             <p className="font-medium">

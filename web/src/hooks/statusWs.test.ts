@@ -15,6 +15,7 @@ const ws = {
     pid: 4242,
     uptimeMs: 12345,
     detail: null,
+    startupWarning: false,
     autostart: 'not_attempted',
     autostartMessage: null,
 } as const

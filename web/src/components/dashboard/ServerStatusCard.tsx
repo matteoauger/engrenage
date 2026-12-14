@@ -34,6 +34,7 @@ const PENDING_STATUS: ServerStatusResponse = {
     pid: null,
     uptimeMs: null,
     detail: null,
+    startupWarning: false,
     autostart: 'not_attempted',
     autostartMessage: null,
 }
@@ -163,6 +164,11 @@ export function ServerStatusCard({ title }: { title: string }) {
                 )}
                 {state === 'failed' && detail && (
                     <span className="text-xs text-danger">{detail}</span>
+                )}
+                {state === 'starting' && status.startupWarning && (
+                    <span role="status" className="text-xs text-warning">
+                        {t('dashboard.serverStartupWarning')}
+                    </span>
                 )}
             </div>
 

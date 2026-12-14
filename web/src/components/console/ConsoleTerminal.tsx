@@ -1,9 +1,13 @@
 import '@xterm/xterm/css/xterm.css'
+import '../../assets/fonts/console.css'
 
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
+
+import type { ConsoleLogPalette } from '../../api/types'
+import { ConsoleLogColorizer } from '../../lib/consoleLog'
 
 /**
  * The xterm wrapper: owns the terminal instance (mount/dispose lifecycle,
@@ -17,20 +21,24 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
  */
 
 export interface ConsoleTerminalHandle {
-    /** Append one chunk of server output verbatim. */
+    /** Append one chunk of server output, coloring recognized log levels. */
     write(data: string): void
     /** Clear the whole scrollback (used when a fresh session's history
      *  replay is about to arrive). */
     reset(): void
+    /** Flush a final partial log line at the end of a history replay. */
+    flushOutput(): void
 }
 
 export function ConsoleTerminal({
     onLine,
+    palette = 'default',
     ref,
 }: {
     /** A completed input line, still without its newline (the caller
      *  owns the framing: `send(line + '\n')`). */
     onLine: (line: string) => void
+    palette?: ConsoleLogPalette
     ref?: Ref<ConsoleTerminalHandle>
 }) {
     const containerRef = useRef<HTMLDivElement>(null)
@@ -41,28 +49,63 @@ export function ConsoleTerminal({
     // flushed in order on open. The console WS can deliver the session
     // announcement plus history within the mount's first task, beating
     // the setup timer — without this buffer those frames would be lost.
-    const pendingRef = useRef<string[]>([])
+    const pendingRef = useRef<
+        Array<{ kind: 'write'; data: string } | { kind: 'flush' }>
+    >([])
+    const colorizerRef = useRef<ConsoleLogColorizer | null>(null)
+    const paletteRef = useRef(palette)
     const onLineRef = useRef(onLine)
     // Sync after render (the react-compiler refs rule forbids writing
     // refs during render).
     useEffect(() => {
         onLineRef.current = onLine
     })
+    useEffect(() => {
+        paletteRef.current = palette
+        if (termRef.current !== null) {
+            termRef.current.options.theme = buildTheme(palette)
+        }
+    }, [palette])
+
+    function writeFormatted(term: Terminal, data: string) {
+        const colorizer = colorizerRef.current
+        if (colorizer === null) {
+            term.write(data)
+            return
+        }
+        const output = colorizer.push(data, paletteRef.current)
+        if (output !== '') term.write(output)
+    }
+
+    function flushFormatted(term: Terminal) {
+        const colorizer = colorizerRef.current
+        if (colorizer === null) return
+        const output = colorizer.flush(paletteRef.current)
+        if (output !== '') term.write(output)
+    }
 
     useImperativeHandle(
         ref,
         () => ({
             write(data: string) {
                 if (termRef.current !== null) {
-                    termRef.current.write(data)
+                    writeFormatted(termRef.current, data)
                 } else {
-                    pendingRef.current.push(data)
+                    pendingRef.current.push({ kind: 'write', data })
+                }
+            },
+            flushOutput() {
+                if (termRef.current !== null) {
+                    flushFormatted(termRef.current)
+                } else {
+                    pendingRef.current.push({ kind: 'flush' })
                 }
             },
             reset() {
                 // A clear also invalidates anything buffered: the reset
                 // announces a fresh session whose history follows.
                 pendingRef.current = []
+                colorizerRef.current?.reset()
                 if (termRef.current !== null) termRef.current.reset()
             },
         }),
@@ -85,11 +128,24 @@ export function ConsoleTerminal({
         let cancelled = false
         let teardown: (() => void) | null = null
 
-        function setup() {
+        async function setup() {
+            if (cancelled) return
+
+            try {
+                await Promise.all([
+                    document.fonts.load('14px "Engrenage Console"'),
+                    document.fonts.load('bold 14px "Engrenage Console"'),
+                ])
+            } catch {
+                // xterm retains the platform monospace fallback if the
+                // bundled face cannot be loaded.
+            }
             if (cancelled) return
 
             const term = new Terminal({
                 cursorBlink: true,
+                fontFamily:
+                    '"Engrenage Console", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace',
                 // Server output is LF-only (the bridge forwards the
                 // child's output verbatim); xterm's line feed only
                 // resets the column when this is on — otherwise every
@@ -99,16 +155,23 @@ export function ConsoleTerminal({
                 fontSize: window.matchMedia('(min-width: 640px)').matches
                     ? 14
                     : 12,
-                theme: buildTheme(),
+                theme: buildTheme(paletteRef.current),
             })
             termRef.current = term
+            colorizerRef.current = new ConsoleLogColorizer()
             const fit = new FitAddon()
             term.loadAddon(fit)
             term.open(container)
             term.focus()
 
             // Frames buffered while the setup timer pended.
-            for (const chunk of pendingRef.current) term.write(chunk)
+            for (const operation of pendingRef.current) {
+                if (operation.kind === 'write') {
+                    writeFormatted(term, operation.data)
+                } else {
+                    flushFormatted(term)
+                }
+            }
             pendingRef.current = []
 
             function refit() {
@@ -168,7 +231,7 @@ export function ConsoleTerminal({
             // Keep the theme in sync when the `.dark` class flips on
             // <html> (prefers-color-scheme today, manual toggle later).
             const themeWatcher = new MutationObserver(() => {
-                term.options.theme = buildTheme()
+                term.options.theme = buildTheme(paletteRef.current)
             })
             themeWatcher.observe(document.documentElement, {
                 attributeFilter: ['class'],
@@ -184,7 +247,9 @@ export function ConsoleTerminal({
             }
         }
 
-        const timer = setTimeout(setup)
+        const timer = setTimeout(() => {
+            void setup()
+        })
 
         return () => {
             cancelled = true
@@ -192,6 +257,7 @@ export function ConsoleTerminal({
             teardown?.()
             termRef.current?.dispose()
             termRef.current = null
+            colorizerRef.current = null
             lineBufferRef.current = []
             pendingRef.current = []
         }
@@ -200,10 +266,31 @@ export function ConsoleTerminal({
     return <div ref={containerRef} className="h-full min-h-0 w-full" />
 }
 
-/** Build the terminal palette from the app's CSS tokens, so the terminal
- *  matches both the light and dark variants. */
-function buildTheme(): ITheme {
+/** Build the terminal palette from app tokens and the global log palette. */
+function buildTheme(palette: ConsoleLogPalette): ITheme {
     const tokens = readTokens()
+    const colorblindColors = document.documentElement.classList.contains('dark')
+        ? {
+              event: '#64b5f6',
+              debug: '#4db6ac',
+              warning: '#ffd54f',
+              error: '#f06292',
+          }
+        : {
+              event: '#1565c0',
+              debug: '#00695c',
+              warning: '#8a6500',
+              error: '#c2185b',
+          }
+    const logColors =
+        palette === 'colorblind'
+            ? colorblindColors
+            : {
+                  event: tokens.info,
+                  debug: tokens.muted,
+                  warning: tokens.warning,
+                  error: tokens.danger,
+              }
     return {
         background: tokens.bg,
         foreground: tokens.text,
@@ -211,12 +298,12 @@ function buildTheme(): ITheme {
         cursorAccent: tokens.bg,
         selectionBackground: tokens.accentHover,
         black: tokens.border,
-        red: tokens.danger,
+        red: logColors.error,
         green: tokens.success,
-        yellow: tokens.warning,
-        blue: tokens.info,
-        magenta: tokens.accent,
-        cyan: tokens.info,
+        yellow: logColors.warning,
+        blue: logColors.event,
+        magenta: palette === 'colorblind' ? logColors.error : tokens.accent,
+        cyan: logColors.debug,
         white: tokens.text,
     }
 }
@@ -231,6 +318,7 @@ function readTokens(): Record<string, string> {
         surface: read('--surface'),
         border: read('--border'),
         text: read('--text'),
+        muted: read('--text-muted'),
         accent: read('--accent'),
         accentHover: read('--accent-hover'),
         success: read('--success'),

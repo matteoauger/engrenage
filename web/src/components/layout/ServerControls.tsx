@@ -16,6 +16,7 @@ const PENDING_STATUS: ServerStatusResponse = {
     pid: null,
     uptimeMs: null,
     detail: null,
+    startupWarning: false,
     autostart: 'not_attempted',
     autostartMessage: null,
 }

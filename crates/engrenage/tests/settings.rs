@@ -48,7 +48,12 @@ async fn get_reads_defaults_and_patch_roundtrips() {
     assert_eq!(response.status(), axum::http::StatusCode::OK);
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": false, "serverPort": 42420}).to_string()
+        json!({
+            "autostartGameserver": false,
+            "serverPort": 42420,
+            "consolePalette": "default"
+        })
+        .to_string()
     );
 
     let response = send(
@@ -62,7 +67,12 @@ async fn get_reads_defaults_and_patch_roundtrips() {
     assert_eq!(response.status(), axum::http::StatusCode::OK);
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": true, "serverPort": 42420}).to_string()
+        json!({
+            "autostartGameserver": true,
+            "serverPort": 42420,
+            "consolePalette": "default"
+        })
+        .to_string()
     );
 
     // The change is visible to subsequent reads.
@@ -76,7 +86,49 @@ async fn get_reads_defaults_and_patch_roundtrips() {
     .await;
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": true, "serverPort": 42420}).to_string()
+        json!({
+            "autostartGameserver": true,
+            "serverPort": 42420,
+            "consolePalette": "default"
+        })
+        .to_string()
+    );
+}
+
+#[tokio::test]
+async fn patch_updates_the_global_console_palette() {
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+
+    let response = send(
+        app.router.clone(),
+        "PATCH",
+        "/api/settings",
+        Some(settings(json!({
+            "autostartGameserver": false,
+            "consolePalette": "colorblind"
+        }))),
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    assert_eq!(
+        body_string(response).await,
+        json!({
+            "autostartGameserver": false,
+            "serverPort": 42420,
+            "consolePalette": "colorblind"
+        })
+        .to_string()
+    );
+    assert_eq!(
+        app.config.console.log_palette,
+        engrenage::config::LogPalette::Default,
+        "the test app's original config is an independent snapshot"
+    );
+    assert_eq!(
+        app.state.config.get().console.log_palette,
+        engrenage::config::LogPalette::Colorblind
     );
 }
 
@@ -131,7 +183,8 @@ async fn patch_persists_to_the_config_file() {
         "/api/settings",
         Some(settings(json!({
             "autostartGameserver": true,
-            "serverPort": 43001
+            "serverPort": 43001,
+            "consolePalette": "colorblind"
         }))),
         Some(&cookie),
     )
@@ -142,11 +195,16 @@ async fn patch_persists_to_the_config_file() {
     assert!(on_disk.contains("# user comment"), "comments survive");
     assert!(on_disk.contains("autostart_gameserver = true"));
     assert!(on_disk.contains("port = 43001"));
+    assert!(on_disk.contains("log_palette = \"colorblind\""));
 
     // A fresh process (new store, same file) sees the persisted values.
     let reloaded = engrenage::config::ConfigStore::load(Some(&config_path)).expect("reload");
     assert!(reloaded.get().server.autostart_gameserver);
     assert_eq!(reloaded.get().server.port, 43001);
+    assert_eq!(
+        reloaded.get().console.log_palette,
+        engrenage::config::LogPalette::Colorblind
+    );
 
     // The audit row records both changed values.
     let row: String = app
@@ -160,7 +218,10 @@ async fn patch_persists_to_the_config_file() {
         })
         .await
         .unwrap();
-    assert_eq!(row, "autostart_gameserver=true, port=43001");
+    assert_eq!(
+        row,
+        "autostart_gameserver=true, port=43001, console.log_palette=colorblind"
+    );
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -197,7 +258,12 @@ async fn patch_without_port_leaves_it_unchanged() {
     assert_eq!(response.status(), axum::http::StatusCode::OK);
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": true, "serverPort": 43000}).to_string()
+        json!({
+            "autostartGameserver": true,
+            "serverPort": 43000,
+            "consolePalette": "default"
+        })
+        .to_string()
     );
 
     let on_disk = std::fs::read_to_string(&config_path).expect("config file");
@@ -266,7 +332,12 @@ async fn patch_rejects_invalid_port() {
     .await;
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": false, "serverPort": 43000}).to_string()
+        json!({
+            "autostartGameserver": false,
+            "serverPort": 43000,
+            "consolePalette": "default"
+        })
+        .to_string()
     );
 
     drop(app);

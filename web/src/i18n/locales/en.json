@@ -75,6 +75,7 @@
             "failed": "failed",
             "unknown": "unknown"
         },
+        "serverStartupWarning": "Startup is taking longer than expected. The process is alive but has not reported readiness.",
         "serverStart": "Start",
         "serverRestart": "Restart",
         "serverStop": "Stop",
@@ -279,6 +280,12 @@
             "description": "Port the gameserver listens on.",
             "invalid": "The port must be a number between 1 and 65535."
         },
+        "consolePalette": {
+            "label": "Console log palette",
+            "description": "Global colors for server log types.",
+            "default": "Standard",
+            "colorblind": "Colorblind-friendly"
+        },
         "restart": {
             "title": "Restart needed",
             "body": "The settings have been saved. The server needs to restart for some of the changes to take effect.",
@@ -342,6 +349,10 @@
         "subtitle": "Interactive server console — commands go straight to the server.",
         "connecting": "Connecting…",
         "connectingNote": "retrying automatically",
+        "connected": "Console connected",
+        "initializing": "Server is initializing…",
+        "ready": "Server ready",
+        "startupWarning": "Startup is taking longer than expected. The process is alive but has not reported readiness.",
         "notRunning": "Server not running",
         "notRunningHint": "Start the server from the dashboard to use the console.",
         "errorToast": "Console error"

@@ -75,6 +75,7 @@
             "failed": "fallido",
             "unknown": "desconocido"
         },
+        "serverStartupWarning": "El inicio está tardando más de lo esperado. El proceso sigue activo, pero no se ha confirmado que esté listo.",
         "serverStart": "Iniciar",
         "serverRestart": "Reiniciar",
         "serverStop": "Detener",
@@ -279,6 +280,12 @@
             "description": "Puerto en el que escucha el servidor de juego.",
             "invalid": "El puerto debe ser un número entre 1 y 65535."
         },
+        "consolePalette": {
+            "label": "Paleta de registros de consola",
+            "description": "Colores globales para los tipos de registro del servidor.",
+            "default": "Estándar",
+            "colorblind": "Adaptada para el daltonismo"
+        },
         "restart": {
             "title": "Reinicio necesario",
             "body": "Los ajustes se han guardado. El servidor debe reiniciarse para que algunos de los cambios surtan efecto.",
@@ -342,6 +349,10 @@
         "subtitle": "Consola interactiva del servidor: los comandos van directos al servidor.",
         "connecting": "Conectando…",
         "connectingNote": "reintentando automáticamente",
+        "connected": "Consola conectada",
+        "initializing": "El servidor se está inicializando…",
+        "ready": "Servidor listo",
+        "startupWarning": "El inicio está tardando más de lo esperado. El proceso sigue activo, pero no se ha confirmado que esté listo.",
         "notRunning": "Servidor no iniciado",
         "notRunningHint": "Inicia el servidor desde el panel para usar la consola.",
         "errorToast": "Error de la consola"
