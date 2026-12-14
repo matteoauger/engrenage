@@ -12,6 +12,7 @@ use gameserver::lifecycle::error::ManagerError;
 use crate::state::AppState;
 
 const READY_MARKER: &[u8] = b"Dedicated Server now running on Port";
+const SERVER_EVENT_PREFIX: &[u8] = b"[Server Event] ";
 const MAX_READINESS_LINE: usize = 1024;
 
 /// Start the assigned version, then publish a fresh console session.
@@ -143,7 +144,7 @@ impl ReadinessMatcher {
 }
 
 fn is_readiness_line_prefix(line: &[u8]) -> bool {
-    if line.starts_with(READY_MARKER) {
+    if is_readiness_message_prefix(line) {
         return true;
     }
 
@@ -151,7 +152,14 @@ fn is_readiness_line_prefix(line: &[u8]) -> bool {
     let Some((timestamp, message)) = line.split_at_checked(TIMESTAMP_PREFIX_LEN) else {
         return false;
     };
-    is_timestamp_prefix(timestamp) && message.starts_with(READY_MARKER)
+    is_timestamp_prefix(timestamp) && is_readiness_message_prefix(message)
+}
+
+fn is_readiness_message_prefix(message: &[u8]) -> bool {
+    message.starts_with(READY_MARKER)
+        || message
+            .strip_prefix(SERVER_EVENT_PREFIX)
+            .is_some_and(|text| text.starts_with(READY_MARKER))
 }
 
 fn is_timestamp_prefix(timestamp: &[u8]) -> bool {
@@ -178,8 +186,10 @@ mod tests {
     fn readiness_matcher_should_handle_a_marker_split_across_chunks() {
         let mut matcher = ReadinessMatcher::default();
 
-        assert!(!matcher.push(b"Loading world...\nDedicated Server now running on"));
-        assert!(matcher.push(b" Port 42420 and all ips!\n"));
+        assert!(
+            !matcher.push(b"14.12.2026 22:17:01 [Server Event] Dedicated Server now running on")
+        );
+        assert!(matcher.push(b" Port 42420 and all ips\n"));
     }
 
     #[test]
@@ -198,7 +208,14 @@ mod tests {
         let mut matcher = ReadinessMatcher::default();
 
         assert!(matcher.push(
-            b"14.12.2026 08:00:13 Dedicated Server now running on Port 42420 and all ips!\n"
+            b"14.12.2026 08:00:13 [Server Event] Dedicated Server now running on Port 42420 and all ips!\n"
         ));
+    }
+
+    #[test]
+    fn readiness_matcher_should_accept_fixture_marker_without_a_timestamp() {
+        let mut matcher = ReadinessMatcher::default();
+
+        assert!(matcher.push(b"Dedicated Server now running on Port 42420\n"));
     }
 }
