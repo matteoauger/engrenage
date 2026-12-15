@@ -280,12 +280,6 @@
             "description": "Puerto en el que escucha el servidor de juego.",
             "invalid": "El puerto debe ser un número entre 1 y 65535."
         },
-        "consolePalette": {
-            "label": "Paleta de registros de consola",
-            "description": "Colores globales para los tipos de registro del servidor.",
-            "default": "Estándar",
-            "colorblind": "Adaptada para el daltonismo"
-        },
         "restart": {
             "title": "Reinicio necesario",
             "body": "Los ajustes se han guardado. El servidor debe reiniciarse para que algunos de los cambios surtan efecto.",
@@ -358,6 +352,10 @@
         "commandLabel": "Comando",
         "commandPlaceholder": "Introduce un comando del servidor",
         "send": "Enviar",
+        "autocomplete": {
+            "suggestions": "Sugerencias de comandos",
+            "keyboardHint": "↑/↓ sugerencias o historial · Tab completar · Esc cerrar · Intro enviar"
+        },
         "errorToast": "Error de la consola"
     }
 }

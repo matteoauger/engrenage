@@ -99,8 +99,48 @@ test.describe('console', () => {
             { timeout: 10_000 }
         )
 
+        const command = page.getByRole('combobox', { name: 'Command' })
+
+        // Plain text remains free-form input rather than opening command
+        // autocomplete.
+        await command.fill('Server restarting soon')
+        await expect(page.getByRole('listbox')).toHaveCount(0)
+        await command.press('Enter')
+        await expect(page.locator('.xterm-rows')).toContainText(
+            'ack: Server restarting soon',
+            { timeout: 10_000 }
+        )
+
+        // Tab completes a command and then exposes its argument suggestions.
+        await command.fill('/we')
+        const weatherSuggestion = page.getByRole('option', {
+            name: /\/weather/,
+        })
+        await expect(weatherSuggestion).toHaveAttribute(
+            'aria-selected',
+            'false'
+        )
+        await command.press('ArrowDown')
+        await expect(weatherSuggestion).toHaveAttribute('aria-selected', 'true')
+        await command.press('Tab')
+        await expect(command).toHaveValue('/weather ')
+        await expect(
+            page.getByRole('option', { name: /setprecip, Weather action/ })
+        ).toBeVisible()
+        await command.press('Escape')
+        await expect(
+            page.getByRole('listbox', { name: 'Command suggestions' })
+        ).toBeHidden()
+        await expect(command).toHaveValue('/weather ')
+
+        // Once suggestions are dismissed, arrows browse history and restore
+        // the in-progress draft when moving past the newest entry.
+        await command.press('ArrowUp')
+        await expect(command).toHaveValue('Server restarting soon')
+        await command.press('ArrowDown')
+        await expect(command).toHaveValue('/weather ')
+
         // Enter submits the command and the terminal locally echoes it.
-        const command = page.getByRole('textbox', { name: 'Command' })
         await command.fill('echo-me')
         await command.press('Enter')
         await expect(page.locator('.xterm-rows')).toContainText(
@@ -117,6 +157,22 @@ test.describe('console', () => {
         await expect(page.locator('.xterm-rows')).toContainText('ack: hello', {
             timeout: 10_000,
         })
+
+        await command.focus()
+        await command.press('ArrowUp')
+        await expect(command).toHaveValue('hello')
+        await command.press('ArrowUp')
+        await expect(command).toHaveValue('echo-me')
+        await command.press('ArrowUp')
+        await expect(command).toHaveValue('Server restarting soon')
+        await command.press('ArrowUp')
+        await expect(command).toHaveValue('Server restarting soon')
+        await command.press('ArrowDown')
+        await expect(command).toHaveValue('echo-me')
+        await command.press('ArrowDown')
+        await expect(command).toHaveValue('hello')
+        await command.press('ArrowDown')
+        await expect(command).toHaveValue('')
 
         // Sending is disabled as soon as the console session stops.
         await page.request.post('/api/server/stop')

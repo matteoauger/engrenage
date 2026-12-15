@@ -8,12 +8,12 @@ describe('SelectField', () => {
     it('renders an accessible labeled select with its options', () => {
         const markup = renderToStaticMarkup(
             createElement(SelectField, {
-                label: 'Console palette',
-                description: 'Choose log colors.',
-                value: 'colorblind',
+                label: 'Mode',
+                description: 'Choose an option.',
+                value: 'advanced',
                 options: [
-                    { value: 'default', label: 'Default' },
-                    { value: 'colorblind', label: 'Colorblind-friendly' },
+                    { value: 'basic', label: 'Basic' },
+                    { value: 'advanced', label: 'Advanced' },
                 ],
             })
         )
@@ -21,9 +21,9 @@ describe('SelectField', () => {
         expect(markup).toContain('<label')
         expect(markup).toContain('for="')
         expect(markup).toContain('<select')
-        expect(markup).toContain('value="colorblind"')
-        expect(markup).toContain('>Default</option>')
-        expect(markup).toContain('>Colorblind-friendly</option>')
-        expect(markup).toContain('Choose log colors.')
+        expect(markup).toContain('value="advanced"')
+        expect(markup).toContain('>Basic</option>')
+        expect(markup).toContain('>Advanced</option>')
+        expect(markup).toContain('Choose an option.')
     })
 })

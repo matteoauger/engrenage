@@ -31,28 +31,6 @@ pub struct Config {
     /// Server-side settings (game server lifecycle).
     #[serde(default)]
     pub server: ServerConfig,
-    /// Console presentation settings shared by every dashboard user.
-    #[serde(default)]
-    pub console: ConsoleConfig,
-}
-
-/// `[console]` settings.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConsoleConfig {
-    /// Log-level color palette used by the dashboard console.
-    #[serde(default)]
-    pub log_palette: LogPalette,
-}
-
-/// Supported console log-color palettes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LogPalette {
-    /// The standard semantic palette.
-    #[default]
-    Default,
-    /// A colorblind-friendly palette with log labels retained.
-    Colorblind,
 }
 
 /// `[server]` settings. Paths default to locations under `data_dir`
@@ -104,7 +82,6 @@ impl Default for Config {
             listen_addr: default_listen_addr(),
             data_dir: default_data_dir(),
             server: ServerConfig::default(),
-            console: ConsoleConfig::default(),
         }
     }
 }
@@ -274,15 +251,17 @@ mod tests {
     }
 
     #[test]
-    fn parses_console_palette_and_defaults_when_absent() {
-        let config = Config::parse("[console]\nlog_palette = \"colorblind\"").expect("config");
-        assert_eq!(config.console.log_palette, LogPalette::Colorblind);
-        assert_eq!(Config::default().console.log_palette, LogPalette::Default);
-    }
+    fn ignores_stale_console_palette_from_existing_config() {
+        let config =
+            Config::parse("[console]\nlog_palette = \"colorblind\"\n\n[server]\nport = 43000")
+                .expect("stale console settings must not break loading");
 
-    #[test]
-    fn rejects_unknown_console_palette() {
-        assert!(Config::parse("[console]\nlog_palette = \"unknown\"").is_err());
+        assert_eq!(config.server.port, 43000);
+        assert!(
+            !toml::to_string(&config)
+                .expect("config must serialize")
+                .contains("[console]")
+        );
     }
 
     #[test]

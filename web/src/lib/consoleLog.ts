@@ -1,25 +1,11 @@
-export type ConsoleLogPalette = 'default' | 'colorblind'
-
 type LogLevel = 'notification' | 'event' | 'debug' | 'warning' | 'error'
 
-const LEVEL_CODES: Record<
-    ConsoleLogPalette,
-    Record<LogLevel, string | null>
-> = {
-    default: {
-        notification: null,
-        event: '34',
-        debug: '36',
-        warning: '33',
-        error: '31',
-    },
-    colorblind: {
-        notification: null,
-        event: '34',
-        debug: '36',
-        warning: '33',
-        error: '35',
-    },
+const LEVEL_CODES: Record<LogLevel, string | null> = {
+    notification: null,
+    event: '34',
+    debug: '36',
+    warning: '33',
+    error: '31',
 }
 
 const LOG_PREFIX =
@@ -34,7 +20,7 @@ const MAX_PENDING_CHARS = 64 * 1024
 export class ConsoleLogColorizer {
     private pending = ''
 
-    push(chunk: string, palette: ConsoleLogPalette): string {
+    push(chunk: string): string {
         this.pending += chunk
 
         const lastNewline = this.pending.lastIndexOf('\n')
@@ -52,17 +38,17 @@ export class ConsoleLogColorizer {
         if (this.pending.length > MAX_PENDING_CHARS) {
             const overflow = this.pending
             this.pending = ''
-            return colorizeLines(complete, palette) + overflow
+            return colorizeLines(complete) + overflow
         }
 
-        return colorizeLines(complete, palette)
+        return colorizeLines(complete)
     }
 
     /** Emit a final partial line, e.g. when a history replay terminates. */
-    flush(palette: ConsoleLogPalette): string {
+    flush(): string {
         const pending = this.pending
         this.pending = ''
-        return colorizeLines(pending, palette)
+        return colorizeLines(pending)
     }
 
     /** Discard a partial line when a fresh console session replaces it. */
@@ -71,13 +57,11 @@ export class ConsoleLogColorizer {
     }
 }
 
-function colorizeLines(text: string, palette: ConsoleLogPalette): string {
-    return text.replace(/[^\n]*\n|[^\n]+$/g, (line) =>
-        colorizeLine(line, palette)
-    )
+function colorizeLines(text: string): string {
+    return text.replace(/[^\n]*\n|[^\n]+$/g, (line) => colorizeLine(line))
 }
 
-function colorizeLine(line: string, palette: ConsoleLogPalette): string {
+function colorizeLine(line: string): string {
     const lineEnding = line.match(/\r?\n$/)?.[0] ?? ''
     const content = interpretHtml(
         line.slice(0, line.length - lineEnding.length)
@@ -86,7 +70,7 @@ function colorizeLine(line: string, palette: ConsoleLogPalette): string {
     if (!match) return content + lineEnding
 
     const level = match[1].toLowerCase() as LogLevel
-    const colorCode = LEVEL_CODES[palette][level]
+    const colorCode = LEVEL_CODES[level]
     if (colorCode === null) return content + lineEnding
 
     return `\u001b[${colorCode}m${content}\u001b[39m${lineEnding}`

@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes } from 'react'
+import { useId, type InputHTMLAttributes, type Ref } from 'react'
 
 import { controlClasses } from './fieldClasses'
 import { FieldShell } from './FieldShell'
@@ -19,6 +19,7 @@ export function TextField({
     inline,
     id,
     className,
+    ref,
     ...rest
 }: {
     label?: string
@@ -26,12 +27,14 @@ export function TextField({
     error?: React.ReactNode
     invalid?: boolean
     inline?: boolean | 'sm'
+    ref?: Ref<HTMLInputElement>
 } & InputHTMLAttributes<HTMLInputElement>) {
     const autoId = useId()
     const inputId = id ?? autoId
     const control = (
         <input
             id={inputId}
+            ref={ref}
             className={controlClasses({ invalid, className })}
             aria-invalid={invalid || undefined}
             {...rest}

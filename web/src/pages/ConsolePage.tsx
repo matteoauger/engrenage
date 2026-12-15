@@ -4,17 +4,20 @@ import { useQuery } from '@tanstack/react-query'
 
 import { apiGet } from '../api/client'
 import { endpoints } from '../api/endpoints'
-import type { SettingsResponse } from '../api/types'
+import type { PlayerInfo, PlayersResponse } from '../api/types'
 import { useToast } from '../components/toast'
+import { ConsoleCommandAutocomplete } from '../components/console/ConsoleCommandAutocomplete'
 import { ConsoleTerminal } from '../components/console/ConsoleTerminal'
 import { Button } from '../components/ui/Button'
 import { Form } from '../components/ui/form/Form'
-import { TextField } from '../components/ui/form/TextField'
 import { Title } from '../components/ui/Title'
 import type { ConsoleTerminalHandle } from '../components/console/ConsoleTerminal'
 import { useServerStatusWs } from '../hooks/statusWs'
 import { useConsoleWs } from '../hooks/useConsoleWs'
 import type { SessionState } from '../api/ws-types'
+
+const EMPTY_PLAYERS: PlayerInfo[] = []
+const MAX_COMMAND_HISTORY = 100
 
 /**
  * The interactive server console: xterm over the console WebSocket. The
@@ -29,11 +32,9 @@ export function ConsolePage() {
     const termRef = useRef<ConsoleTerminalHandle>(null)
     const [session, setSession] = useState<SessionState | null>(null)
     const [command, setCommand] = useState('')
-    const settingsQuery = useQuery({
-        queryKey: ['settings'],
-        queryFn: () => apiGet<SettingsResponse>(endpoints.settings),
-    })
-
+    const commandHistoryRef = useRef<string[]>([])
+    const historyPositionRef = useRef<number | null>(null)
+    const historyDraftRef = useRef('')
     const ws = useConsoleWs({
         onSession: (state, _startedAt, clearFirst) => {
             setSession(state)
@@ -60,10 +61,58 @@ export function ConsolePage() {
     })
 
     const canSend = ws.connected && session === 'started'
+    const playersQuery = useQuery({
+        queryKey: ['players'],
+        queryFn: () => apiGet<PlayersResponse>(endpoints.players.list),
+        enabled: canSend,
+        refetchInterval: canSend ? 3_000 : false,
+        refetchIntervalInBackground: false,
+        retry: 1,
+    })
+    const players = playersQuery.data?.players ?? EMPTY_PLAYERS
+
+    function handleCommandChange(value: string) {
+        historyPositionRef.current = null
+        historyDraftRef.current = ''
+        setCommand(value)
+    }
+
+    function navigateCommandHistory(direction: 'older' | 'newer') {
+        const history = commandHistoryRef.current
+        if (history.length === 0) return
+
+        const currentPosition = historyPositionRef.current
+        if (direction === 'older') {
+            if (currentPosition === null) {
+                historyDraftRef.current = command
+                historyPositionRef.current = history.length - 1
+            } else {
+                historyPositionRef.current = Math.max(0, currentPosition - 1)
+            }
+            setCommand(history[historyPositionRef.current])
+            return
+        }
+
+        if (currentPosition === null) return
+        if (currentPosition >= history.length - 1) {
+            historyPositionRef.current = null
+            setCommand(historyDraftRef.current)
+            historyDraftRef.current = ''
+            return
+        }
+        historyPositionRef.current = currentPosition + 1
+        setCommand(history[currentPosition + 1])
+    }
 
     function handleCommandSubmit() {
         if (!canSend || command.trim() === '') return
 
+        commandHistoryRef.current = [
+            ...commandHistoryRef.current,
+            command,
+        ].slice(-MAX_COMMAND_HISTORY)
+        historyPositionRef.current = null
+        historyDraftRef.current = ''
         termRef.current?.echoInput(command)
         ws.send(command + '\n')
         setCommand('')
@@ -129,12 +178,7 @@ export function ConsolePage() {
                 </div>
 
                 <div className="relative min-h-0 flex-1">
-                    <ConsoleTerminal
-                        ref={termRef}
-                        palette={
-                            settingsQuery.data?.consolePalette ?? 'default'
-                        }
-                    />
+                    <ConsoleTerminal ref={termRef} />
                     {ws.connected && session === 'stopped' && (
                         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 rounded bg-surface/80 text-center">
                             <p className="font-medium">
@@ -148,19 +192,13 @@ export function ConsolePage() {
                 </div>
                 <Form onSubmit={handleCommandSubmit} className="mt-3 shrink-0">
                     <div className="flex min-w-0 items-end gap-2">
-                        <div className="min-w-0 flex-1">
-                            <TextField
-                                aria-label={t('console.commandLabel')}
-                                placeholder={t('console.commandPlaceholder')}
-                                value={command}
-                                onChange={(event) =>
-                                    setCommand(event.target.value)
-                                }
-                                disabled={!canSend}
-                                autoComplete="off"
-                                className="w-full"
-                            />
-                        </div>
+                        <ConsoleCommandAutocomplete
+                            value={command}
+                            players={players}
+                            disabled={!canSend}
+                            onChange={handleCommandChange}
+                            onHistoryNavigate={navigateCommandHistory}
+                        />
                         <Button
                             type="submit"
                             variant="primary"
@@ -170,6 +208,11 @@ export function ConsolePage() {
                         </Button>
                     </div>
                 </Form>
+                {canSend && (
+                    <p className="mt-1 text-xs text-text-muted">
+                        {t('console.autocomplete.keyboardHint')}
+                    </p>
+                )}
             </div>
         </div>
     )

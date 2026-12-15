@@ -280,12 +280,6 @@
             "description": "Port the gameserver listens on.",
             "invalid": "The port must be a number between 1 and 65535."
         },
-        "consolePalette": {
-            "label": "Console log palette",
-            "description": "Global colors for server log types.",
-            "default": "Standard",
-            "colorblind": "Colorblind-friendly"
-        },
         "restart": {
             "title": "Restart needed",
             "body": "The settings have been saved. The server needs to restart for some of the changes to take effect.",
@@ -358,6 +352,10 @@
         "commandLabel": "Command",
         "commandPlaceholder": "Enter a server command",
         "send": "Send",
+        "autocomplete": {
+            "suggestions": "Command suggestions",
+            "keyboardHint": "↑/↓ suggestions or history · Tab complete · Esc dismiss · Enter send"
+        },
         "errorToast": "Console error"
     }
 }

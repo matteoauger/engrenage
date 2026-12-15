@@ -280,12 +280,6 @@
             "description": "Poort waarop de gameserver luistert.",
             "invalid": "De poort moet een getal tussen 1 en 65535 zijn."
         },
-        "consolePalette": {
-            "label": "Consolelogpalet",
-            "description": "Globale kleuren voor serverlogtypen.",
-            "default": "Standaard",
-            "colorblind": "Geschikt voor kleurenblindheid"
-        },
         "restart": {
             "title": "Herstart nodig",
             "body": "De instellingen zijn opgeslagen. De server moet opnieuw worden gestart zodat sommige van de wijzigingen van kracht worden.",
@@ -358,6 +352,10 @@
         "commandLabel": "Opdracht",
         "commandPlaceholder": "Voer een serveropdracht in",
         "send": "Verzenden",
+        "autocomplete": {
+            "suggestions": "Opdrachtsuggesties",
+            "keyboardHint": "↑/↓ suggesties of geschiedenis · Tab aanvullen · Esc sluiten · Enter verzenden"
+        },
         "errorToast": "Consolefout"
     }
 }

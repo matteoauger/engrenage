@@ -6,7 +6,6 @@ import { Terminal } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
 
-import type { ConsoleLogPalette } from '../../api/types'
 import { ConsoleLogColorizer } from '../../lib/consoleLog'
 
 /**
@@ -28,13 +27,7 @@ export interface ConsoleTerminalHandle {
     flushOutput(): void
 }
 
-export function ConsoleTerminal({
-    palette = 'default',
-    ref,
-}: {
-    palette?: ConsoleLogPalette
-    ref?: Ref<ConsoleTerminalHandle>
-}) {
+export function ConsoleTerminal({ ref }: { ref?: Ref<ConsoleTerminalHandle> }) {
     const containerRef = useRef<HTMLDivElement>(null)
     const termRef = useRef<Terminal | null>(null)
     // Server output that arrived before the deferred terminal setup ran;
@@ -49,28 +42,20 @@ export function ConsoleTerminal({
         >
     >([])
     const colorizerRef = useRef<ConsoleLogColorizer | null>(null)
-    const paletteRef = useRef(palette)
-    useEffect(() => {
-        paletteRef.current = palette
-        if (termRef.current !== null) {
-            termRef.current.options.theme = buildTheme(palette)
-        }
-    }, [palette])
-
     function writeFormatted(term: Terminal, data: string) {
         const colorizer = colorizerRef.current
         if (colorizer === null) {
             term.write(data)
             return
         }
-        const output = colorizer.push(data, paletteRef.current)
+        const output = colorizer.push(data)
         if (output !== '') term.write(output)
     }
 
     function flushFormatted(term: Terminal) {
         const colorizer = colorizerRef.current
         if (colorizer === null) return
-        const output = colorizer.flush(paletteRef.current)
+        const output = colorizer.flush()
         if (output !== '') term.write(output)
     }
 
@@ -155,7 +140,7 @@ export function ConsoleTerminal({
                 fontSize: window.matchMedia('(min-width: 640px)').matches
                     ? 14
                     : 12,
-                theme: buildTheme(paletteRef.current),
+                theme: buildTheme(),
             })
             termRef.current = term
             colorizerRef.current = new ConsoleLogColorizer()
@@ -200,7 +185,7 @@ export function ConsoleTerminal({
             // Keep the theme in sync when the `.dark` class flips on
             // <html> (prefers-color-scheme today, manual toggle later).
             const themeWatcher = new MutationObserver(() => {
-                term.options.theme = buildTheme(paletteRef.current)
+                term.options.theme = buildTheme()
             })
             themeWatcher.observe(document.documentElement, {
                 attributeFilter: ['class'],
@@ -234,31 +219,9 @@ export function ConsoleTerminal({
     return <div ref={containerRef} className="h-full min-h-0 w-full" />
 }
 
-/** Build the terminal palette from app tokens and the global log palette. */
-function buildTheme(palette: ConsoleLogPalette): ITheme {
+/** Build the terminal palette from app tokens. */
+function buildTheme(): ITheme {
     const tokens = readTokens()
-    const colorblindColors = document.documentElement.classList.contains('dark')
-        ? {
-              event: '#64b5f6',
-              debug: '#4db6ac',
-              warning: '#ffd54f',
-              error: '#f06292',
-          }
-        : {
-              event: '#1565c0',
-              debug: '#00695c',
-              warning: '#8a6500',
-              error: '#c2185b',
-          }
-    const logColors =
-        palette === 'colorblind'
-            ? colorblindColors
-            : {
-                  event: tokens.info,
-                  debug: tokens.muted,
-                  warning: tokens.warning,
-                  error: tokens.danger,
-              }
     return {
         background: tokens.bg,
         foreground: tokens.text,
@@ -266,12 +229,12 @@ function buildTheme(palette: ConsoleLogPalette): ITheme {
         cursorAccent: tokens.bg,
         selectionBackground: tokens.accentHover,
         black: tokens.border,
-        red: logColors.error,
+        red: tokens.danger,
         green: tokens.success,
-        yellow: logColors.warning,
-        blue: logColors.event,
-        magenta: palette === 'colorblind' ? logColors.error : tokens.accent,
-        cyan: logColors.debug,
+        yellow: tokens.warning,
+        blue: tokens.info,
+        magenta: tokens.accent,
+        cyan: tokens.muted,
         white: tokens.text,
     }
 }

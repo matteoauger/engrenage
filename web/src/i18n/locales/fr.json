@@ -280,12 +280,6 @@
             "description": "Port sur lequel le serveur de jeu écoute.",
             "invalid": "Le port doit être un nombre compris entre 1 et 65535."
         },
-        "consolePalette": {
-            "label": "Palette des journaux de la console",
-            "description": "Couleurs globales des types de journaux du serveur.",
-            "default": "Standard",
-            "colorblind": "Adaptée au daltonisme"
-        },
         "restart": {
             "title": "Redémarrage nécessaire",
             "body": "Les paramètres ont été enregistrés. Le serveur doit redémarrer pour que certains des changements prennent effet.",
@@ -358,6 +352,10 @@
         "commandLabel": "Commande",
         "commandPlaceholder": "Saisissez une commande serveur",
         "send": "Envoyer",
+        "autocomplete": {
+            "suggestions": "Suggestions de commandes",
+            "keyboardHint": "↑/↓ suggestions ou historique · Tab compléter · Esc fermer · Entrée envoyer"
+        },
         "errorToast": "Erreur de la console"
     }
 }

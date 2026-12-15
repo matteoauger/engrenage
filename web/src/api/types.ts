@@ -104,7 +104,6 @@ export type ServerState =
 /** What the boot-time autostart did (per manager boot, memory-only). */
 export type AutostartState =
     'not_attempted' | 'started' | 'skipped_no_version' | 'failed'
-export type ConsoleLogPalette = 'default' | 'colorblind'
 
 /** Response of `POST` on `/api/server/start|stop|restart` (the lifecycle
  *  actions). Status itself is WS-only — there is no HTTP status route. */
@@ -128,5 +127,4 @@ export interface ServerStatusResponse {
 export interface SettingsResponse {
     autostartGameserver: boolean
     serverPort: number
-    consolePalette: ConsoleLogPalette
 }
