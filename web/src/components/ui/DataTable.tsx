@@ -3,6 +3,15 @@ import { useTranslation } from 'react-i18next'
 
 import { cn } from '../../lib/cn'
 import { Button } from './Button'
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableFooter,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from './Table'
 
 export interface Column<Row> {
     id: string
@@ -15,8 +24,8 @@ export interface Column<Row> {
 /**
  * Generic data table: typed columns, client-side pagination (controls
  * appear only past `pageSize`), an optional `<tfoot>` row (one node per
- * column) and an optional empty-state replacement. Deliberately
- * style-neutral so other features (mods…) can restyle via column classes.
+ * column) and an optional empty-state replacement. It uses the shared Table
+ * primitives so dashboard tables keep a consistent visual treatment.
  */
 export function DataTable<Row>({
     columns,
@@ -51,62 +60,52 @@ export function DataTable<Row>({
             {/* Horizontal scroll for narrow screens: today's tables fit,
                 but future feature tables must not blow out the layout. */}
             <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                    <thead>
-                        <tr className="border-b text-left text-xs text-text-muted">
+                <Table>
+                    <TableHeader>
+                        <TableRow className="border-border">
                             {columns.map((column) => (
-                                <th
+                                <TableHead
                                     key={column.id}
                                     scope="col"
                                     aria-sort={column.ariaSort}
-                                    className={cn(
-                                        'px-3 py-2 font-medium',
-                                        column.className
-                                    )}
+                                    className={column.className}
                                 >
                                     {column.header}
-                                </th>
+                                </TableHead>
                             ))}
-                        </tr>
-                    </thead>
-                    <tbody>
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
                         {paginated.map((row) => (
-                            <tr
-                                key={getRowId(row)}
-                                className="border-b border-border/60 last:border-b-0"
-                            >
+                            <TableRow key={getRowId(row)}>
                                 {columns.map((column) => (
-                                    <td
+                                    <TableCell
                                         key={column.id}
-                                        className={cn(
-                                            'px-3 py-2',
-                                            column.className
-                                        )}
+                                        className={cn(column.className)}
                                     >
                                         {column.cell(row)}
-                                    </td>
+                                    </TableCell>
                                 ))}
-                            </tr>
+                            </TableRow>
                         ))}
-                    </tbody>
+                    </TableBody>
                     {footerCells && footerCells.length > 0 && (
-                        <tfoot>
-                            <tr className="border-t text-xs text-text-muted">
+                        <TableFooter>
+                            <TableRow className="border-border border-b-0">
                                 {footerCells.map((cell, index) => (
-                                    <td
+                                    <TableCell
                                         key={index}
                                         className={cn(
-                                            'px-3 py-2',
                                             index > 0 && 'text-right'
                                         )}
                                     >
                                         {cell}
-                                    </td>
+                                    </TableCell>
                                 ))}
-                            </tr>
-                        </tfoot>
+                            </TableRow>
+                        </TableFooter>
                     )}
-                </table>
+                </Table>
             </div>
             {rows.length > pageSize && (
                 <div className="mt-3 flex items-center justify-end gap-2 text-xs text-text-muted">

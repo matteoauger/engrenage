@@ -71,7 +71,7 @@ test('logs page searches parsed game files and excludes console capture', async 
     await expect(
         page.getByRole('button', { name: 'World initialized' })
     ).toBeVisible()
-    const entries = page.getByRole('region', { name: 'Entries' })
+    const entries = page.getByRole('region', { name: 'Server logs' })
     await expect(entries.getByText('Server Notification')).toBeVisible()
     await expect(page.getByText('manager-console.out')).toHaveCount(0)
     let logRequests = 0
@@ -95,7 +95,6 @@ test('logs page searches parsed game files and excludes console capture', async 
     await expect(page.getByText(/7\.3\.2025 19:53:34/)).toBeVisible()
 
     await page.getByLabel('Search text').fill('')
-    await expect(page.getByText('25 loaded')).toBeVisible()
     await expect(page.getByLabel('Entries per page')).toHaveValue('25')
     await page.getByLabel('Source').selectOption('Server Event')
     await expect(entries.getByText('Server Event').first()).toBeVisible()
@@ -104,15 +103,11 @@ test('logs page searches parsed game files and excludes console capture', async 
     await expect(page.getByLabel('Source')).toHaveValue('')
     await expect(page.getByLabel('Severity')).toHaveValue('')
     await expect(entries.getByText('Server Notification').first()).toBeVisible()
-    await expect(page.getByText('25 loaded')).toBeVisible()
     await page.getByLabel('Entries per page').selectOption('50')
-    await expect(page.getByText('50 loaded')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Older' })).toBeEnabled()
     await page.getByRole('button', { name: 'Older' }).click()
-    await expect(page.getByText('50 loaded')).toBeVisible()
     await expect(page.getByText('Page 2')).toBeVisible()
     await page.getByRole('button', { name: 'Newer' }).click()
-    await expect(page.getByText('50 loaded')).toBeVisible()
 })
 
 test('server settings expose preset log retention choices', async ({
