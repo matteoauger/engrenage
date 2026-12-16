@@ -4,7 +4,7 @@
 //! duplicated here.
 
 use db::migrate::MIGRATIONS;
-use db::{Db, game_versions, server_settings};
+use db::{Db, game_versions, server_logs, server_settings};
 
 fn temp_db_path(label: &str) -> std::path::PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -40,7 +40,7 @@ fn seed_pre_v3(path: &std::path::Path) {
     conn.pragma_update(None, "journal_mode", "WAL").unwrap();
     conn.execute_batch("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);")
         .unwrap();
-    for &(version, batch) in &MIGRATIONS[..(MIGRATIONS.len() - 1)] {
+    for &(version, batch) in &MIGRATIONS[..2] {
         conn.execute_batch(&format!(
             "BEGIN IMMEDIATE; {batch} INSERT INTO schema_version (version) VALUES ({version}); COMMIT;"
         ))
@@ -57,6 +57,29 @@ fn seed_pre_v3(path: &std::path::Path) {
     .unwrap();
     conn.execute_batch(
         "INSERT INTO audit_log (at, event, username, detail)
+         VALUES (1, 'login', 'admin', NULL);",
+    )
+    .unwrap();
+}
+
+/// Reproduce a database whose schema marker reached v6 even though the
+/// server-log tables from migration 6 are absent.
+fn seed_v6_without_log_tables(path: &std::path::Path) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    conn.execute_batch("CREATE TABLE schema_version (version INTEGER NOT NULL);")
+        .unwrap();
+    for &(version, batch) in MIGRATIONS.iter().take_while(|(version, _)| *version < 6) {
+        conn.execute_batch(&format!(
+            "BEGIN IMMEDIATE; {batch} INSERT INTO schema_version (version) VALUES ({version}); COMMIT;"
+        ))
+        .unwrap();
+    }
+    conn.execute_batch(
+        "INSERT INTO schema_version (version) VALUES (6);
+         INSERT INTO game_versions (name, channel, source, discovered_at)
+         VALUES ('1.22.7', 'stable', 'manual', 1000);
+         INSERT INTO audit_log (at, event, username, detail)
          VALUES (1, 'login', 'admin', NULL);",
     )
     .unwrap();
@@ -109,6 +132,39 @@ async fn pre_v3_database_upgrades_and_preserves_rows() {
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].name, "1.22.6");
     assert_eq!(server_settings::current_version(&db).await.unwrap(), None);
+
+    std::fs::remove_file(&path).ok();
+}
+
+#[tokio::test]
+async fn v6_database_missing_log_tables_is_repaired_without_losing_data() {
+    let path = temp_db_path("v6-missing-logs");
+    seed_v6_without_log_tables(&path);
+
+    assert_eq!(schema_version(&path), 6);
+    let db = Db::open(&path).unwrap();
+
+    assert_eq!(schema_version(&path), CURRENT_VERSION);
+    assert!(server_logs::list_files(&db).await.unwrap().is_empty());
+    assert!(
+        server_logs::search(&db, None, 0, None, None, None, None, None, None, 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let versions = game_versions::list_versions(&db).await.unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].name, "1.22.7");
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let log_file_table: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'server_log_files')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(log_file_table);
 
     std::fs::remove_file(&path).ok();
 }

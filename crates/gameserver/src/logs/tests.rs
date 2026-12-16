@@ -1,0 +1,169 @@
+use super::*;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tempfile::TempDir;
+
+#[test]
+fn unix_epoch_converts_to_iso_date() {
+    assert_eq!(filesystem::unix_seconds_to_iso(0), "1970-01-01T00:00:00");
+}
+
+#[test]
+fn leap_day_converts_to_iso_date() {
+    assert_eq!(
+        filesystem::unix_seconds_to_iso(1_709_164_800),
+        "2024-02-29T00:00:00"
+    );
+}
+
+#[test]
+fn retention_subtracts_calendar_months_and_clamps_to_month_end() {
+    let january_31 = UNIX_EPOCH + Duration::from_secs(1_706_659_200);
+    assert_eq!(
+        filesystem::unix_seconds_to_iso(
+            i64::try_from(
+                filesystem::retention_cutoff(january_31, 1)
+                    .duration_since(UNIX_EPOCH)
+                    .expect("cutoff after epoch")
+                    .as_secs()
+            )
+            .expect("seconds fit")
+        ),
+        "2023-12-31T00:00:00"
+    );
+
+    let march_31_leap_year = UNIX_EPOCH + Duration::from_secs(1_711_843_200);
+    assert_eq!(
+        filesystem::unix_seconds_to_iso(
+            i64::try_from(
+                filesystem::retention_cutoff(march_31_leap_year, 1)
+                    .duration_since(UNIX_EPOCH)
+                    .expect("cutoff after epoch")
+                    .as_secs()
+            )
+            .expect("seconds fit")
+        ),
+        "2024-02-29T00:00:00"
+    );
+}
+
+#[test]
+fn validates_search_cursor_and_time_ranges() {
+    assert!(
+        validate_search(&LogSearch {
+            before_id: Some(5),
+            ..LogSearch::default()
+        })
+        .is_err()
+    );
+    assert!(
+        validate_search(&LogSearch {
+            from: Some("2026-02-01T00:00:00".to_owned()),
+            to: Some("2026-01-01T00:00:00".to_owned()),
+            ..LogSearch::default()
+        })
+        .is_err()
+    );
+    assert!(
+        validate_search(&LogSearch {
+            from: Some("not a date".to_owned()),
+            ..LogSearch::default()
+        })
+        .is_err()
+    );
+}
+
+#[tokio::test]
+async fn search_indexes_files_incrementally_and_ignores_console_capture() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let logs_dir = temp.path().join("Logs");
+    tokio::fs::create_dir_all(&logs_dir)
+        .await
+        .expect("create logs dir");
+    let server_log = logs_dir.join("server-main.log");
+    tokio::fs::write(
+        &server_log,
+        "7.3.2025 19:53:34 [Server Notification] World loaded\n",
+    )
+    .await
+    .expect("write log");
+    tokio::fs::write(
+        logs_dir.join("manager-console.out"),
+        "7.3.2025 19:53:35 [Server Error] hidden from Logs page\n",
+    )
+    .await
+    .expect("write console capture");
+    let logs = test_logs(&temp, &logs_dir);
+
+    let first = logs
+        .search(
+            LogSearch {
+                query: Some("World".to_owned()),
+                ..LogSearch::default()
+            },
+            6,
+            true,
+        )
+        .await
+        .expect("first search");
+    assert_eq!(first.entries.len(), 1);
+    assert_eq!(first.entries[0].message, "World loaded");
+
+    tokio::fs::write(
+        &server_log,
+        "7.3.2025 19:53:34 [Server Notification] World loaded\n7.3.2025 19:54:34 [Server Event] Player joined\n",
+    )
+    .await
+    .expect("append log");
+    let second = logs
+        .search(
+            LogSearch {
+                query: Some("joined".to_owned()),
+                ..LogSearch::default()
+            },
+            6,
+            true,
+        )
+        .await
+        .expect("incremental search");
+    assert_eq!(second.entries.len(), 1);
+    assert_eq!(second.entries[0].source, "Server Event");
+}
+
+#[tokio::test]
+async fn expired_run_directories_are_removed_but_current_run_is_kept() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let logs_dir = temp.path().join("Logs");
+    let old_dir = logs_dir.join("sessions/1-0");
+    let current_dir = logs_dir.join(format!(
+        "sessions/{}-1",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_millis()
+    ));
+    tokio::fs::create_dir_all(&old_dir)
+        .await
+        .expect("old run dir");
+    tokio::fs::create_dir_all(&current_dir)
+        .await
+        .expect("current run dir");
+    tokio::fs::write(old_dir.join("server-main.log"), "old line\n")
+        .await
+        .expect("old log");
+    tokio::fs::write(current_dir.join("server-main.log"), "new line\n")
+        .await
+        .expect("current log");
+    let logs = test_logs(&temp, &logs_dir);
+
+    logs.files(1, true).await.expect("list and expire");
+
+    assert!(!old_dir.exists());
+    assert!(current_dir.exists());
+}
+
+fn test_logs(temp: &TempDir, logs_dir: &Path) -> Logs {
+    let db_path = temp.path().join("logs.db");
+    let db = db::Db::open(&db_path).expect("open database");
+    Logs::new(db, logs_dir.to_owned())
+}

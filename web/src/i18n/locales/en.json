@@ -13,6 +13,7 @@
     "nav": {
         "dashboard": "Dashboard",
         "console": "Console",
+        "logs": "Logs",
         "mods": "Mods",
         "players": "Players",
         "configuration": "Configuration",
@@ -280,6 +281,13 @@
             "description": "Port the gameserver listens on.",
             "invalid": "The port must be a number between 1 and 65535."
         },
+        "logs": {
+            "retentionLabel": "History retention (months)",
+            "retentionDescription": "Choose how long archived server runs are kept before cleanup.",
+            "retentionOption_one": "{{count}} month",
+            "retentionOption_other": "{{count}} months",
+            "currentRetentionOption": "Current setting: {{months}} months"
+        },
         "restart": {
             "title": "Restart needed",
             "body": "The settings have been saved. The server needs to restart for some of the changes to take effect.",
@@ -357,5 +365,43 @@
             "keyboardHint": "↑/↓ suggestions or history · Tab complete · Esc dismiss · Enter send"
         },
         "errorToast": "Console error"
+    },
+    "logs": {
+        "title": "Server logs",
+        "subtitle": "Search and filter Vintage Story log files across server runs.",
+        "loadError": "Could not load server logs.",
+        "filtersHeading": "Find entries",
+        "searchLabel": "Search text",
+        "searchPlaceholder": "Search messages, errors, or player names…",
+        "levelLabel": "Severity",
+        "allLevels": "All severities",
+        "sourceLabel": "Source",
+        "allSources": "All sources",
+        "pageSizeLabel": "Entries per page",
+        "levels": {
+            "error": "Error",
+            "warning": "Warning",
+            "info": "Info",
+            "debug": "Debug"
+        },
+        "fromLabel": "From",
+        "toLabel": "To",
+        "following": "Following newest entries",
+        "paused": "Following paused",
+        "indexing": "Indexing retained history…",
+        "pause": "Pause",
+        "follow": "Resume follow",
+        "refreshButton": "Refresh logs",
+        "clearFilters": "Clear filters",
+        "jumpLatest": "Jump to latest",
+        "empty": "No matching log entries.",
+        "previousPage": "Newer",
+        "nextPage": "Older",
+        "pageNumber": "Page {{page}}",
+        "timeColumn": "Time",
+        "levelColumn": "Level",
+        "sourceColumn": "Source",
+        "messageColumn": "Message",
+        "entryTruncated": "Entry is long; the displayed raw text is truncated."
     }
 }

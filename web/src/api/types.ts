@@ -127,4 +127,39 @@ export interface ServerStatusResponse {
 export interface SettingsResponse {
     autostartGameserver: boolean
     serverPort: number
+    logRetentionMonths: number
+}
+
+export interface LogFileInfo {
+    path: string
+    name: string
+    bytes: number
+    indexedBytes: number
+}
+
+export interface LogFilesResponse {
+    files: LogFileInfo[]
+    sources: string[]
+    totalBytes: number
+    indexingComplete: boolean
+}
+
+export interface LogEntry {
+    id: number
+    timestamp: string
+    level: 'error' | 'warning' | 'info' | 'debug'
+    source: string
+    file: string
+    message: string
+    raw: string
+    truncated: boolean
+}
+
+export interface LogEntriesResponse {
+    entries: LogEntry[]
+    nextTimestamp: string | null
+    nextId: number | null
+    snapshotId: number
+    totalBytes: number
+    indexingComplete: boolean
 }

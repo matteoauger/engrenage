@@ -9,6 +9,7 @@ use std::sync::{
     atomic::{AtomicU8, AtomicU64, Ordering},
 };
 use std::time::Duration;
+use std::{fs, path::PathBuf, time::SystemTime};
 
 use downloader::GameVersion;
 use system::config::ProcessConfig as LaunchConfig;
@@ -502,17 +503,61 @@ async fn resolve_launch_config(state: &GameServer) -> Result<LaunchConfig, Manag
         return Err(ManagerError::NotInstalled(version_name));
     }
 
-    Ok(build_launch_config(&config, &version))
+    let log_path = create_run_log_dir(&config)?;
+
+    Ok(build_launch_config(&config, &version, log_path))
 }
 
-fn build_launch_config(config: &config::Config, version: &GameVersion) -> LaunchConfig {
+fn build_launch_config(
+    config: &config::Config,
+    version: &GameVersion,
+    log_path: PathBuf,
+) -> LaunchConfig {
     LaunchConfig {
         port: Some(config.server.port),
         runner_dir: config.runner_folder(&version.name()),
         data_dir: config.server_data_dir(),
+        log_path: Some(log_path),
         child_command: config.server.child_command.clone(),
         stop_timeout: Duration::from_secs(config.server.stop_timeout_secs),
     }
+}
+
+/// Create a unique per-run directory and return its absolute path for
+/// Vintage Story's `--logPath` option.
+fn create_run_log_dir(config: &config::Config) -> Result<PathBuf, ManagerError> {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+    let sessions_dir = config.server_data_dir().join("Logs").join("sessions");
+    fs::create_dir_all(&sessions_dir).map_err(system::error::ProcessError::from)?;
+
+    let epoch_millis = SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|err| {
+            system::error::ProcessError::RuntimeError(format!(
+                "system clock is before the Unix epoch: {err}"
+            ))
+        })?
+        .as_millis();
+
+    for _ in 0..10 {
+        let run_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let candidate = sessions_dir.join(format!("{epoch_millis}-{run_id}"));
+        match fs::create_dir(&candidate) {
+            Ok(()) => {
+                return fs::canonicalize(candidate)
+                    .map_err(system::error::ProcessError::from)
+                    .map_err(ManagerError::from);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(system::error::ProcessError::from(err).into()),
+        }
+    }
+
+    Err(system::error::ProcessError::RuntimeError(
+        "could not allocate a unique server-run log directory".to_owned(),
+    )
+    .into())
 }
 
 #[cfg(test)]
@@ -645,6 +690,24 @@ mod tests {
             }),
             ServerStatus::Starting { warning: false }
         );
+    }
+
+    #[test]
+    fn server_run_log_directories_are_unique_and_absolute() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let config = config::Config {
+            data_dir: temp.path().to_owned(),
+            ..config::Config::default()
+        };
+
+        let first = create_run_log_dir(&config).expect("first run path");
+        let second = create_run_log_dir(&config).expect("second run path");
+
+        assert!(first.is_absolute());
+        assert_ne!(first, second);
+        assert!(first.starts_with(config.server_data_dir().join("Logs/sessions")));
+        assert!(first.is_dir());
+        assert!(second.is_dir());
     }
 
     /// The phase guard resets the phase to idle even when the operation is

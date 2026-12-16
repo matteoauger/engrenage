@@ -89,6 +89,74 @@ pub const MIGRATIONS: &[(i64, &str)] = &[
         ALTER TABLE installations ADD COLUMN bytes INTEGER;
         "#,
     ),
+    (
+        6,
+        r#"
+        CREATE TABLE server_log_files (
+            id INTEGER PRIMARY KEY,
+            relative_path TEXT NOT NULL UNIQUE,
+            identity TEXT NOT NULL,
+            prefix_hash TEXT NOT NULL DEFAULT '',
+            indexed_bytes INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE server_log_entries (
+            id INTEGER PRIMARY KEY,
+            file_id INTEGER NOT NULL REFERENCES server_log_files(id) ON DELETE CASCADE,
+            byte_offset INTEGER NOT NULL,
+            byte_length INTEGER NOT NULL,
+            timestamp TEXT NOT NULL,
+            level TEXT NOT NULL,
+            source TEXT NOT NULL,
+            UNIQUE(file_id, byte_offset)
+        );
+        CREATE INDEX server_log_entries_time
+            ON server_log_entries(timestamp DESC, id DESC);
+        CREATE INDEX server_log_entries_file
+            ON server_log_entries(file_id, byte_offset);
+
+        CREATE VIRTUAL TABLE server_log_fts USING fts5(
+            message,
+            content='',
+            contentless_delete=1
+        );
+        "#,
+    ),
+    (
+        7,
+        r#"
+        CREATE TABLE IF NOT EXISTS server_log_files (
+            id INTEGER PRIMARY KEY,
+            relative_path TEXT NOT NULL UNIQUE,
+            identity TEXT NOT NULL,
+            prefix_hash TEXT NOT NULL DEFAULT '',
+            indexed_bytes INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS server_log_entries (
+            id INTEGER PRIMARY KEY,
+            file_id INTEGER NOT NULL REFERENCES server_log_files(id) ON DELETE CASCADE,
+            byte_offset INTEGER NOT NULL,
+            byte_length INTEGER NOT NULL,
+            timestamp TEXT NOT NULL,
+            level TEXT NOT NULL,
+            source TEXT NOT NULL,
+            UNIQUE(file_id, byte_offset)
+        );
+        CREATE INDEX IF NOT EXISTS server_log_entries_time
+            ON server_log_entries(timestamp DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS server_log_entries_file
+            ON server_log_entries(file_id, byte_offset);
+
+        CREATE VIRTUAL TABLE IF NOT EXISTS server_log_fts USING fts5(
+            message,
+            content='',
+            contentless_delete=1
+        );
+        "#,
+    ),
 ];
 
 pub fn migrate(conn: &Connection) -> anyhow::Result<()> {

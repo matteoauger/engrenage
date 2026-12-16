@@ -46,6 +46,10 @@ pub struct ServerConfig {
     #[serde(default = "default_server_port")]
     pub port: u16,
 
+    /// Number of months to retain archived server-run logs.
+    #[serde(default = "default_log_retention_months")]
+    pub log_retention_months: u8,
+
     /// Launch argv override (program + arguments) for the game server
     /// process. When set, the manager launches exactly this instead of the
     /// assigned runner's `VintagestoryServer` (tests, unusual layouts).
@@ -69,6 +73,7 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             port: default_server_port(),
+            log_retention_months: default_log_retention_months(),
             child_command: None,
             stop_timeout_secs: default_stop_timeout_secs(),
             autostart_gameserver: false,
@@ -96,6 +101,10 @@ fn default_data_dir() -> PathBuf {
 
 fn default_server_port() -> u16 {
     42420
+}
+
+fn default_log_retention_months() -> u8 {
+    6
 }
 
 fn default_stop_timeout_secs() -> u64 {
@@ -129,6 +138,11 @@ impl Config {
         if self.server.port == 0 {
             return Err(ConfigError::Validate(
                 "server.port must not be 0 (an OS-random port cannot be tracked)".to_owned(),
+            ));
+        }
+        if !(1..=24).contains(&self.server.log_retention_months) {
+            return Err(ConfigError::Validate(
+                "server.log_retention_months must be between 1 and 24".to_owned(),
             ));
         }
         Ok(())
@@ -212,6 +226,7 @@ mod tests {
     fn server_defaults() {
         let config = Config::default();
         assert_eq!(config.server.port, 42420);
+        assert_eq!(config.server.log_retention_months, 6);
         assert_eq!(config.server.child_command, None);
         assert_eq!(config.server.stop_timeout_secs, 20);
         assert_eq!(
@@ -235,6 +250,7 @@ mod tests {
             stop_timeout_secs = 5
             child_command = ["/usr/bin/fake-vs-server", "--quiet"]
             autostart_gameserver = true
+            log_retention_months = 24
         "#,
         )
         .expect("must parse");
@@ -248,6 +264,42 @@ mod tests {
             ])
         );
         assert!(config.server.autostart_gameserver);
+        assert_eq!(config.server.log_retention_months, 24);
+    }
+
+    #[test]
+    fn log_settings_default_when_absent() {
+        let config = Config::parse("[server]\nport = 43000").expect("must parse");
+
+        assert_eq!(config.server.log_retention_months, 6);
+    }
+
+    #[test]
+    fn validation_rejects_log_retention_outside_one_to_twenty_four_months() {
+        for months in [0, 25, u8::MAX] {
+            let config = Config {
+                server: ServerConfig {
+                    log_retention_months: months,
+                    ..ServerConfig::default()
+                },
+                ..Config::default()
+            };
+
+            assert!(
+                matches!(config.validate(), Err(ConfigError::Validate(message)) if message.contains("log_retention_months")),
+                "months={months} should fail validation"
+            );
+        }
+    }
+
+    #[test]
+    fn stale_persistent_logs_option_does_not_break_config_loading() {
+        let config = Config::parse(
+            "[server]\nport = 43000\npersistent_logs = false\nlog_retention_months = 6",
+        )
+        .expect("stale option must not break loading");
+        assert_eq!(config.server.port, 43000);
+        assert_eq!(config.server.log_retention_months, 6);
     }
 
     #[test]

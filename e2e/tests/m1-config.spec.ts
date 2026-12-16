@@ -250,13 +250,14 @@ test('version list keeps keyboard selection valid when polled options shrink', a
 
     await page.goto('/config')
     const trigger = page.getByRole('button', { name: 'Version' })
+    const versionOptions = page.getByRole('listbox').getByRole('option')
     await expect(trigger).toContainText('1.22.9')
     await trigger.click()
-    await expect(page.getByRole('option')).toHaveCount(3)
+    await expect(versionOptions).toHaveCount(3)
     await trigger.press('End')
     shrinkOptions = true
 
-    await expect(page.getByRole('option')).toHaveCount(2)
+    await expect(versionOptions).toHaveCount(2)
     await expect(trigger).toHaveAttribute(
         'aria-activedescendant',
         'version-select-option-1.22.8'
@@ -326,7 +327,7 @@ test('save stays disabled until a version is downloaded', async ({ page }) => {
     const versionTrigger = page.getByRole('button', { name: 'Version' })
     if (await versionTrigger.isEnabled()) {
         await versionTrigger.click()
-        const options = page.getByRole('option')
+        const options = page.getByRole('listbox').getByRole('option')
         if ((await options.count()) > 1) {
             await options.nth(1).click()
             await expect(

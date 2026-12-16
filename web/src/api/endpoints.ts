@@ -42,4 +42,8 @@ export const endpoints = {
             `/api/players/${encodeURIComponent(playerId)}/role`,
     },
     settings: '/api/settings',
+    logs: {
+        files: '/api/logs/files',
+        entries: '/api/logs/entries',
+    },
 } as const

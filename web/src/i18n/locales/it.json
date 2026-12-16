@@ -13,6 +13,7 @@
     "nav": {
         "dashboard": "Pannello",
         "console": "Console",
+        "logs": "Registri",
         "mods": "Mod",
         "players": "Giocatori",
         "configuration": "Configurazione",
@@ -280,6 +281,13 @@
             "description": "Porta su cui il server di gioco è in ascolto.",
             "invalid": "La porta deve essere un numero compreso tra 1 e 65535."
         },
+        "logs": {
+            "retentionLabel": "Conservazione cronologia (mesi)",
+            "retentionDescription": "Scegli per quanto tempo conservare le esecuzioni archiviate prima della pulizia.",
+            "retentionOption_one": "{{count}} mese",
+            "retentionOption_other": "{{count}} mesi",
+            "currentRetentionOption": "Impostazione attuale: {{months}} mesi"
+        },
         "restart": {
             "title": "Riavvio necessario",
             "body": "Le impostazioni sono state salvate. Il server deve essere riavviato perché alcune delle modifiche abbiano effetto.",
@@ -357,5 +365,43 @@
             "keyboardHint": "↑/↓ suggerimenti o cronologia · Tab completa · Esc chiudi · Invio invia"
         },
         "errorToast": "Errore della console"
+    },
+    "logs": {
+        "title": "Registri del server",
+        "subtitle": "Cerca e filtra i file di Vintage Story tra diverse esecuzioni.",
+        "loadError": "Impossibile caricare i registri del server.",
+        "filtersHeading": "Trova voci",
+        "searchLabel": "Testo da cercare",
+        "searchPlaceholder": "Cerca messaggi, errori o nomi dei giocatori…",
+        "levelLabel": "Gravità",
+        "allLevels": "Tutte le gravità",
+        "sourceLabel": "Origine",
+        "allSources": "Tutte le origini",
+        "pageSizeLabel": "Voci per pagina",
+        "levels": {
+            "error": "Errore",
+            "warning": "Avviso",
+            "info": "Info",
+            "debug": "Debug"
+        },
+        "fromLabel": "Da",
+        "toLabel": "A",
+        "following": "Segui le nuove voci",
+        "paused": "Aggiornamento in pausa",
+        "indexing": "Indicizzazione della cronologia…",
+        "pause": "Pausa",
+        "follow": "Riprendi aggiornamento",
+        "refreshButton": "Aggiorna i registri",
+        "clearFilters": "Cancella filtri",
+        "jumpLatest": "Vai alle più recenti",
+        "empty": "Nessuna voce corrispondente.",
+        "previousPage": "Più recenti",
+        "nextPage": "Più vecchie",
+        "pageNumber": "Pagina {{page}}",
+        "timeColumn": "Ora",
+        "levelColumn": "Livello",
+        "sourceColumn": "Origine",
+        "messageColumn": "Messaggio",
+        "entryTruncated": "La voce è lunga; il testo originale visualizzato è troncato."
     }
 }

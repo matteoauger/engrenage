@@ -29,6 +29,9 @@ const PlayersPage = lazy(() =>
 const ConsolePage = lazy(() =>
     import('./pages/ConsolePage').then((m) => ({ default: m.ConsolePage }))
 )
+const LogsPage = lazy(() =>
+    import('./pages/LogsPage').then((m) => ({ default: m.LogsPage }))
+)
 
 function RouteLoadingFallback() {
     const { t } = useTranslation()
@@ -90,6 +93,14 @@ const router = createBrowserRouter([
                 element: (
                     <Suspense fallback={<RouteLoadingFallback />}>
                         <ConsolePage />
+                    </Suspense>
+                ),
+            },
+            {
+                path: 'logs',
+                element: (
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                        <LogsPage />
                     </Suspense>
                 ),
             },

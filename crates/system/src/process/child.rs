@@ -84,7 +84,13 @@ impl ChildServerProcess {
             .arg("--dataPath")
             .arg(data_dir)
             .arg("--port")
-            .arg(format!("{port}"))
+            .arg(format!("{port}"));
+        if let Some(log_path) = &self.config.log_path {
+            fs::create_dir_all(log_path)?;
+            let absolute_log_path = fs::canonicalize(log_path)?;
+            command.arg("--logPath").arg(absolute_log_path);
+        }
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::from(console_out))
             .stderr(Stdio::from(console_err))

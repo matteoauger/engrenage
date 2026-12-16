@@ -13,6 +13,7 @@
     "nav": {
         "dashboard": "Dashboard",
         "console": "Konsole",
+        "logs": "Protokolle",
         "mods": "Mods",
         "players": "Spieler",
         "configuration": "Konfiguration",
@@ -280,6 +281,13 @@
             "description": "Port, auf dem der Gameserver lauscht.",
             "invalid": "Der Port muss eine Zahl zwischen 1 und 65535 sein."
         },
+        "logs": {
+            "retentionLabel": "Aufbewahrung (Monate)",
+            "retentionDescription": "Lege fest, wie lange archivierte Serverläufe vor der Bereinigung aufbewahrt werden.",
+            "retentionOption_one": "{{count}} Monat",
+            "retentionOption_other": "{{count}} Monate",
+            "currentRetentionOption": "Aktuelle Einstellung: {{months}} Monate"
+        },
         "restart": {
             "title": "Neustart erforderlich",
             "body": "Die Einstellungen wurden gespeichert. Der Server muss neu gestartet werden, damit einige der Änderungen wirksam werden.",
@@ -357,5 +365,43 @@
             "keyboardHint": "↑/↓ Vorschläge oder Verlauf · Tab vervollständigen · Esc schließen · Enter senden"
         },
         "errorToast": "Konsolenfehler"
+    },
+    "logs": {
+        "title": "Serverprotokolle",
+        "subtitle": "Vintage-Story-Protokolle aus verschiedenen Serverläufen durchsuchen und filtern.",
+        "loadError": "Serverprotokolle konnten nicht geladen werden.",
+        "filtersHeading": "Einträge finden",
+        "searchLabel": "Suchtext",
+        "searchPlaceholder": "Nach Meldungen, Fehlern oder Spielernamen suchen…",
+        "levelLabel": "Schweregrad",
+        "allLevels": "Alle Schweregrade",
+        "sourceLabel": "Quelle",
+        "allSources": "Alle Quellen",
+        "pageSizeLabel": "Einträge pro Seite",
+        "levels": {
+            "error": "Fehler",
+            "warning": "Warnung",
+            "info": "Info",
+            "debug": "Debug"
+        },
+        "fromLabel": "Von",
+        "toLabel": "Bis",
+        "following": "Neueste Einträge werden verfolgt",
+        "paused": "Live-Verfolgung pausiert",
+        "indexing": "Historie wird indiziert…",
+        "pause": "Pausieren",
+        "follow": "Verfolgung fortsetzen",
+        "refreshButton": "Protokolle aktualisieren",
+        "clearFilters": "Filter zurücksetzen",
+        "jumpLatest": "Zu den neuesten",
+        "empty": "Keine passenden Protokolleinträge.",
+        "previousPage": "Neuere",
+        "nextPage": "Ältere",
+        "pageNumber": "Seite {{page}}",
+        "timeColumn": "Zeit",
+        "levelColumn": "Stufe",
+        "sourceColumn": "Quelle",
+        "messageColumn": "Meldung",
+        "entryTruncated": "Der Eintrag ist lang; der angezeigte Rohtext wurde gekürzt."
     }
 }

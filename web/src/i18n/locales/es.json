@@ -13,6 +13,7 @@
     "nav": {
         "dashboard": "Panel",
         "console": "Consola",
+        "logs": "Registros",
         "mods": "Mods",
         "players": "Jugadores",
         "configuration": "Configuración",
@@ -280,6 +281,13 @@
             "description": "Puerto en el que escucha el servidor de juego.",
             "invalid": "El puerto debe ser un número entre 1 y 65535."
         },
+        "logs": {
+            "retentionLabel": "Retención del historial (meses)",
+            "retentionDescription": "Elige cuánto tiempo se conservan las ejecuciones archivadas antes de limpiarlas.",
+            "retentionOption_one": "{{count}} mes",
+            "retentionOption_other": "{{count}} meses",
+            "currentRetentionOption": "Configuración actual: {{months}} meses"
+        },
         "restart": {
             "title": "Reinicio necesario",
             "body": "Los ajustes se han guardado. El servidor debe reiniciarse para que algunos de los cambios surtan efecto.",
@@ -357,5 +365,43 @@
             "keyboardHint": "↑/↓ sugerencias o historial · Tab completar · Esc cerrar · Intro enviar"
         },
         "errorToast": "Error de la consola"
+    },
+    "logs": {
+        "title": "Registros del servidor",
+        "subtitle": "Busca y filtra los archivos de Vintage Story de distintas ejecuciones.",
+        "loadError": "No se pudieron cargar los registros del servidor.",
+        "filtersHeading": "Buscar entradas",
+        "searchLabel": "Texto de búsqueda",
+        "searchPlaceholder": "Busca mensajes, errores o nombres de jugadores…",
+        "levelLabel": "Gravedad",
+        "allLevels": "Todos los niveles",
+        "sourceLabel": "Origen",
+        "allSources": "Todos los orígenes",
+        "pageSizeLabel": "Entradas por página",
+        "levels": {
+            "error": "Error",
+            "warning": "Aviso",
+            "info": "Info",
+            "debug": "Depuración"
+        },
+        "fromLabel": "Desde",
+        "toLabel": "Hasta",
+        "following": "Siguiendo las entradas más recientes",
+        "paused": "Seguimiento pausado",
+        "indexing": "Indexando el historial…",
+        "pause": "Pausar",
+        "follow": "Reanudar seguimiento",
+        "refreshButton": "Actualizar registros",
+        "clearFilters": "Borrar filtros",
+        "jumpLatest": "Ir al final",
+        "empty": "No hay entradas que coincidan.",
+        "previousPage": "Más recientes",
+        "nextPage": "Más antiguas",
+        "pageNumber": "Página {{page}}",
+        "timeColumn": "Hora",
+        "levelColumn": "Nivel",
+        "sourceColumn": "Origen",
+        "messageColumn": "Mensaje",
+        "entryTruncated": "La entrada es larga; el texto original mostrado está truncado."
     }
 }

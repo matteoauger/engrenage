@@ -13,6 +13,7 @@
     "nav": {
         "dashboard": "Dashboard",
         "console": "Console",
+        "logs": "Logboeken",
         "mods": "Mods",
         "players": "Spelers",
         "configuration": "Configuratie",
@@ -280,6 +281,13 @@
             "description": "Poort waarop de gameserver luistert.",
             "invalid": "De poort moet een getal tussen 1 en 65535 zijn."
         },
+        "logs": {
+            "retentionLabel": "Geschiedenis bewaren (maanden)",
+            "retentionDescription": "Kies hoelang gearchiveerde serverruns bewaard blijven voordat ze worden opgeschoond.",
+            "retentionOption_one": "{{count}} maand",
+            "retentionOption_other": "{{count}} maanden",
+            "currentRetentionOption": "Huidige instelling: {{months}} maanden"
+        },
         "restart": {
             "title": "Herstart nodig",
             "body": "De instellingen zijn opgeslagen. De server moet opnieuw worden gestart zodat sommige van de wijzigingen van kracht worden.",
@@ -357,5 +365,43 @@
             "keyboardHint": "↑/↓ suggesties of geschiedenis · Tab aanvullen · Esc sluiten · Enter verzenden"
         },
         "errorToast": "Consolefout"
+    },
+    "logs": {
+        "title": "Serverlogboeken",
+        "subtitle": "Doorzoek en filter Vintage Story-logbestanden van verschillende serverruns.",
+        "loadError": "Serverlogboeken konden niet worden geladen.",
+        "filtersHeading": "Logregels zoeken",
+        "searchLabel": "Zoektekst",
+        "searchPlaceholder": "Zoek berichten, fouten of spelersnamen…",
+        "levelLabel": "Ernst",
+        "allLevels": "Alle niveaus",
+        "sourceLabel": "Bron",
+        "allSources": "Alle bronnen",
+        "pageSizeLabel": "Regels per pagina",
+        "levels": {
+            "error": "Fout",
+            "warning": "Waarschuwing",
+            "info": "Info",
+            "debug": "Debug"
+        },
+        "fromLabel": "Vanaf",
+        "toLabel": "Tot",
+        "following": "Nieuwste regels volgen",
+        "paused": "Volgen gepauzeerd",
+        "indexing": "Geschiedenis indexeren…",
+        "pause": "Pauzeren",
+        "follow": "Volgen hervatten",
+        "refreshButton": "Logboeken vernieuwen",
+        "clearFilters": "Filters wissen",
+        "jumpLatest": "Naar nieuwste",
+        "empty": "Geen overeenkomende logregels.",
+        "previousPage": "Nieuwer",
+        "nextPage": "Ouder",
+        "pageNumber": "Pagina {{page}}",
+        "timeColumn": "Tijd",
+        "levelColumn": "Niveau",
+        "sourceColumn": "Bron",
+        "messageColumn": "Bericht",
+        "entryTruncated": "Deze regel is lang; de getoonde ruwe tekst is afgekapt."
     }
 }

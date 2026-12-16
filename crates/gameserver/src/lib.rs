@@ -7,9 +7,11 @@
 pub mod install;
 pub mod jobs;
 pub mod lifecycle;
+pub mod logs;
 pub mod players;
 pub mod state;
 pub mod versions;
 
 pub use lifecycle::server_manager::{AutostartOutcome, ServerManager, ServerStatus};
+pub use logs::{LogEntry, LogFiles, LogPage, LogSearch, LogsError};
 pub use state::GameServer;

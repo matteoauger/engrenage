@@ -161,6 +161,14 @@ impl ConfigStore {
         for (key, value) in edits {
             insert_key(&mut doc, &key, value)?;
         }
+        // Remove the retired setting from existing configs when a user next
+        // saves dashboard settings. It is intentionally ignored while loading.
+        if let Some(server) = doc
+            .get_mut("server")
+            .and_then(|item| item.as_table_like_mut())
+        {
+            server.remove("persistent_logs");
+        }
 
         let rendered = doc.to_string();
         let updated = Config::parse(&rendered)?;
@@ -311,6 +319,25 @@ mod tests {
         assert!(on_disk.contains("# keep me"));
         assert!(on_disk.contains("autostart_gameserver = true"));
         assert!(store.get().server.autostart_gameserver);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn edit_removes_the_retired_persistent_logs_option() {
+        let dir = tmp_dir("retired-logs-option");
+        let path = dir.join("engrenage.toml");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, "[server]\nport = 43000\npersistent_logs = false\n")
+            .expect("writing legacy config");
+
+        let store = ConfigStore::load(Some(&path)).expect("legacy config must load");
+        store
+            .edit("server.log_retention_months", 12_u8)
+            .expect("edit must succeed");
+        let on_disk = std::fs::read_to_string(&path).expect("config must remain");
+        assert!(!on_disk.contains("persistent_logs"));
+        assert!(on_disk.contains("log_retention_months = 12"));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -36,6 +36,7 @@ async fn lifecycle_app_with_autostart(autostart: bool) -> (TestApp, String) {
         stop_timeout_secs: 2,
         child_command: Some(vec![FIXTURE.to_owned()]),
         autostart_gameserver: autostart,
+        log_retention_months: 6,
     };
     // A throwaway upstream base: lifecycle tests never hit the network.
     app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await
