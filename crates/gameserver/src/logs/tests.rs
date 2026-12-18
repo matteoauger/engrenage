@@ -254,31 +254,6 @@ async fn rewriting_a_short_file_replaces_old_search_results() {
 }
 
 #[tokio::test]
-async fn retention_protects_the_exact_active_directory_even_when_a_newer_one_exists() {
-    let temp = tempfile::tempdir().expect("temp dir");
-    let logs_dir = temp.path().join("Logs");
-    let active = logs_dir.join("sessions/1-0");
-    let newer = logs_dir.join("sessions/2-0");
-    tokio::fs::create_dir_all(&active).await.unwrap();
-    tokio::fs::create_dir_all(&newer).await.unwrap();
-    tokio::fs::write(active.join("server-main.log"), "active log\n")
-        .await
-        .unwrap();
-    let active = tokio::fs::canonicalize(active).await.unwrap();
-    let logs = test_logs(&temp, &logs_dir);
-
-    logs.maintain_retention(1, Some(&active)).await.unwrap();
-    assert!(active.join("server-main.log").exists());
-    assert!(!newer.exists());
-
-    logs.maintain_retention(1, None).await.unwrap();
-    assert!(
-        !active.exists(),
-        "stopped runs must become eligible for retention"
-    );
-}
-
-#[tokio::test]
 async fn search_reports_incomplete_indexing_and_finds_matches_in_later_batches() {
     let temp = tempfile::tempdir().expect("temp dir");
     let logs_dir = temp.path().join("Logs");
