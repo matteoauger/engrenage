@@ -369,6 +369,8 @@
         "title": "Serverprotokolle",
         "subtitle": "Vintage-Story-Protokolle aus verschiedenen Serverläufen durchsuchen und filtern.",
         "loadError": "Serverprotokolle konnten nicht geladen werden.",
+        "indexingIncomplete": "Protokolle werden indexiert — die Ergebnisse sind unvollständig. Falls der Fortschritt pausiert, aktualisiere die Protokolle, um fortzufahren.",
+        "indexingSnapshot": "Einige Protokolle sind noch nicht indexiert. Springe zu den neuesten Einträgen, um die Indexierung mit einem neuen Stand fortzusetzen.",
         "filtersHeading": "Einträge finden",
         "searchLabel": "Suchtext",
         "searchPlaceholder": "Nach Meldungen, Fehlern oder Spielernamen suchen…",

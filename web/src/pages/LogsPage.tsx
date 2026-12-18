@@ -19,6 +19,7 @@ import { SelectField } from '../components/ui/form/SelectField'
 import { TextField } from '../components/ui/form/TextField'
 
 const EMPTY_ENTRIES: LogEntry[] = []
+const MAX_INDEXING_REQUESTS = 10
 
 type Cursor = {
     timestamp: string
@@ -51,6 +52,7 @@ export function LogsPage() {
     const [pageSize, setPageSize] = useState(25)
     const [fromDraft, setFromDraft] = useState('')
     const [toDraft, setToDraft] = useState('')
+    const [refreshGeneration, setRefreshGeneration] = useState(0)
     const [paginationState, setPaginationState] =
         useState<PaginationState>(EMPTY_PAGINATION)
 
@@ -117,20 +119,41 @@ export function LogsPage() {
             cursor?.timestamp,
             cursor?.id,
             pagination.snapshotId,
+            refreshGeneration,
         ],
         queryFn: () => apiGet<LogEntriesResponse>(entriesUrl),
         refetchOnWindowFocus: false,
         refetchOnReconnect: false,
+        // Each request indexes a bounded batch. Keep the latest page live
+        // during catch-up, but never silently change a pinned paging snapshot.
+        refetchInterval: (query) =>
+            latestPage &&
+            query.state.status !== 'error' &&
+            query.state.data?.indexingComplete === false &&
+            query.state.dataUpdateCount < MAX_INDEXING_REQUESTS
+                ? 1_000
+                : false,
+        refetchIntervalInBackground: false,
         retry: false,
     })
 
     const latestEntries = entriesQuery.data?.entries ?? EMPTY_ENTRIES
+    const indexingIncomplete = entriesQuery.data?.indexingComplete === false
+    const filesIncomplete = filesQuery.data?.indexingComplete === false
+    const indexingComplete = entriesQuery.data?.indexingComplete === true
+    const refetchFiles = filesQuery.refetch
+
+    useEffect(() => {
+        // Refresh source choices once catch-up has discovered the remaining files.
+        if (indexingComplete && filesIncomplete) void refetchFiles()
+    }, [indexingComplete, filesIncomplete, refetchFiles])
 
     function loadOlder() {
         const page = entriesQuery.data
         const nextTimestamp = page?.nextTimestamp
         const nextId = page?.nextId
         if (
+            (latestPage && page?.indexingComplete === false) ||
             nextTimestamp === null ||
             nextTimestamp === undefined ||
             nextId === null ||
@@ -160,14 +183,15 @@ export function LogsPage() {
     }
 
     function jumpToLatest() {
-        const alreadyLatest = latestPage
         setPaginationState({ ...EMPTY_PAGINATION, filterKey })
+        setRefreshGeneration((generation) => generation + 1)
         if (scrollRef.current) scrollRef.current.scrollTop = 0
-        if (alreadyLatest) void entriesQuery.refetch()
     }
 
     function refreshLogs() {
-        void Promise.all([filesQuery.refetch(), entriesQuery.refetch()])
+        // A new query generation resets the automatic catch-up budget.
+        setRefreshGeneration((generation) => generation + 1)
+        void filesQuery.refetch()
     }
 
     function clearFilters() {
@@ -200,13 +224,20 @@ export function LogsPage() {
                             variant="secondary"
                             size="sm"
                             className="ml-3"
-                            onClick={() => {
-                                void filesQuery.refetch()
-                                void entriesQuery.refetch()
-                            }}
+                            onClick={refreshLogs}
                         >
                             {t('common.retry')}
                         </Button>
+                    </Alert>
+                )}
+
+                {indexingIncomplete && (
+                    <Alert>
+                        {t(
+                            latestPage
+                                ? 'logs.indexingIncomplete'
+                                : 'logs.indexingSnapshot'
+                        )}
                     </Alert>
                 )}
 
@@ -330,6 +361,7 @@ export function LogsPage() {
                     entries={latestEntries}
                     loading={isInitialLoading}
                     hasOlder={Boolean(
+                        !(latestPage && indexingIncomplete) &&
                         entriesQuery.data?.nextTimestamp &&
                         entriesQuery.data.nextId !== null
                     )}

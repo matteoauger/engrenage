@@ -369,6 +369,8 @@
         "title": "Server logs",
         "subtitle": "Search and filter Vintage Story log files across server runs.",
         "loadError": "Could not load server logs.",
+        "indexingIncomplete": "Indexing logs — results are incomplete. If progress pauses, refresh logs to continue.",
+        "indexingSnapshot": "Some logs are not indexed yet. Jump to latest to continue indexing with a fresh snapshot.",
         "filtersHeading": "Find entries",
         "searchLabel": "Search text",
         "searchPlaceholder": "Search messages, errors, or player names…",

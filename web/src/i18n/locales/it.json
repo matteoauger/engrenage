@@ -369,6 +369,8 @@
         "title": "Registri del server",
         "subtitle": "Cerca e filtra i file di Vintage Story tra diverse esecuzioni.",
         "loadError": "Impossibile caricare i registri del server.",
+        "indexingIncomplete": "Indicizzazione dei registri — i risultati sono incompleti. Se l’avanzamento si interrompe, aggiorna i registri per continuare.",
+        "indexingSnapshot": "Alcuni registri non sono ancora indicizzati. Vai ai più recenti per continuare l’indicizzazione con una nuova istantanea.",
         "filtersHeading": "Trova voci",
         "searchLabel": "Testo da cercare",
         "searchPlaceholder": "Cerca messaggi, errori o nomi dei giocatori…",

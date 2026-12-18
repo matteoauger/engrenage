@@ -369,6 +369,8 @@
         "title": "Registros del servidor",
         "subtitle": "Busca y filtra los archivos de Vintage Story de distintas ejecuciones.",
         "loadError": "No se pudieron cargar los registros del servidor.",
+        "indexingIncomplete": "Indexando registros — los resultados están incompletos. Si el progreso se detiene, actualiza los registros para continuar.",
+        "indexingSnapshot": "Algunos registros aún no están indexados. Ve a los más recientes para continuar la indexación con una nueva instantánea.",
         "filtersHeading": "Buscar entradas",
         "searchLabel": "Texto de búsqueda",
         "searchPlaceholder": "Busca mensajes, errores o nombres de jugadores…",

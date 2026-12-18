@@ -369,6 +369,8 @@
         "title": "Serverlogboeken",
         "subtitle": "Doorzoek en filter Vintage Story-logbestanden van verschillende serverruns.",
         "loadError": "Serverlogboeken konden niet worden geladen.",
+        "indexingIncomplete": "Logboeken worden geïndexeerd — de resultaten zijn onvolledig. Vernieuw de logboeken als de voortgang pauzeert.",
+        "indexingSnapshot": "Sommige logboeken zijn nog niet geïndexeerd. Ga naar de nieuwste vermeldingen om verder te indexeren met een nieuwe momentopname.",
         "filtersHeading": "Logregels zoeken",
         "searchLabel": "Zoektekst",
         "searchPlaceholder": "Zoek berichten, fouten of spelersnamen…",

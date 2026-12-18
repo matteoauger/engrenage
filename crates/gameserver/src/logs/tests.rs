@@ -277,3 +277,45 @@ async fn retention_protects_the_exact_active_directory_even_when_a_newer_one_exi
         "stopped runs must become eligible for retention"
     );
 }
+
+#[tokio::test]
+async fn search_reports_incomplete_indexing_and_finds_matches_in_later_batches() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let logs_dir = temp.path().join("Logs");
+    tokio::fs::create_dir_all(&logs_dir).await.unwrap();
+    let mut line = "7.3.2025 19:53:34 [Event] ".to_owned();
+    line.push_str(&"x".repeat(8191 - line.len()));
+    line.push('\n');
+    let mut contents = line.repeat(MAX_INDEX_BYTES_PER_REFRESH as usize / line.len());
+    contents.push_str("7.3.2025 19:54:34 [Event] Needle\n");
+    tokio::fs::write(logs_dir.join("server-main.log"), contents)
+        .await
+        .unwrap();
+    let logs = test_logs(&temp, &logs_dir);
+    let query = LogSearch {
+        query: Some("Needle".into()),
+        ..LogSearch::default()
+    };
+
+    let first = logs.search(query.clone(), 6, None).await.unwrap();
+    assert!(!first.indexing_complete);
+    assert!(first.entries.is_empty());
+    let caught_up = logs.search(query.clone(), 6, None).await.unwrap();
+    assert!(caught_up.indexing_complete);
+    assert_eq!(caught_up.entries[0].message, "Needle");
+    let snapshot = logs
+        .search(
+            LogSearch {
+                snapshot_id: Some(first.snapshot_id),
+                ..query
+            },
+            6,
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(
+        snapshot.entries.is_empty(),
+        "catch-up must not change existing snapshots"
+    );
+}

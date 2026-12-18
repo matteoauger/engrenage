@@ -142,3 +142,127 @@ test('server settings expose preset log retention choices', async ({
     })
     expect(restore.status()).toBe(200)
 })
+
+test('logs catch up before paging and preserve an existing snapshot', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    await page.clock.install()
+    await page.route('**/api/logs/files', (route) =>
+        route.fulfill({
+            json: {
+                files: [],
+                sources: ['Event'],
+                totalBytes: 12_000_000,
+                indexingComplete: true,
+            },
+        })
+    )
+    const requests: URL[] = []
+    await page.route('**/api/logs/entries?**', (route) => {
+        const url = new URL(route.request().url())
+        requests.push(url)
+        const snapshot = url.searchParams.has('snapshotId')
+        const complete = !snapshot && requests.length >= 3
+        return route.fulfill({
+            json: {
+                entries: [
+                    {
+                        id: snapshot ? 1 : 10,
+                        timestamp: '2025-03-07T19:53:34',
+                        level: 'info',
+                        source: 'Event',
+                        file: 'server-main.log',
+                        message: snapshot ? 'Older entry' : 'Indexed entry',
+                        raw: 'log entry',
+                        truncated: false,
+                    },
+                ],
+                nextTimestamp: '2025-03-07T19:53:34',
+                nextId: snapshot ? null : 10,
+                snapshotId: 10,
+                totalBytes: 12_000_000,
+                indexingComplete: complete,
+            },
+        })
+    })
+    await page.goto('/logs')
+    await expect(page.getByText(/Indexing logs/)).toBeVisible()
+    await expect(
+        page.getByRole('button', { name: 'Older', exact: true })
+    ).toBeDisabled()
+    for (let count = 2; count <= 3; count++) {
+        await page.clock.fastForward(1_100)
+        await expect.poll(() => requests.length).toBe(count)
+        await expect(
+            page.getByRole('button', { name: 'Indexed entry', exact: true })
+        ).toBeVisible()
+    }
+    await expect(page.getByText(/Indexing logs/)).toHaveCount(0)
+    await page.clock.fastForward(3_000)
+    expect(requests).toHaveLength(3)
+    expect(requests.every((url) => !url.searchParams.has('snapshotId'))).toBe(
+        true
+    )
+
+    await page.getByRole('button', { name: 'Older', exact: true }).click()
+    await expect(page.getByText('Page 2')).toBeVisible()
+    await expect(page.getByText(/Some logs are not indexed yet/)).toBeVisible()
+    expect(requests.at(-1)?.searchParams.get('snapshotId')).toBe('10')
+    await page.clock.fastForward(3_000)
+    expect(requests).toHaveLength(4)
+
+    await page.getByRole('button', { name: 'Jump to latest' }).click()
+    await expect(page.getByText('Page 1')).toBeVisible()
+    expect(requests.at(-1)?.searchParams.has('snapshotId')).toBe(false)
+})
+
+test('log indexing pauses after a bounded batch and refresh resumes it', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    await page.clock.install()
+    await page.route('**/api/logs/files', (route) =>
+        route.fulfill({
+            json: {
+                files: [],
+                sources: [],
+                totalBytes: 100_000_000,
+                indexingComplete: true,
+            },
+        })
+    )
+    let requests = 0
+    await page.route('**/api/logs/entries?**', (route) => {
+        requests++
+        return route.fulfill({
+            json: {
+                entries: [],
+                nextTimestamp: null,
+                nextId: null,
+                snapshotId: requests,
+                totalBytes: 100_000_000,
+                indexingComplete: false,
+            },
+        })
+    })
+    await page.goto('/logs')
+    await expect(page.getByText(/Indexing logs/)).toBeVisible()
+    for (let count = 2; count <= 10; count++) {
+        await page.clock.fastForward(1_100)
+        await expect.poll(() => requests).toBe(count)
+        await expect(
+            page.getByRole('button', { name: 'Refresh logs' })
+        ).toBeEnabled()
+    }
+    await page.clock.fastForward(5_000)
+    expect(requests).toBe(10)
+    await expect(page.getByText(/results are incomplete/)).toBeVisible()
+    await page.getByRole('button', { name: 'Refresh logs' }).click()
+    await expect.poll(() => requests).toBe(11)
+    await expect(
+        page.getByRole('button', { name: 'Refresh logs' })
+    ).toBeEnabled()
+    await page.clock.fastForward(1_100)
+    await expect.poll(() => requests).toBe(12)
+})

@@ -369,6 +369,8 @@
         "title": "Journaux du serveur",
         "subtitle": "Rechercher et filtrer les fichiers Vintage Story de plusieurs exécutions.",
         "loadError": "Impossible de charger les journaux du serveur.",
+        "indexingIncomplete": "Indexation des journaux — les résultats sont incomplets. Si la progression s’arrête, actualisez les journaux pour continuer.",
+        "indexingSnapshot": "Certains journaux ne sont pas encore indexés. Affichez les plus récents pour poursuivre l’indexation avec un nouvel instantané.",
         "filtersHeading": "Rechercher des entrées",
         "searchLabel": "Texte à rechercher",
         "searchPlaceholder": "Rechercher des messages, erreurs ou joueurs…",
