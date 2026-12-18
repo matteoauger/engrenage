@@ -20,7 +20,11 @@ async fn lifecycle_app() -> (TestApp, String) {
     let server = engrenage::config::ServerConfig {
         port: common::available_tcp_port(),
         stop_timeout_secs: 2,
-        child_command: Some(vec![FIXTURE.to_owned()]),
+        child_command: Some(vec![
+            FIXTURE.to_owned(),
+            "--fake-mode".to_owned(),
+            "delayed-readiness".to_owned(),
+        ]),
         ..engrenage::config::ServerConfig::default()
     };
     app_with_session("http://127.0.0.1:1".to_owned(), Some(server)).await
@@ -46,7 +50,8 @@ async fn ws_status_should_require_authentication() {
 }
 
 /// A fresh connection receives the authoritative snapshot first, then the
-/// transitions broadcast by the status bridge (starting → running here).
+/// transitions broadcast by the status bridge (starting → running only after
+/// the fake server emits its readiness marker).
 #[tokio::test]
 async fn ws_status_should_send_initial_snapshot_then_transitions() {
     let (app, cookie) = lifecycle_app().await;
@@ -65,8 +70,9 @@ async fn ws_status_should_send_initial_snapshot_then_transitions() {
     assert_eq!(snapshot["assignedVersion"], "1.22.7");
     assert_eq!(snapshot["autostart"], "not_attempted");
 
-    // Start the server: the connection must observe Starting → Running.
-    common::send(
+    // Start the server: it must remain Starting during the fixture's delay,
+    // then transition to Running once the readiness marker appears.
+    let response = common::send(
         app.router.clone(),
         "POST",
         "/api/server/start",
@@ -74,11 +80,17 @@ async fn ws_status_should_send_initial_snapshot_then_transitions() {
         Some(&cookie),
     )
     .await;
+    let start_status: Value =
+        serde_json::from_str(&common::body_string(response).await).expect("start response");
+    assert_eq!(start_status["state"], "starting");
+    assert_eq!(start_status["startupWarning"], false);
 
     let began = std::time::Instant::now();
+    let mut saw_starting = false;
     loop {
         let text = ws_next_text(&mut ws).await.expect("transition broadcast");
         let message: Value = serde_json::from_str(&text).expect("protocol frame");
+        saw_starting |= message["state"] == "starting";
         if message["state"] == "running" {
             break;
         }
@@ -87,6 +99,7 @@ async fn ws_status_should_send_initial_snapshot_then_transitions() {
             "never reached running: {text}"
         );
     }
+    assert!(saw_starting, "the server should be reported starting first");
 
     common::send(
         app.router.clone(),

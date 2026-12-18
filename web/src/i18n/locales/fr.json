@@ -13,6 +13,7 @@
     "nav": {
         "dashboard": "Tableau de bord",
         "console": "Console",
+        "logs": "Journaux",
         "mods": "Mods",
         "players": "Joueurs",
         "configuration": "Configuration",
@@ -75,6 +76,7 @@
             "failed": "échec",
             "unknown": "inconnu"
         },
+        "serverStartupWarning": "Le démarrage prend plus de temps que prévu. Le processus est actif, mais son état prêt n’a pas été confirmé.",
         "serverStart": "Démarrer",
         "serverRestart": "Redémarrer",
         "serverStop": "Arrêter",
@@ -144,7 +146,6 @@
         "whitelist": {
             "listed": "Inscrit",
             "title": "Liste blanche",
-            "description": "Choisissez un joueur connu parmi les suggestions ou saisissez un nouveau nom.",
             "enableLabel": "Activer la liste blanche",
             "modeUnknown": "Inconnu",
             "serverUnavailable": "Démarrez le serveur pour gérer la liste blanche.",
@@ -279,6 +280,13 @@
             "description": "Port sur lequel le serveur de jeu écoute.",
             "invalid": "Le port doit être un nombre compris entre 1 et 65535."
         },
+        "logs": {
+            "retentionLabel": "Conservation de l'historique (mois)",
+            "retentionDescription": "Choisissez combien de temps conserver les exécutions archivées avant leur nettoyage.",
+            "retentionOption_one": "{{count}} mois",
+            "retentionOption_other": "{{count}} mois",
+            "currentRetentionOption": "Valeur actuelle : {{months}} mois"
+        },
         "restart": {
             "title": "Redémarrage nécessaire",
             "body": "Les paramètres ont été enregistrés. Le serveur doit redémarrer pour que certains des changements prennent effet.",
@@ -342,8 +350,59 @@
         "subtitle": "Console interactive du serveur — les commandes vont directement au serveur.",
         "connecting": "Connexion…",
         "connectingNote": "nouvelle tentative automatique",
+        "connected": "Console connectée",
+        "initializing": "Le serveur s’initialise…",
+        "ready": "Serveur prêt",
+        "startupWarning": "Le démarrage prend plus de temps que prévu. Le processus est actif, mais son état prêt n’a pas été confirmé.",
         "notRunning": "Serveur non démarré",
         "notRunningHint": "Démarrez le serveur depuis le tableau de bord pour utiliser la console.",
+        "commandLabel": "Commande",
+        "commandPlaceholder": "Saisissez une commande serveur",
+        "send": "Envoyer",
+        "autocomplete": {
+            "suggestions": "Suggestions de commandes",
+            "keyboardHint": "↑/↓ suggestions ou historique · Tab compléter · Esc fermer · Entrée envoyer"
+        },
         "errorToast": "Erreur de la console"
+    },
+    "logs": {
+        "title": "Journaux du serveur",
+        "subtitle": "Rechercher et filtrer les fichiers Vintage Story de plusieurs exécutions.",
+        "loadError": "Impossible de charger les journaux du serveur.",
+        "indexingIncomplete": "Indexation des journaux — les résultats sont incomplets. Si la progression s’arrête, actualisez les journaux pour continuer.",
+        "indexingSnapshot": "Certains journaux ne sont pas encore indexés. Affichez les plus récents pour poursuivre l’indexation avec un nouvel instantané.",
+        "filtersHeading": "Rechercher des entrées",
+        "searchLabel": "Texte à rechercher",
+        "searchPlaceholder": "Rechercher des messages, erreurs ou joueurs…",
+        "levelLabel": "Gravité",
+        "allLevels": "Toutes les gravités",
+        "sourceLabel": "Source",
+        "allSources": "Toutes les sources",
+        "pageSizeLabel": "Entrées par page",
+        "levels": {
+            "error": "Erreur",
+            "warning": "Avertissement",
+            "info": "Info",
+            "debug": "Débogage"
+        },
+        "fromLabel": "Depuis",
+        "toLabel": "Jusqu'à",
+        "following": "Suivi des dernières entrées",
+        "paused": "Suivi en pause",
+        "indexing": "Indexation de l'historique…",
+        "pause": "Pause",
+        "follow": "Reprendre le suivi",
+        "refreshButton": "Actualiser les journaux",
+        "clearFilters": "Effacer les filtres",
+        "jumpLatest": "Aller aux dernières",
+        "empty": "Aucune entrée correspondante.",
+        "previousPage": "Plus récentes",
+        "nextPage": "Plus anciennes",
+        "pageNumber": "Page {{page}}",
+        "timeColumn": "Heure",
+        "levelColumn": "Niveau",
+        "sourceColumn": "Source",
+        "messageColumn": "Message",
+        "entryTruncated": "Entrée longue : le texte brut affiché est tronqué."
     }
 }

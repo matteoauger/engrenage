@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type { BanPreset, PlayerInfo } from '../../api/types'
-import { ConfirmDialog } from '../ConfirmDialog'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { SelectListbox } from '../ui/SelectListbox'
 import { TextField } from '../ui/form/TextField'
 import { playerName } from './playerUtils'

@@ -13,6 +13,7 @@
     "nav": {
         "dashboard": "Dashboard",
         "console": "Console",
+        "logs": "Logboeken",
         "mods": "Mods",
         "players": "Spelers",
         "configuration": "Configuratie",
@@ -75,6 +76,7 @@
             "failed": "mislukt",
             "unknown": "onbekend"
         },
+        "serverStartupWarning": "Het opstarten duurt langer dan verwacht. Het proces is actief, maar de gereedheid is niet bevestigd.",
         "serverStart": "Start",
         "serverRestart": "Herstart",
         "serverStop": "Stop",
@@ -144,7 +146,6 @@
         "whitelist": {
             "listed": "Op whitelist",
             "title": "Whitelist",
-            "description": "Kies bekende spelers uit de suggesties of voer een nieuwe naam in.",
             "enableLabel": "Whitelist inschakelen",
             "modeUnknown": "Onbekend",
             "serverUnavailable": "Start de gameserver om de whitelist te beheren.",
@@ -279,6 +280,13 @@
             "description": "Poort waarop de gameserver luistert.",
             "invalid": "De poort moet een getal tussen 1 en 65535 zijn."
         },
+        "logs": {
+            "retentionLabel": "Geschiedenis bewaren (maanden)",
+            "retentionDescription": "Kies hoelang gearchiveerde serverruns bewaard blijven voordat ze worden opgeschoond.",
+            "retentionOption_one": "{{count}} maand",
+            "retentionOption_other": "{{count}} maanden",
+            "currentRetentionOption": "Huidige instelling: {{months}} maanden"
+        },
         "restart": {
             "title": "Herstart nodig",
             "body": "De instellingen zijn opgeslagen. De server moet opnieuw worden gestart zodat sommige van de wijzigingen van kracht worden.",
@@ -342,8 +350,59 @@
         "subtitle": "Interactieve serverconsole — opdrachten gaan rechtstreeks naar de server.",
         "connecting": "Verbinden…",
         "connectingNote": "automatisch opnieuw proberen",
+        "connected": "Console verbonden",
+        "initializing": "Server wordt geïnitialiseerd…",
+        "ready": "Server gereed",
+        "startupWarning": "Het opstarten duurt langer dan verwacht. Het proces is actief, maar de gereedheid is niet bevestigd.",
         "notRunning": "Server draait niet",
         "notRunningHint": "Start de server vanaf het dashboard om de console te gebruiken.",
+        "commandLabel": "Opdracht",
+        "commandPlaceholder": "Voer een serveropdracht in",
+        "send": "Verzenden",
+        "autocomplete": {
+            "suggestions": "Opdrachtsuggesties",
+            "keyboardHint": "↑/↓ suggesties of geschiedenis · Tab aanvullen · Esc sluiten · Enter verzenden"
+        },
         "errorToast": "Consolefout"
+    },
+    "logs": {
+        "title": "Serverlogboeken",
+        "subtitle": "Doorzoek en filter Vintage Story-logbestanden van verschillende serverruns.",
+        "loadError": "Serverlogboeken konden niet worden geladen.",
+        "indexingIncomplete": "Logboeken worden geïndexeerd — de resultaten zijn onvolledig. Vernieuw de logboeken als de voortgang pauzeert.",
+        "indexingSnapshot": "Sommige logboeken zijn nog niet geïndexeerd. Ga naar de nieuwste vermeldingen om verder te indexeren met een nieuwe momentopname.",
+        "filtersHeading": "Logregels zoeken",
+        "searchLabel": "Zoektekst",
+        "searchPlaceholder": "Zoek berichten, fouten of spelersnamen…",
+        "levelLabel": "Ernst",
+        "allLevels": "Alle niveaus",
+        "sourceLabel": "Bron",
+        "allSources": "Alle bronnen",
+        "pageSizeLabel": "Regels per pagina",
+        "levels": {
+            "error": "Fout",
+            "warning": "Waarschuwing",
+            "info": "Info",
+            "debug": "Debug"
+        },
+        "fromLabel": "Vanaf",
+        "toLabel": "Tot",
+        "following": "Nieuwste regels volgen",
+        "paused": "Volgen gepauzeerd",
+        "indexing": "Geschiedenis indexeren…",
+        "pause": "Pauzeren",
+        "follow": "Volgen hervatten",
+        "refreshButton": "Logboeken vernieuwen",
+        "clearFilters": "Filters wissen",
+        "jumpLatest": "Naar nieuwste",
+        "empty": "Geen overeenkomende logregels.",
+        "previousPage": "Nieuwer",
+        "nextPage": "Ouder",
+        "pageNumber": "Pagina {{page}}",
+        "timeColumn": "Tijd",
+        "levelColumn": "Niveau",
+        "sourceColumn": "Bron",
+        "messageColumn": "Bericht",
+        "entryTruncated": "Deze regel is lang; de getoonde ruwe tekst is afgekapt."
     }
 }

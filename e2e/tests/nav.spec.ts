@@ -687,7 +687,7 @@ test('server controls are absent from the standalone login page', async ({
     await page.goto('/login')
 
     await expect(page.getByLabel('Username')).toBeVisible()
-    await expect(page.locator('header')).toHaveCount(0)
+    await expect(page.getByRole('navigation')).toHaveCount(0)
     await expect(
         page.getByRole('button', { name: 'Start', exact: true })
     ).toHaveCount(0)

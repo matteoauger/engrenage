@@ -22,24 +22,32 @@ use crate::state::AppState;
 /// frontend's settings surface); fields that cannot change at runtime
 /// (listen_addr, data_dir, …) stay out by design.
 ///
-/// The DTO serves both directions: GET always exposes every field
-/// (`server_port` is `Some`); PATCH treats an absent `server_port` as
-/// "leave the port unchanged" so the autostart toggle can save on its
-/// own. The port is applied by the server manager at spawn time (always
-/// forwarded as `--port`), so a change takes effect on the next start or
-/// restart — the frontend offers that restart explicitly.
+/// GET always exposes every field. PATCH uses [`SettingsPatch`], where absent
+/// values remain unchanged. The port is applied on the next server spawn;
+/// changing it does not silently restart a running server.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SettingsDto {
     pub autostart_gameserver: bool,
+    pub server_port: u16,
+    pub log_retention_months: u8,
+}
+
+/// PATCH accepts only changed values; absent fields remain untouched.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct SettingsPatch {
+    pub autostart_gameserver: Option<bool>,
     pub server_port: Option<u16>,
+    pub log_retention_months: Option<u8>,
 }
 
 impl From<&config::Config> for SettingsDto {
     fn from(config: &config::Config) -> Self {
         Self {
             autostart_gameserver: config.server.autostart_gameserver,
-            server_port: Some(config.server.port),
+            server_port: config.server.port,
+            log_retention_months: config.server.log_retention_months,
         }
     }
 }
@@ -54,16 +62,33 @@ pub async fn get(state: State<AppState>) -> Json<SettingsDto> {
 pub async fn patch(
     state: State<AppState>,
     Extension(ctx): Extension<SessionContext>,
-    Json(input): Json<SettingsDto>,
+    Json(input): Json<SettingsPatch>,
 ) -> Result<Json<SettingsDto>, AppError> {
-    // Values that cannot fail TOML serialization (bool, u16); the map to
-    // Internal is purely defensive.
-    let mut edits = vec![edit(
-        "server.autostart_gameserver",
-        input.autostart_gameserver,
-    )?];
+    if input
+        .log_retention_months
+        .is_some_and(|months| ![1, 3, 6, 12, 24].contains(&months))
+    {
+        return Err(AppError::BadRequest(
+            ErrorCode::BadRequest,
+            "logRetentionMonths must be one of 1, 3, 6, 12, or 24".to_owned(),
+        ));
+    }
+
+    let mut edits = Vec::new();
+    if let Some(autostart) = input.autostart_gameserver {
+        edits.push(edit("server.autostart_gameserver", autostart)?);
+    }
     if let Some(port) = input.server_port {
         edits.push(edit("server.port", port)?);
+    }
+    if let Some(months) = input.log_retention_months {
+        edits.push(edit("server.log_retention_months", months)?);
+    }
+    if edits.is_empty() {
+        return Err(AppError::BadRequest(
+            ErrorCode::BadRequest,
+            "at least one setting must be provided".to_owned(),
+        ));
     }
 
     // Blocking file I/O under a write lock: keep it off the async core.
@@ -83,19 +108,34 @@ pub async fn patch(
             err => AppError::Internal(anyhow::anyhow!("persisting settings: {err}")),
         })?;
 
-    let mut detail = format!(
-        "autostart_gameserver={}",
-        updated.server.autostart_gameserver
-    );
-    if input.server_port.is_some() {
-        detail.push_str(&format!(", port={}", updated.server.port));
+    let mut details = Vec::new();
+    if input.autostart_gameserver.is_some() {
+        details.push(format!(
+            "autostart_gameserver={}",
+            updated.server.autostart_gameserver
+        ));
     }
-
-    audit::record(&state.db, "settings_update", &ctx.username, Some(detail)).await;
+    if input.server_port.is_some() {
+        details.push(format!("port={}", updated.server.port));
+    }
+    if input.log_retention_months.is_some() {
+        details.push(format!(
+            "log_retention_months={}",
+            updated.server.log_retention_months
+        ));
+    }
+    audit::record(
+        &state.db,
+        "settings_update",
+        &ctx.username,
+        Some(details.join(", ")),
+    )
+    .await;
 
     tracing::info!(
         autostart_gameserver = updated.server.autostart_gameserver,
         port = updated.server.port,
+        log_retention_months = updated.server.log_retention_months,
         "settings updated"
     );
     Ok(Json(SettingsDto::from(&updated)))

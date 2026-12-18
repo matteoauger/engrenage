@@ -14,7 +14,7 @@ describe('parseStatusMessage', () => {
     it('parses a full status frame (the enriched stream contract)', () => {
         expect(
             parseStatusMessage(
-                '{"type":"status","state":"running","pid":4242,"uptimeMs":12345,"detail":"d","assignedVersion":"1.22.7","autostart":"started"}'
+                '{"type":"status","state":"running","pid":4242,"uptimeMs":12345,"detail":"d","startupWarning":true,"assignedVersion":"1.22.7","autostart":"started"}'
             )
         ).toEqual({
             type: 'status',
@@ -22,6 +22,7 @@ describe('parseStatusMessage', () => {
             pid: 4242,
             uptimeMs: 12345,
             detail: 'd',
+            startupWarning: true,
             assignedVersion: '1.22.7',
             autostart: 'started',
         })
@@ -56,6 +57,9 @@ describe('parseStatusMessage', () => {
         ).toBeNull()
         expect(
             parseStatusMessage('{"type":"status","assignedVersion":42}')
+        ).toBeNull()
+        expect(
+            parseStatusMessage('{"type":"status","startupWarning":"yes"}')
         ).toBeNull()
         expect(parseStatusMessage('not json')).toBeNull()
         expect(parseStatusMessage('{"type":"status"}')).toBeNull()
@@ -143,6 +147,7 @@ describe('statusFromMessage', () => {
             pid: 4242,
             uptimeMs: 12345,
             detail: null,
+            startupWarning: false,
             autostart: 'not_attempted',
             autostartMessage: null,
         })
@@ -153,6 +158,7 @@ describe('statusFromMessage', () => {
                 pid: null,
                 uptimeMs: null,
                 detail: null,
+                startupWarning: false,
                 autostart: 'not_attempted',
                 autostartMessage: null,
             }
@@ -172,6 +178,7 @@ describe('statusFromMessage', () => {
             pid: null,
             uptimeMs: null,
             detail: null,
+            startupWarning: false,
             autostart: 'skipped_no_version',
             autostartMessage: null,
         })

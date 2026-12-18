@@ -48,7 +48,7 @@ async fn get_reads_defaults_and_patch_roundtrips() {
     assert_eq!(response.status(), axum::http::StatusCode::OK);
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": false, "serverPort": 42420}).to_string()
+        r#"{"autostartGameserver":false,"serverPort":42420,"logRetentionMonths":6}"#
     );
 
     let response = send(
@@ -62,7 +62,7 @@ async fn get_reads_defaults_and_patch_roundtrips() {
     assert_eq!(response.status(), axum::http::StatusCode::OK);
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": true, "serverPort": 42420}).to_string()
+        r#"{"autostartGameserver":true,"serverPort":42420,"logRetentionMonths":6}"#
     );
 
     // The change is visible to subsequent reads.
@@ -76,7 +76,7 @@ async fn get_reads_defaults_and_patch_roundtrips() {
     .await;
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": true, "serverPort": 42420}).to_string()
+        r#"{"autostartGameserver":true,"serverPort":42420,"logRetentionMonths":6}"#
     );
 }
 
@@ -95,6 +95,45 @@ async fn patch_rejects_unknown_fields() {
         Some(&cookie),
     )
     .await;
+    assert_eq!(
+        response.status(),
+        axum::http::StatusCode::UNPROCESSABLE_ENTITY
+    );
+}
+
+#[tokio::test]
+async fn patch_rejects_retired_persistent_logs_option() {
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+    let response = send(
+        app.router.clone(),
+        "PATCH",
+        "/api/settings",
+        Some(settings(json!({"persistentLogs": true}))),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(
+        response.status(),
+        axum::http::StatusCode::UNPROCESSABLE_ENTITY
+    );
+}
+
+#[tokio::test]
+async fn patch_rejects_removed_console_palette_setting() {
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+
+    let response = send(
+        app.router.clone(),
+        "PATCH",
+        "/api/settings",
+        Some(settings(json!({
+            "autostartGameserver": false,
+            "consolePalette": "colorblind"
+        }))),
+        Some(&cookie),
+    )
+    .await;
+
     assert_eq!(
         response.status(),
         axum::http::StatusCode::UNPROCESSABLE_ENTITY
@@ -131,7 +170,8 @@ async fn patch_persists_to_the_config_file() {
         "/api/settings",
         Some(settings(json!({
             "autostartGameserver": true,
-            "serverPort": 43001
+            "serverPort": 43001,
+            "logRetentionMonths": 24
         }))),
         Some(&cookie),
     )
@@ -142,11 +182,13 @@ async fn patch_persists_to_the_config_file() {
     assert!(on_disk.contains("# user comment"), "comments survive");
     assert!(on_disk.contains("autostart_gameserver = true"));
     assert!(on_disk.contains("port = 43001"));
+    assert!(on_disk.contains("log_retention_months = 24"));
 
     // A fresh process (new store, same file) sees the persisted values.
     let reloaded = engrenage::config::ConfigStore::load(Some(&config_path)).expect("reload");
     assert!(reloaded.get().server.autostart_gameserver);
     assert_eq!(reloaded.get().server.port, 43001);
+    assert_eq!(reloaded.get().server.log_retention_months, 24);
 
     // The audit row records both changed values.
     let row: String = app
@@ -160,7 +202,10 @@ async fn patch_persists_to_the_config_file() {
         })
         .await
         .unwrap();
-    assert_eq!(row, "autostart_gameserver=true, port=43001");
+    assert_eq!(
+        row,
+        "autostart_gameserver=true, port=43001, log_retention_months=24"
+    );
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -197,7 +242,7 @@ async fn patch_without_port_leaves_it_unchanged() {
     assert_eq!(response.status(), axum::http::StatusCode::OK);
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": true, "serverPort": 43000}).to_string()
+        r#"{"autostartGameserver":true,"serverPort":43000,"logRetentionMonths":6}"#
     );
 
     let on_disk = std::fs::read_to_string(&config_path).expect("config file");
@@ -266,11 +311,56 @@ async fn patch_rejects_invalid_port() {
     .await;
     assert_eq!(
         body_string(response).await,
-        json!({"autostartGameserver": false, "serverPort": 43000}).to_string()
+        r#"{"autostartGameserver":false,"serverPort":43000,"logRetentionMonths":6}"#
     );
 
     drop(app);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
+async fn patch_rejects_retention_values_outside_the_preset_list() {
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+
+    for months in [0, 2, 4, 5, 7, 8, 9, 10, 11, 13, 23, 25] {
+        let response = send(
+            app.router.clone(),
+            "PATCH",
+            "/api/settings",
+            Some(settings(json!({"logRetentionMonths": months}))),
+            Some(&cookie),
+        )
+        .await;
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::BAD_REQUEST,
+            "retention={months} must be rejected"
+        );
+    }
+}
+
+#[tokio::test]
+async fn patch_accepts_each_retention_preset() {
+    let (app, cookie) = app_with_session("http://127.0.0.1:1".to_owned(), None).await;
+
+    for months in [1, 3, 6, 12, 24] {
+        let response = send(
+            app.router.clone(),
+            "PATCH",
+            "/api/settings",
+            Some(settings(json!({"logRetentionMonths": months}))),
+            Some(&cookie),
+        )
+        .await;
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::OK,
+            "retention={months} should be accepted"
+        );
+        let body: Value =
+            serde_json::from_str(&body_string(response).await).expect("settings JSON");
+        assert_eq!(body["logRetentionMonths"], months);
+    }
 }
 
 /// Settings changes are security-relevant (autostart decides whether the

@@ -18,6 +18,7 @@ pub mod error;
 pub mod game_versions;
 pub mod installations;
 pub mod migrate;
+pub mod server_logs;
 pub mod server_settings;
 pub mod sessions;
 

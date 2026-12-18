@@ -93,6 +93,30 @@ export function useStatusWsLink(): StatusWsLink {
  *    on both, so it triggers on `stopped` from either. */
 export type StatusToastKind = 'started' | 'stopped' | 'failed'
 
+export interface ServerControlAvailability {
+    start: boolean
+    restart: boolean
+    stop: boolean
+}
+
+/** Whether each lifecycle action is safe to offer for the observed state.
+ *  Stop is available during startup because the spawned process can be
+ *  stopped before it reports application readiness. */
+export function serverControlAvailability(
+    state: ServerState,
+    actionPending: boolean
+): ServerControlAvailability {
+    if (actionPending) {
+        return { start: false, restart: false, stop: false }
+    }
+
+    return {
+        start: state === 'stopped' || state === 'failed',
+        restart: state === 'running',
+        stop: state === 'starting' || state === 'running',
+    }
+}
+
 export function statusTransitionToast(
     previous: ServerState | null,
     state: ServerState

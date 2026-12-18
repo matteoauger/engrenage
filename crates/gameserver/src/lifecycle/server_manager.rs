@@ -6,9 +6,14 @@
 use std::sync::Mutex as StdMutex;
 use std::sync::{
     Arc, RwLock,
-    atomic::{AtomicU8, Ordering},
+    atomic::{AtomicU8, AtomicU64, Ordering},
 };
 use std::time::Duration;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 use downloader::GameVersion;
 use system::config::ProcessConfig as LaunchConfig;
@@ -20,13 +25,21 @@ use crate::lifecycle::error::ManagerError;
 use crate::lifecycle::server_state;
 use crate::state::GameServer;
 
+/// Time before a live process that has not emitted the readiness marker is
+/// surfaced as a delayed startup.
+const STARTUP_WARNING_AFTER: Duration = Duration::from_secs(180);
+
 /// Lifecycle-level status exposed to the API and status stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerStatus {
     /// No server process is active.
     Stopped,
     /// A server process is starting.
-    Starting,
+    Starting {
+        /// True after the process has remained unready beyond the warning
+        /// threshold. The process is still alive and is not stopped.
+        warning: bool,
+    },
     /// A server process is running.
     Running { pid: u32, uptime: Option<Duration> },
     /// The server process exited unsuccessfully.
@@ -76,6 +89,14 @@ pub struct ServerManager {
     /// not a durable state). `None` means the autostart was not attempted
     /// (the flag is off) or has not run yet.
     autostart_outcome: RwLock<Option<AutostartOutcome>>,
+    /// Monotonically identifies each spawned process so output from an old
+    /// console session cannot mark a newer process ready.
+    start_generation: AtomicU64,
+    /// Generation whose Vintage Story readiness marker has been observed.
+    ready_generation: AtomicU64,
+    /// Exact directory of the last successfully spawned run. The guard also
+    /// serializes directory allocation with retention cleanup.
+    log_directory: Mutex<Option<PathBuf>>,
 }
 
 /// The outcome of the boot-time autostart, surfaced on the status
@@ -113,7 +134,7 @@ impl Phase {
     fn as_status(self) -> Option<ServerStatus> {
         match self {
             Phase::Idle => None,
-            Phase::Starting => Some(ServerStatus::Starting),
+            Phase::Starting => Some(ServerStatus::Starting { warning: false }),
             Phase::Stopping => Some(ServerStatus::Stopping),
         }
     }
@@ -147,6 +168,9 @@ impl ServerManager {
             phase: AtomicU8::new(Phase::Idle as u8),
             last_status: StdMutex::new(None),
             autostart_outcome: RwLock::new(None),
+            start_generation: AtomicU64::new(0),
+            ready_generation: AtomicU64::new(0),
+            log_directory: Mutex::new(None),
         }
     }
 
@@ -197,7 +221,7 @@ impl ServerManager {
             Some(process) => {
                 // `poll_status` is the sync core of the async `status()` (no
                 // awaits): safe to run inline under a short-lived guard.
-                let status: ServerStatus = process.poll_status()?.into();
+                let status = self.status_from_process(process.poll_status()?);
                 self.cache_status(status.clone());
                 Ok(Some(status))
             }
@@ -224,6 +248,48 @@ impl ServerManager {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    fn status_from_process(&self, status: ProcessStatus) -> ServerStatus {
+        match status {
+            ProcessStatus::Running { uptime, .. }
+                if self.ready_generation.load(Ordering::Acquire)
+                    != self.start_generation.load(Ordering::Acquire) =>
+            {
+                let warning = uptime.is_some_and(|elapsed| elapsed >= STARTUP_WARNING_AFTER);
+                ServerStatus::Starting { warning }
+            }
+            ProcessStatus::Running { pid, uptime } => ServerStatus::Running { pid, uptime },
+            other => other.into(),
+        }
+    }
+
+    fn begin_start(&self) -> u64 {
+        let generation = self.start_generation.fetch_add(1, Ordering::AcqRel) + 1;
+        self.ready_generation.store(0, Ordering::Release);
+        generation
+    }
+
+    /// The generation of the currently spawned process, if any.
+    pub fn readiness_generation(&self) -> u64 {
+        self.start_generation.load(Ordering::Acquire)
+    }
+
+    /// Keep this guard while applying retention so a concurrent spawn cannot
+    /// change the protected directory. Lifecycle operations take `slot` first;
+    /// retention callers must use only nonblocking status reads under this guard.
+    pub(crate) async fn lock_log_directory(&self) -> tokio::sync::MutexGuard<'_, Option<PathBuf>> {
+        self.log_directory.lock().await
+    }
+
+    /// Mark a process ready if `generation` still identifies the current
+    /// process. Returns false for stale console-session notifications.
+    pub fn mark_ready(&self, generation: u64) -> bool {
+        if self.readiness_generation() != generation {
+            return false;
+        }
+        self.ready_generation.store(generation, Ordering::Release);
+        true
     }
 
     /// Current process status.
@@ -261,7 +327,9 @@ impl ServerManager {
         }
         matches!(
             self.status(),
-            Ok(ServerStatus::Running { .. } | ServerStatus::Starting | ServerStatus::Stopping)
+            Ok(ServerStatus::Running { .. }
+                | ServerStatus::Starting { .. }
+                | ServerStatus::Stopping)
         )
     }
 
@@ -306,7 +374,7 @@ impl ServerManager {
             let _coordination = state.lock_version_state().await;
             resolve_launch_config(state).await
         };
-        self.run_phased(Phase::Starting, config, async move |manager, config| {
+        self.run_phased(Phase::Starting, config, async move |manager, mut config| {
             let mut slot = manager.lock_slot().await;
             // A finalized session is replaced; a live one is refused.
             if let Some(existing) = slot.as_mut() {
@@ -315,9 +383,14 @@ impl ServerManager {
                     _ => return Err(ManagerError::Running),
                 }
             }
+            let mut log_directory = manager.lock_log_directory().await;
+            let log_path = create_run_log_dir(&config.data_dir)?;
+            config.log_path = Some(log_path.clone());
+            manager.begin_start();
             let mut process = ChildServerProcess::new(config);
             process.start().await?;
             *slot = Some(process);
+            *log_directory = Some(log_path);
             Ok(())
         })
         .await
@@ -404,7 +477,7 @@ impl ServerManager {
             let _coordination = state.lock_version_state().await;
             resolve_launch_config(state).await
         };
-        self.run_phased(Phase::Stopping, config, async move |manager, config| {
+        self.run_phased(Phase::Stopping, config, async move |manager, mut config| {
             let mut slot = manager.lock_slot().await;
             let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
             match process.status()? {
@@ -419,9 +492,14 @@ impl ServerManager {
             }
             process.stop().await?;
             manager.set_phase(Phase::Starting);
+            let mut log_directory = manager.lock_log_directory().await;
+            let log_path = create_run_log_dir(&config.data_dir)?;
+            config.log_path = Some(log_path.clone());
+            manager.begin_start();
             let mut fresh = ChildServerProcess::new(config);
             fresh.start().await?;
             *slot = Some(fresh);
+            *log_directory = Some(log_path);
             Ok(())
         })
         .await
@@ -456,9 +534,47 @@ fn build_launch_config(config: &config::Config, version: &GameVersion) -> Launch
         port: Some(config.server.port),
         runner_dir: config.runner_folder(&version.name()),
         data_dir: config.server_data_dir(),
+        log_path: None,
         child_command: config.server.child_command.clone(),
         stop_timeout: Duration::from_secs(config.server.stop_timeout_secs),
     }
+}
+
+/// Create a unique per-run directory and return its absolute path for
+/// Vintage Story's `--logPath` option.
+fn create_run_log_dir(data_dir: &Path) -> Result<PathBuf, ManagerError> {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+    let sessions_dir = data_dir.join("Logs").join("sessions");
+    fs::create_dir_all(&sessions_dir).map_err(system::error::ProcessError::from)?;
+
+    let epoch_millis = SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|err| {
+            system::error::ProcessError::RuntimeError(format!(
+                "system clock is before the Unix epoch: {err}"
+            ))
+        })?
+        .as_millis();
+
+    for _ in 0..10 {
+        let run_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let candidate = sessions_dir.join(format!("{epoch_millis}-{run_id}"));
+        match fs::create_dir(&candidate) {
+            Ok(()) => {
+                return fs::canonicalize(candidate)
+                    .map_err(system::error::ProcessError::from)
+                    .map_err(ManagerError::from);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(system::error::ProcessError::from(err).into()),
+        }
+    }
+
+    Err(system::error::ProcessError::RuntimeError(
+        "could not allocate a unique server-run log directory".to_owned(),
+    )
+    .into())
 }
 
 #[cfg(test)]
@@ -484,7 +600,10 @@ mod tests {
 
         manager.set_phase(Phase::Starting);
         let began = Instant::now();
-        assert_eq!(manager.status().unwrap(), ServerStatus::Starting);
+        assert_eq!(
+            manager.status().unwrap(),
+            ServerStatus::Starting { warning: false }
+        );
         assert!(began.elapsed() < Duration::from_secs(1));
 
         manager.set_phase(Phase::Stopping);
@@ -535,6 +654,77 @@ mod tests {
 
         manager.set_phase(Phase::Idle);
         assert!(!manager.is_busy());
+    }
+
+    #[test]
+    fn running_process_should_remain_starting_until_its_generation_is_ready() {
+        let manager = ServerManager::new();
+        let generation = manager.begin_start();
+        let running = ProcessStatus::Running {
+            pid: 4242,
+            uptime: Some(Duration::from_secs(5)),
+        };
+
+        assert_eq!(
+            manager.status_from_process(running.clone()),
+            ServerStatus::Starting { warning: false }
+        );
+        assert!(manager.mark_ready(generation));
+        assert_eq!(
+            manager.status_from_process(running),
+            ServerStatus::Running {
+                pid: 4242,
+                uptime: Some(Duration::from_secs(5))
+            }
+        );
+    }
+
+    #[test]
+    fn unready_process_should_warn_after_the_startup_threshold() {
+        let manager = ServerManager::new();
+        manager.begin_start();
+
+        assert_eq!(
+            manager.status_from_process(ProcessStatus::Running {
+                pid: 4242,
+                uptime: Some(STARTUP_WARNING_AFTER),
+            }),
+            ServerStatus::Starting { warning: true }
+        );
+    }
+
+    #[test]
+    fn stale_readiness_notification_should_not_ready_a_newer_start() {
+        let manager = ServerManager::new();
+        let old_generation = manager.begin_start();
+        manager.begin_start();
+
+        assert!(!manager.mark_ready(old_generation));
+        assert_eq!(
+            manager.status_from_process(ProcessStatus::Running {
+                pid: 4343,
+                uptime: Some(Duration::from_secs(1)),
+            }),
+            ServerStatus::Starting { warning: false }
+        );
+    }
+
+    #[test]
+    fn server_run_log_directories_are_unique_and_absolute() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let config = config::Config {
+            data_dir: temp.path().to_owned(),
+            ..config::Config::default()
+        };
+
+        let first = create_run_log_dir(&config.server_data_dir()).expect("first run path");
+        let second = create_run_log_dir(&config.server_data_dir()).expect("second run path");
+
+        assert!(first.is_absolute());
+        assert_ne!(first, second);
+        assert!(first.starts_with(config.server_data_dir().join("Logs/sessions")));
+        assert!(first.is_dir());
+        assert!(second.is_dir());
     }
 
     /// The phase guard resets the phase to idle even when the operation is

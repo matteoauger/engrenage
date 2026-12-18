@@ -65,7 +65,7 @@ function seedVersion(version: string) {
 }
 
 test.describe('console', () => {
-    test('status chip follows the WS and the console echoes typed commands', async ({
+    test('status chip follows the WS and the command form sends server input', async ({
         page,
     }) => {
         await loginAsAdmin(page)
@@ -99,29 +99,86 @@ test.describe('console', () => {
             { timeout: 10_000 }
         )
 
-        // Typed input reaches the server's stdin and comes back echoed.
-        await page.locator('.xterm').click()
-        await page.keyboard.type('echo-me')
-        await page.keyboard.press('Enter')
+        const command = page.getByRole('combobox', { name: 'Command' })
+
+        // Plain text remains free-form input rather than opening command
+        // autocomplete.
+        await command.fill('Server restarting soon')
+        await expect(page.getByRole('listbox')).toHaveCount(0)
+        await command.press('Enter')
+        await expect(page.locator('.xterm-rows')).toContainText(
+            'ack: Server restarting soon',
+            { timeout: 10_000 }
+        )
+
+        // Tab completes a command and then exposes its argument suggestions.
+        await command.fill('/we')
+        const weatherSuggestion = page.getByRole('option', {
+            name: /\/weather/,
+        })
+        await expect(weatherSuggestion).toHaveAttribute(
+            'aria-selected',
+            'false'
+        )
+        await command.press('ArrowDown')
+        await expect(weatherSuggestion).toHaveAttribute('aria-selected', 'true')
+        await command.press('Tab')
+        await expect(command).toHaveValue('/weather ')
+        await expect(
+            page.getByRole('option', { name: /setprecip, Weather action/ })
+        ).toBeVisible()
+        await command.press('Escape')
+        await expect(
+            page.getByRole('listbox', { name: 'Command suggestions' })
+        ).toBeHidden()
+        await expect(command).toHaveValue('/weather ')
+
+        // Once suggestions are dismissed, arrows browse history and restore
+        // the in-progress draft when moving past the newest entry.
+        await command.press('ArrowUp')
+        await expect(command).toHaveValue('Server restarting soon')
+        await command.press('ArrowDown')
+        await expect(command).toHaveValue('/weather ')
+
+        // Enter submits the command and the terminal locally echoes it.
+        await command.fill('echo-me')
+        await command.press('Enter')
         await expect(page.locator('.xterm-rows')).toContainText(
             'ack: echo-me',
             {
                 timeout: 10_000,
             }
         )
+        await expect(command).toHaveValue('')
 
-        // Line editing is local: backspaces erase before Enter, so the
-        // server never sees the deleted characters ('hello!' − 2 → hell).
-        await page.keyboard.type('hello!')
-        await page.keyboard.press('Backspace')
-        await page.keyboard.press('Backspace')
-        await page.keyboard.press('Enter')
-        await expect(page.locator('.xterm-rows')).toContainText('ack: hell', {
+        // The send button uses the same path.
+        await command.fill('hello')
+        await page.getByRole('button', { name: 'Send' }).click()
+        await expect(page.locator('.xterm-rows')).toContainText('ack: hello', {
             timeout: 10_000,
         })
 
-        // Cleanup for later specs: leave the server stopped.
+        await command.focus()
+        await command.press('ArrowUp')
+        await expect(command).toHaveValue('hello')
+        await command.press('ArrowUp')
+        await expect(command).toHaveValue('echo-me')
+        await command.press('ArrowUp')
+        await expect(command).toHaveValue('Server restarting soon')
+        await command.press('ArrowUp')
+        await expect(command).toHaveValue('Server restarting soon')
+        await command.press('ArrowDown')
+        await expect(command).toHaveValue('echo-me')
+        await command.press('ArrowDown')
+        await expect(command).toHaveValue('hello')
+        await command.press('ArrowDown')
+        await expect(command).toHaveValue('')
+
+        // Sending is disabled as soon as the console session stops.
         await page.request.post('/api/server/stop')
+        await expect(command).toBeDisabled({ timeout: 10_000 })
+
+        // Cleanup for later specs: leave the server stopped.
         await page.goto('/')
         await expect(page.getByText('stopped', { exact: true })).toBeVisible({
             timeout: 10_000,

@@ -8,12 +8,15 @@ import { localizeKnownApiError } from '../../api/errors'
 import type { ServerStatusResponse, SettingsResponse } from '../../api/types'
 import { useStatusWsLink } from '../../hooks/statusWs'
 import { parsePort } from '../../lib/port'
-import { ConfirmDialog } from '../ConfirmDialog'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { useToast } from '../toast'
 import { NumberField } from '../ui/form/NumberField'
+import { SelectField } from '../ui/form/SelectField'
 import { Panel } from '../ui/Panel'
 import { ToggleField } from '../ui/form/ToggleField'
 import { ConfigQueryState } from './ConfigQueryState'
+
+const LOG_RETENTION_PRESETS = [1, 3, 6, 12, 24] as const
 
 /**
  * Server settings panel: the dashboard-editable subset of the manager
@@ -45,21 +48,25 @@ export function ServerSettingsPanel() {
 
     const [autostartDraft, setAutostartDraft] = useState<boolean | null>(null)
     const [portDraft, setPortDraft] = useState<string>('')
+    const [logRetentionDraft, setLogRetentionDraft] = useState<number | null>(
+        null
+    )
     const [savePending, setSavePending] = useState(false)
     const [restartPending, setRestartPending] = useState(false)
     const [confirmRestart, setConfirmRestart] = useState(false)
 
-    // Seed both drafts once the settings arrive. The ref supplies the
+    // Seed drafts once the settings arrive. The ref supplies the
     // seeding edge so refetches never clobber the user's in-progress
     // edits. A layout effect runs before the browser paints, so a cached
-    // query seeds the drafts before the first frame and the toggle never
-    // renders an intermediate value (which would animate as a blink).
+    // query seeds the drafts before the first frame and controls never
+    // render intermediate values.
     const seededRef = useRef(false)
     useLayoutEffect(() => {
         if (!seededRef.current && settings) {
             seededRef.current = true
             setAutostartDraft(settings.autostartGameserver)
             setPortDraft(String(settings.serverPort))
+            setLogRetentionDraft(settings.logRetentionMonths)
         }
     }, [settings])
 
@@ -70,14 +77,22 @@ export function ServerSettingsPanel() {
     const autostartChanged =
         autostartDraft !== null &&
         autostartDraft !== settings?.autostartGameserver
+    const logRetentionChanged =
+        logRetentionDraft !== null &&
+        logRetentionDraft !== settings?.logRetentionMonths
     const saveDisabled =
-        !(autostartChanged || portChanged) ||
+        !(autostartChanged || portChanged || logRetentionChanged) ||
         invalidPort ||
         savePending ||
         restartPending
 
     async function saveSettings() {
-        if (saveDisabled || settings === undefined || autostartDraft === null) {
+        if (
+            saveDisabled ||
+            settings === undefined ||
+            autostartDraft === null ||
+            logRetentionDraft === null
+        ) {
             return
         }
         const autostart = autostartDraft
@@ -92,6 +107,9 @@ export function ServerSettingsPanel() {
             await apiPatch<SettingsResponse>(endpoints.settings, {
                 autostartGameserver: autostart,
                 ...(portDidChange ? { serverPort: port } : {}),
+                ...(logRetentionChanged
+                    ? { logRetentionMonths: logRetentionDraft }
+                    : {}),
             })
             push({
                 variant: 'success',
@@ -167,12 +185,10 @@ export function ServerSettingsPanel() {
                 },
             ]}
         >
-            {/* The fields render only once the drafts are seeded: before
-                that the toggle would briefly paint `false` and animate to
-                the real value (a blink). The fields stay enabled during
-                saves and restarts — drafts are the source of truth, and a
-                disabling flicker reads as a glitch. */}
-            {autostartDraft !== null && (
+            {/* The fields render only once their drafts are seeded. They stay
+                enabled during saves and restarts — drafts are the source of
+                truth, and a disabling flicker reads as a glitch. */}
+            {autostartDraft !== null && logRetentionDraft !== null && (
                 <div className="flex flex-col gap-4">
                     <ToggleField
                         label={t('serverSettings.autostart.label')}
@@ -198,6 +214,39 @@ export function ServerSettingsPanel() {
                         }
                         inline="sm"
                         className="sm:w-[150px]"
+                    />
+
+                    <SelectField
+                        label={t('serverSettings.logs.retentionLabel')}
+                        description={t(
+                            'serverSettings.logs.retentionDescription'
+                        )}
+                        value={String(logRetentionDraft)}
+                        onChange={(event) =>
+                            setLogRetentionDraft(Number(event.target.value))
+                        }
+                        options={[
+                            ...(LOG_RETENTION_PRESETS.includes(
+                                logRetentionDraft as (typeof LOG_RETENTION_PRESETS)[number]
+                            )
+                                ? []
+                                : [
+                                      {
+                                          value: String(logRetentionDraft),
+                                          label: t(
+                                              'serverSettings.logs.currentRetentionOption',
+                                              { months: logRetentionDraft }
+                                          ),
+                                      },
+                                  ]),
+                            ...LOG_RETENTION_PRESETS.map((months) => ({
+                                value: String(months),
+                                label: t(
+                                    'serverSettings.logs.retentionOption',
+                                    { count: months }
+                                ),
+                            })),
+                        ]}
                     />
                 </div>
             )}

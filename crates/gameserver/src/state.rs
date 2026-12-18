@@ -6,6 +6,7 @@ use downloader::Downloader;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::lifecycle::ServerManager;
+use crate::logs::{LogFiles, LogPage, LogSearch, Logs, LogsError};
 use crate::players::{PlayerCommand, PlayerCommandError, PlayerDataError, PlayerSnapshot};
 
 /// Server-domain services constructed by the application composition root.
@@ -13,6 +14,7 @@ use crate::players::{PlayerCommand, PlayerCommandError, PlayerDataError, PlayerS
 pub struct GameServer {
     pub(crate) config: Arc<config::ConfigStore>,
     pub(crate) db: Arc<db::Db>,
+    logs: Logs,
     pub(crate) downloader_settings: downloader::Settings,
     pub(crate) services: Services,
     /// Serializes version mutations with launch configuration resolution.
@@ -36,10 +38,12 @@ impl GameServer {
     ) -> Result<Self, GameServerInitError> {
         let downloader = Downloader::new(downloader_settings.clone(), config.get().downloads_dir())
             .map_err(GameServerInitError::Downloader)?;
+        let logs = Logs::new((*db).clone(), config.get().server_data_dir().join("Logs"));
 
         Ok(Self {
             config,
             db,
+            logs,
             downloader_settings,
             services: Services {
                 downloader: Arc::new(downloader),
@@ -58,6 +62,20 @@ impl GameServer {
     /// The server's current process/lifecycle status.
     pub fn status(&self) -> Result<crate::ServerStatus, crate::lifecycle::error::ManagerError> {
         self.services.server.status()
+    }
+
+    /// Generation of the process that was most recently spawned.
+    ///
+    /// The application layer uses this to associate a console session with
+    /// the process it observes.
+    pub fn readiness_generation(&self) -> u64 {
+        self.services.server.readiness_generation()
+    }
+
+    /// Mark the current process ready when the caller's generation still
+    /// matches it. Returns false when a stale console session reports ready.
+    pub fn mark_ready(&self, generation: u64) -> bool {
+        self.services.server.mark_ready(generation)
     }
 
     /// Whether operations that change assignment or remove an installation
@@ -134,6 +152,59 @@ impl GameServer {
             .server_data_dir()
             .join("Logs")
             .join("manager-console.out")
+    }
+
+    /// List discovered server log files and current retained storage usage.
+    pub async fn server_log_files(&self) -> Result<LogFiles, LogsError> {
+        let config = self.config.get();
+        let directory = self.services.server.lock_log_directory().await;
+        let active = self
+            .server_process_active()
+            .then_some(directory.as_deref())
+            .flatten();
+        self.logs
+            .files(config.server.log_retention_months, active)
+            .await
+    }
+
+    /// Search server logs with bounded pagination.
+    pub async fn search_server_logs(&self, query: LogSearch) -> Result<LogPage, LogsError> {
+        let config = self.config.get();
+        let directory = self.services.server.lock_log_directory().await;
+        let active = self
+            .server_process_active()
+            .then_some(directory.as_deref())
+            .flatten();
+        self.logs
+            .search(query, config.server.log_retention_months, active)
+            .await
+    }
+
+    /// Apply the configured age-based cleanup without scanning/indexing log
+    /// contents.
+    pub async fn maintain_log_retention(&self) -> Result<(), LogsError> {
+        let config = self.config.get();
+        let directory = self.services.server.lock_log_directory().await;
+        let active = self
+            .server_process_active()
+            .then_some(directory.as_deref())
+            .flatten();
+        self.logs
+            .maintain_retention(config.server.log_retention_months, active)
+            .await
+    }
+
+    fn server_process_active(&self) -> bool {
+        match self.services.server.status() {
+            Ok(
+                crate::lifecycle::server_manager::ServerStatus::Starting { .. }
+                | crate::lifecycle::server_manager::ServerStatus::Running { .. }
+                | crate::lifecycle::server_manager::ServerStatus::Stopping
+                | crate::lifecycle::server_manager::ServerStatus::Unknown,
+            ) => true,
+            Ok(_) => false,
+            Err(_) => true,
+        }
     }
 
     /// The assigned version, if one is configured and valid.

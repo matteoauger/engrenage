@@ -169,20 +169,24 @@ impl ConsoleBridge {
         // Load existing content into history: a missing file means no
         // session ran yet (empty history), any other read failure is fatal
         // for the bridge setup.
-        let (initial_id, initial, presence_tracker) = match std::fs::File::open(&log_path) {
-            Ok(mut file) => {
-                let id = file_id_of(&file);
-                let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes)?;
-                let text = String::from_utf8_lossy(&bytes);
-                let tracker = PresenceTracker::from_initial_output(&text);
-                (id, bytes, tracker)
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                (None, Vec::new(), PresenceTracker::unknown())
-            }
-            Err(err) => return Err(err.into()),
-        };
+        let (initial_id, initial, initial_carry, presence_tracker) =
+            match std::fs::File::open(&log_path) {
+                Ok(mut file) => {
+                    let id = file_id_of(&file);
+                    let mut bytes = Vec::new();
+                    file.read_to_end(&mut bytes)?;
+                    let carry = incomplete_utf8_suffix(&bytes)
+                        .map(|valid_up_to| bytes[valid_up_to..].to_vec())
+                        .unwrap_or_default();
+                    let text = String::from_utf8_lossy(&bytes);
+                    let tracker = PresenceTracker::from_initial_output(&text);
+                    (id, bytes, carry, tracker)
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    (None, Vec::new(), Vec::new(), PresenceTracker::unknown())
+                }
+                Err(err) => return Err(err.into()),
+            };
         let offset = initial.len() as u64;
 
         let (output_tx, _rx) = broadcast::channel(CONSOLE_CHANNEL_SIZE);
@@ -200,6 +204,7 @@ impl ConsoleBridge {
             log_path,
             offset,
             initial_id,
+            initial_carry,
             tail_state,
             cancel.clone(),
         ));
@@ -222,13 +227,16 @@ impl ConsoleBridge {
         self.output_tx.subscribe()
     }
 
-    /// The raw session history so far. One clone per WS connection (called
-    /// once per connect, not a hot path); the caller chunks it into
-    /// `History` messages terminated by an empty chunk. Once the history
-    /// cap was hit, the snapshot is the newest bytes only (it starts
-    /// mid-session).
+    /// The session history so far, excluding an incomplete trailing UTF-8
+    /// sequence until the tail task receives its remaining bytes. One clone
+    /// per WS connection (called once per connect, not a hot path); the
+    /// caller chunks it into `History` messages terminated by an empty
+    /// chunk. Once the history cap was hit, the snapshot is the newest bytes
+    /// only (it starts mid-session).
     pub fn history_snapshot(&self) -> Vec<u8> {
-        lock_history(&self.history).clone()
+        let history = lock_history(&self.history);
+        let complete_len = incomplete_utf8_suffix(&history).unwrap_or(history.len());
+        history[..complete_len].to_vec()
     }
 
     /// Current online players derived from this session's server-event log.
@@ -260,11 +268,10 @@ async fn tail_task(
     log_path: PathBuf,
     mut offset: u64,
     mut file_id: Option<FileId>,
+    mut carry: Vec<u8>,
     mut state: TailState,
     cancel: CancellationToken,
 ) {
-    let mut carry: Vec<u8> = Vec::new();
-
     loop {
         tokio::select! {
             _ = cancel.cancelled() => break,
@@ -351,6 +358,16 @@ async fn tail_task(
             stream: StreamKind::Stdout,
             data,
         });
+    }
+}
+
+/// Return the valid UTF-8 prefix length when `bytes` ends with an incomplete
+/// sequence. Invalid bytes elsewhere (or an invalid trailing byte) are left
+/// to the existing lossy decoder rather than being hidden from history.
+fn incomplete_utf8_suffix(bytes: &[u8]) -> Option<usize> {
+    match std::str::from_utf8(bytes) {
+        Err(err) if err.error_len().is_none() => Some(err.valid_up_to()),
+        _ => None,
     }
 }
 
@@ -650,6 +667,28 @@ mod tests {
             joined.push_str(&data);
         }
         assert_eq!(joined, "héllo\n");
+    }
+
+    /// If the bridge attaches while a multibyte character is only partly
+    /// written, history omits that incomplete suffix and the tail completes
+    /// it with the next bytes instead of emitting replacement characters.
+    #[tokio::test]
+    async fn console_bridge_should_complete_utf8_split_at_session_attach() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let log = tmp.path().join("manager-console.out");
+        std::fs::write(&log, b"h\xc3").expect("writing an incomplete character");
+
+        let bridge = ConsoleBridge::spawn(log.clone()).expect("spawn");
+        assert_eq!(bridge.history_snapshot(), b"h");
+        let mut receiver = bridge.subscribe();
+
+        append(&log, b"\xa9llo\n");
+        let ConsoleMessage::Output { data, .. } = recv_one(&mut receiver).await else {
+            panic!("expected an Output message")
+        };
+
+        assert_eq!(data, "éllo\n");
+        assert_eq!(bridge.history_snapshot(), "héllo\n".as_bytes());
     }
 
     /// Dropping the bridge stops the tail: once the task exits, all senders

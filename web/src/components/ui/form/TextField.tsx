@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes } from 'react'
+import { useId, type InputHTMLAttributes, type Ref } from 'react'
 
 import { controlClasses } from './fieldClasses'
 import { FieldShell } from './FieldShell'
@@ -9,7 +9,10 @@ import { FieldShell } from './FieldShell'
  * linked to a generated (or caller-supplied) `id`. `error` renders a
  * danger hint below the control (field-level validation feedback);
  * `invalid` restyles the border. `inline` forwards to `FieldShell`
- * (label left, control right).
+ * (label left, control right). `className` styles the input itself;
+ * `wrapperClassName` styles the outer field wrapper that contains the label,
+ * description, input, and optional error. The wrapper only exists when a
+ * `label` is provided, so `wrapperClassName` has no effect on unlabeled fields.
  */
 export function TextField({
     label,
@@ -19,6 +22,8 @@ export function TextField({
     inline,
     id,
     className,
+    wrapperClassName,
+    ref,
     ...rest
 }: {
     label?: string
@@ -26,12 +31,15 @@ export function TextField({
     error?: React.ReactNode
     invalid?: boolean
     inline?: boolean | 'sm'
+    wrapperClassName?: string
+    ref?: Ref<HTMLInputElement>
 } & InputHTMLAttributes<HTMLInputElement>) {
     const autoId = useId()
     const inputId = id ?? autoId
     const control = (
         <input
             id={inputId}
+            ref={ref}
             className={controlClasses({ invalid, className })}
             aria-invalid={invalid || undefined}
             {...rest}
@@ -44,6 +52,7 @@ export function TextField({
             description={description}
             htmlFor={inputId}
             inline={inline}
+            className={wrapperClassName}
         >
             {control}
             {error && <p className="text-xs text-danger">{error}</p>}

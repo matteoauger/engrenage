@@ -13,6 +13,7 @@
     "nav": {
         "dashboard": "Panel",
         "console": "Consola",
+        "logs": "Registros",
         "mods": "Mods",
         "players": "Jugadores",
         "configuration": "Configuración",
@@ -75,6 +76,7 @@
             "failed": "fallido",
             "unknown": "desconocido"
         },
+        "serverStartupWarning": "El inicio está tardando más de lo esperado. El proceso sigue activo, pero no se ha confirmado que esté listo.",
         "serverStart": "Iniciar",
         "serverRestart": "Reiniciar",
         "serverStop": "Detener",
@@ -144,7 +146,6 @@
         "whitelist": {
             "listed": "Incluido en la lista blanca",
             "title": "Lista blanca",
-            "description": "Elige jugadores conocidos de las sugerencias o escribe un nombre nuevo.",
             "enableLabel": "Activar lista blanca",
             "modeUnknown": "Desconocido",
             "serverUnavailable": "Inicia el servidor para gestionar la lista blanca.",
@@ -279,6 +280,13 @@
             "description": "Puerto en el que escucha el servidor de juego.",
             "invalid": "El puerto debe ser un número entre 1 y 65535."
         },
+        "logs": {
+            "retentionLabel": "Retención del historial (meses)",
+            "retentionDescription": "Elige cuánto tiempo se conservan las ejecuciones archivadas antes de limpiarlas.",
+            "retentionOption_one": "{{count}} mes",
+            "retentionOption_other": "{{count}} meses",
+            "currentRetentionOption": "Configuración actual: {{months}} meses"
+        },
         "restart": {
             "title": "Reinicio necesario",
             "body": "Los ajustes se han guardado. El servidor debe reiniciarse para que algunos de los cambios surtan efecto.",
@@ -342,8 +350,59 @@
         "subtitle": "Consola interactiva del servidor: los comandos van directos al servidor.",
         "connecting": "Conectando…",
         "connectingNote": "reintentando automáticamente",
+        "connected": "Consola conectada",
+        "initializing": "El servidor se está inicializando…",
+        "ready": "Servidor listo",
+        "startupWarning": "El inicio está tardando más de lo esperado. El proceso sigue activo, pero no se ha confirmado que esté listo.",
         "notRunning": "Servidor no iniciado",
         "notRunningHint": "Inicia el servidor desde el panel para usar la consola.",
+        "commandLabel": "Comando",
+        "commandPlaceholder": "Introduce un comando del servidor",
+        "send": "Enviar",
+        "autocomplete": {
+            "suggestions": "Sugerencias de comandos",
+            "keyboardHint": "↑/↓ sugerencias o historial · Tab completar · Esc cerrar · Intro enviar"
+        },
         "errorToast": "Error de la consola"
+    },
+    "logs": {
+        "title": "Registros del servidor",
+        "subtitle": "Busca y filtra los archivos de Vintage Story de distintas ejecuciones.",
+        "loadError": "No se pudieron cargar los registros del servidor.",
+        "indexingIncomplete": "Indexando registros — los resultados están incompletos. Si el progreso se detiene, actualiza los registros para continuar.",
+        "indexingSnapshot": "Algunos registros aún no están indexados. Ve a los más recientes para continuar la indexación con una nueva instantánea.",
+        "filtersHeading": "Buscar entradas",
+        "searchLabel": "Texto de búsqueda",
+        "searchPlaceholder": "Busca mensajes, errores o nombres de jugadores…",
+        "levelLabel": "Gravedad",
+        "allLevels": "Todos los niveles",
+        "sourceLabel": "Origen",
+        "allSources": "Todos los orígenes",
+        "pageSizeLabel": "Entradas por página",
+        "levels": {
+            "error": "Error",
+            "warning": "Aviso",
+            "info": "Info",
+            "debug": "Depuración"
+        },
+        "fromLabel": "Desde",
+        "toLabel": "Hasta",
+        "following": "Siguiendo las entradas más recientes",
+        "paused": "Seguimiento pausado",
+        "indexing": "Indexando el historial…",
+        "pause": "Pausar",
+        "follow": "Reanudar seguimiento",
+        "refreshButton": "Actualizar registros",
+        "clearFilters": "Borrar filtros",
+        "jumpLatest": "Ir al final",
+        "empty": "No hay entradas que coincidan.",
+        "previousPage": "Más recientes",
+        "nextPage": "Más antiguas",
+        "pageNumber": "Página {{page}}",
+        "timeColumn": "Hora",
+        "levelColumn": "Nivel",
+        "sourceColumn": "Origen",
+        "messageColumn": "Mensaje",
+        "entryTruncated": "La entrada es larga; el texto original mostrado está truncado."
     }
 }

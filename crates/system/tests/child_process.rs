@@ -28,6 +28,7 @@ fn test_config(
         port: Some(0),
         runner_dir: tmp.path().join("runners"),
         data_dir: tmp.path().join("data"),
+        log_path: None,
         stop_timeout,
         child_command,
     }
@@ -133,6 +134,30 @@ async fn sent_command_should_be_acked_in_log() {
 }
 
 #[tokio::test]
+async fn configured_log_path_should_be_passed_to_child() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let log_path = tmp.path().join("persistent-logs/run-1");
+    let config = ProcessConfig {
+        port: Some(0),
+        runner_dir: tmp.path().join("runners"),
+        data_dir: tmp.path().join("data"),
+        log_path: Some(log_path.clone()),
+        stop_timeout: Duration::from_secs(2),
+        child_command: Some(vec![FIXTURE.to_owned()]),
+    };
+    let mut process = ChildServerProcess::new(config);
+
+    process.start().await.expect("start");
+    wait_for_log(
+        &log_path.join("server-main.log"),
+        "Dedicated Server now running",
+        Duration::from_secs(3),
+    )
+    .await;
+    process.stop().await.expect("stop");
+}
+
+#[tokio::test]
 async fn stop_should_be_graceful_and_clear_state() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
     process.start().await.expect("start");
@@ -188,6 +213,7 @@ async fn start_should_be_rejected_when_configured_port_is_in_use() {
         port: Some(port),
         runner_dir: tmp.path().join("runners"),
         data_dir: tmp.path().join("data"),
+        log_path: None,
         stop_timeout: Duration::from_secs(2),
         child_command: Some(vec![FIXTURE.to_owned()]),
     };

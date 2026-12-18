@@ -463,7 +463,7 @@ fn apply_presence(
     let online_status = match server_status {
         ServerStatus::Stopped | ServerStatus::Failed { .. } => Some(OnlineStatus::Offline),
         ServerStatus::Running { .. } => None,
-        ServerStatus::Starting | ServerStatus::Stopping | ServerStatus::Unknown => None,
+        ServerStatus::Starting { .. } | ServerStatus::Stopping | ServerStatus::Unknown => None,
     };
 
     for player in players {

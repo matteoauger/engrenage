@@ -8,7 +8,7 @@ import type { ChipTone } from '../ui/Chip'
 import { useToast } from '../toast'
 import { formatUptime } from '../../lib/formatUptime'
 import { cn } from '../../lib/cn'
-import { Title } from '../ui/Title'
+import { Panel } from '../ui/Panel'
 
 const STATE_TONE: Record<ServerStatusResponse['state'], ChipTone> = {
     stopped: 'neutral',
@@ -34,6 +34,7 @@ const PENDING_STATUS: ServerStatusResponse = {
     pid: null,
     uptimeMs: null,
     detail: null,
+    startupWarning: false,
     autostart: 'not_attempted',
     autostartMessage: null,
 }
@@ -118,12 +119,9 @@ export function ServerStatusCard({ title }: { title: string }) {
     const detail = status.detail
 
     return (
-        <div className="flex h-full flex-col rounded-lg border bg-surface p-4">
-            <div className="flex items-start justify-between gap-2">
-                <Title
-                    level="h3"
-                    className="flex items-center gap-2 text-sm font-medium text-text-muted"
-                >
+        <Panel
+            title={
+                <>
                     {title}
                     {/* Live-feed indicator: the card renders the shared
                         status WS stream, so its freshness matters. */}
@@ -138,11 +136,16 @@ export function ServerStatusCard({ title }: { title: string }) {
                             ws.connected ? 'bg-success' : 'bg-danger'
                         )}
                     />
-                </Title>
-                {state && <Chip tone={STATE_TONE[state]}>{stateLabel}</Chip>}
-            </div>
-
-            <div className="mt-2 flex flex-col gap-1 text-sm">
+                </>
+            }
+            titleClassName="flex items-center gap-2"
+            headerRight={
+                state && <Chip tone={STATE_TONE[state]}>{stateLabel}</Chip>
+            }
+            contentClassName="mt-2"
+            className="h-full"
+        >
+            <div className="flex flex-col gap-1 text-sm">
                 {status.assignedVersion ? (
                     <span className="text-text-muted">
                         {t('dashboard.serverAssignedVersion', {
@@ -164,6 +167,11 @@ export function ServerStatusCard({ title }: { title: string }) {
                 {state === 'failed' && detail && (
                     <span className="text-xs text-danger">{detail}</span>
                 )}
+                {state === 'starting' && status.startupWarning && (
+                    <span role="status" className="text-xs text-warning">
+                        {t('dashboard.serverStartupWarning')}
+                    </span>
+                )}
             </div>
 
             {outage && !ws.connected && (
@@ -171,6 +179,6 @@ export function ServerStatusCard({ title }: { title: string }) {
                     {t('dashboard.wsDisconnected')}
                 </span>
             )}
-        </div>
+        </Panel>
     )
 }

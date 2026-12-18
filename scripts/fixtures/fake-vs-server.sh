@@ -7,13 +7,15 @@
 #   - the test-only /fixture-join, /fixture-leave, and /fixture-malformed
 #     lines emit player events
 #   - "/stop" (or EOF on stdin, or SIGINT) triggers a graceful shutdown
-#   - all output is mirrored to "<dataPath>/Logs/server-main.log"
+#   - all output is mirrored to "<logPath>/server-main.log" when supplied,
+#     otherwise "<dataPath>/Logs/server-main.log"
 #
 # Modes, by decreasing precedence:
 #   - argv:  --fake-mode <mode>
 #   - file:  a ".fake-mode" file next to this script
 #   crash        - print a fatal line and exit 1 immediately
 #   no-readiness - run without ever printing the readiness marker
+#   delayed-readiness - wait before printing the readiness marker
 #   hang         - ignore SIGINT and never exit (forces SIGKILL escalation)
 #   close-stdin  - close stdin while staying alive (supervisor writes get
 #                  EPIPE although the process still runs)
@@ -25,12 +27,14 @@ set -u
 # disposition, defeating "hang" mode.
 trap '' INT
 
-# Parse --dataPath <dir> (like the real server CLI) and --fake-mode <mode>.
+# Parse the paths (like the real server CLI) and --fake-mode <mode>.
 data_path=""
+log_path=""
 mode_arg=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dataPath) data_path="$2"; shift 2 ;;
+    --logPath) log_path="$2"; shift 2 ;;
     --fake-mode) mode_arg="$2"; shift 2 ;;
     *) shift ;;
   esac
@@ -43,7 +47,10 @@ elif [[ -f "$(dirname "$0")/.fake-mode" ]]; then
   mode="$(cat "$(dirname "$0")/.fake-mode")"
 fi
 
-log_file="${data_path}/Logs/server-main.log"
+if [[ -z "$log_path" ]]; then
+  log_path="${data_path}/Logs"
+fi
+log_file="${log_path}/server-main.log"
 mkdir -p "$(dirname "$log_file")"
 
 say() {
@@ -83,6 +90,10 @@ esac
 say "Vintage Story Server 1.22.7 (fake)"
 say "Loading assets..."
 say "Loading world..."
+
+if [[ "$mode" == "delayed-readiness" ]]; then
+  sleep 1
+fi
 
 if [[ "$mode" != "no-readiness" ]]; then
   say "Dedicated Server now running on Port 42420 and all ips!"

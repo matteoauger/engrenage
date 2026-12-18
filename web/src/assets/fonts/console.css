@@ -1,0 +1,16 @@
+/* Bundled from hack-font 3.3.0; see LICENSE.md in this directory. */
+@font-face {
+    font-family: 'Engrenage Console';
+    src: url('/fonts/hack-regular.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Engrenage Console';
+    src: url('/fonts/hack-bold.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+}

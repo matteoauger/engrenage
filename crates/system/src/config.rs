@@ -13,9 +13,14 @@ pub struct ProcessConfig {
     /// Data directory of the server.
     pub data_dir: PathBuf,
 
+    /// Optional per-run Vintage Story log directory. When set, the process
+    /// receives it as an absolute `--logPath` argument.
+    pub log_path: Option<PathBuf>,
+
     /// Launch argv override (program + arguments). When set, the manager
     /// launches exactly this instead of the runner's `VintagestoryServer`
-    /// (tests, unusual layouts). `--dataPath` is always appended.
+    /// (tests, unusual layouts). The manager appends `--dataPath` and
+    /// `--port`, plus `--logPath` for the unique directory of this run.
     pub child_command: Option<Vec<String>>,
 
     /// How long a graceful shutdown is allowed to take before the process is

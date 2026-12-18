@@ -280,14 +280,9 @@ async fn player_command_dispatch_should_send_each_command_as_a_separate_line() {
         .await
         .expect("send disable command");
 
-    let log_path = app
-        .data_dir
-        .join("server_data")
-        .join("Logs")
-        .join("server-main.log");
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
-        let contents = std::fs::read_to_string(&log_path).unwrap_or_default();
+        let contents = game_log_contents(&app);
         if contents.contains("ack: /whitelist on") && contents.contains("ack: /whitelist off") {
             assert!(
                 contents.find("ack: /whitelist on") < contents.find("ack: /whitelist off"),
@@ -821,14 +816,9 @@ async fn wait_for_command_ack(app: &common::TestApp, command: &str) {
 }
 
 async fn wait_for_log_entry(app: &common::TestApp, expected: &str) -> String {
-    let log_path = app
-        .data_dir
-        .join("server_data")
-        .join("Logs")
-        .join("server-main.log");
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
-        let contents = std::fs::read_to_string(&log_path).unwrap_or_default();
+        let contents = game_log_contents(app);
         if contents.contains(expected) {
             return contents;
         }
@@ -838,4 +828,28 @@ async fn wait_for_log_entry(app: &common::TestApp, expected: &str) -> String {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+fn game_log_contents(app: &common::TestApp) -> String {
+    let logs_dir = app.data_dir.join("server_data").join("Logs");
+    let mut pending = vec![logs_dir];
+    let mut contents = String::new();
+    while let Some(directory) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path
+                .file_name()
+                .is_some_and(|name| name == "server-main.log")
+                && let Ok(log) = std::fs::read_to_string(path)
+            {
+                contents.push_str(&log);
+            }
+        }
+    }
+    contents
 }

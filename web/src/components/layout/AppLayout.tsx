@@ -17,7 +17,7 @@ import { ServerControls } from './ServerControls'
 /**
  * App shell: sidebar with placeholder navigation, a top bar with global
  * server controls and the language switcher, and the content area. Only
- * Dashboard, console, players and configuration are available; mods and
+ * Dashboard, console, logs, players and configuration are available; mods and
  * backups stay disabled until their milestones land.
  *
  * Mobile-first: below `lg` the sidebar is an off-canvas drawer behind a
@@ -27,6 +27,7 @@ import { ServerControls } from './ServerControls'
 const NAV_ITEMS = [
     { key: 'dashboard', to: '/', active: true },
     { key: 'console', to: '/console', active: true },
+    { key: 'logs', to: '/logs', active: true },
     { key: 'mods', to: '/mods', active: false },
     { key: 'players', to: '/players', active: true },
     { key: 'configuration', to: '/config', active: true },

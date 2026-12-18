@@ -26,6 +26,7 @@ export interface StatusMessage {
     pid?: number
     uptimeMs?: number
     detail?: string
+    startupWarning?: boolean
     assignedVersion?: string
     autostart?: AutostartState
     autostartMessage?: string
@@ -65,6 +66,7 @@ export function statusFromMessage(message: StatusMessage): WsStatus {
         pid: message.pid ?? null,
         uptimeMs: message.uptimeMs ?? null,
         detail: message.detail ?? null,
+        startupWarning: message.startupWarning ?? false,
         autostart: message.autostart ?? 'not_attempted',
         autostartMessage: message.autostartMessage ?? null,
     }
@@ -82,6 +84,7 @@ export function parseStatusMessage(text: string): StatusMessage | null {
     if (!optionalNumber(value.pid)) return null
     if (!optionalNumber(value.uptimeMs)) return null
     if (!optionalString(value.detail)) return null
+    if (!optionalBoolean(value.startupWarning)) return null
     if (!optionalString(value.assignedVersion)) return null
     if (value.autostart !== undefined && value.autostart !== null) {
         if (!isAutostartState(value.autostart)) return null
@@ -93,6 +96,9 @@ export function parseStatusMessage(text: string): StatusMessage | null {
         ...(isNumber(value.pid) ? { pid: value.pid } : {}),
         ...(isNumber(value.uptimeMs) ? { uptimeMs: value.uptimeMs } : {}),
         ...(isString(value.detail) ? { detail: value.detail } : {}),
+        ...(isBoolean(value.startupWarning)
+            ? { startupWarning: value.startupWarning }
+            : {}),
         ...(isString(value.assignedVersion)
             ? { assignedVersion: value.assignedVersion }
             : {}),
@@ -113,6 +119,11 @@ function optionalString(value: unknown): boolean {
 /** `true` when the optional field is absent, `null`, or a number. */
 function optionalNumber(value: unknown): boolean {
     return value === undefined || value === null || isNumber(value)
+}
+
+/** `true` when the optional field is absent, `null`, or a boolean. */
+function optionalBoolean(value: unknown): boolean {
+    return value === undefined || value === null || isBoolean(value)
 }
 
 /** Parse one console frame; `null` for anything not a valid console
@@ -207,4 +218,8 @@ function isString(value: unknown): value is string {
 
 function isNumber(value: unknown): value is number {
     return typeof value === 'number'
+}
+
+function isBoolean(value: unknown): value is boolean {
+    return typeof value === 'boolean'
 }

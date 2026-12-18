@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { useRouteError, isRouteErrorResponse } from 'react-router'
 
 import { Button } from '../components/ui/Button'
-import { Title } from '../components/ui/Title'
+import { StatusMessage } from '../components/ui/StatusMessage'
 
 /**
  * Full-page error boundary (root errorElement): rendered when rendering
@@ -27,14 +27,14 @@ export function ErrorPage() {
     }
 
     return (
-        <div className="flex h-svh flex-col items-center justify-center gap-3 bg-bg p-6 text-center">
-            <p className="text-6xl font-semibold text-danger/60">{status}</p>
-            <Title level="h1" className="text-xl">
-                {status >= 500 ? t('errors.unexpected') : t('errors.request')}
-            </Title>
-            <p className="max-w-md text-sm break-all text-text-muted">
-                {message}
-            </p>
+        <StatusMessage
+            status={status}
+            title={status >= 500 ? t('errors.unexpected') : t('errors.request')}
+            description={message}
+            tone="danger"
+            className="h-svh bg-bg p-6"
+            descriptionClassName="break-all"
+        >
             <Button
                 variant="primary"
                 onClick={() => window.location.reload()}
@@ -42,6 +42,6 @@ export function ErrorPage() {
             >
                 {t('common.reload')}
             </Button>
-        </div>
+        </StatusMessage>
     )
 }

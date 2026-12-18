@@ -158,12 +158,20 @@ impl AppState {
 /// Clear the console session when the process exits outside an API stop.
 fn spawn_session_supervisor(services: Arc<Services>) {
     const SUPERVISOR_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
+    const LOG_RETENTION_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
     let session = services.session.clone();
     let server = Arc::clone(&services.server);
     tokio::spawn(async move {
+        let mut next_log_cleanup = tokio::time::Instant::now();
         loop {
             tokio::time::sleep(SUPERVISOR_INTERVAL).await;
+            if tokio::time::Instant::now() >= next_log_cleanup {
+                next_log_cleanup = tokio::time::Instant::now() + LOG_RETENTION_INTERVAL;
+                if let Err(err) = server.maintain_log_retention().await {
+                    tracing::warn!(error = %err, "server log retention cleanup failed");
+                }
+            }
             let Some(current) = session.current() else {
                 continue;
             };

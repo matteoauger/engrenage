@@ -5,8 +5,12 @@ import { apiPost } from '../../api/client'
 import { endpoints } from '../../api/endpoints'
 import type { ServerStatusResponse } from '../../api/types'
 import { localizeApiError } from '../../api/errors'
-import { statusTransitionToast, useServerStatusWs } from '../../hooks/statusWs'
-import { ConfirmDialog } from '../ConfirmDialog'
+import {
+    serverControlAvailability,
+    statusTransitionToast,
+    useServerStatusWs,
+} from '../../hooks/statusWs'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { useToast } from '../toast'
 import { Button } from '../ui/Button'
 
@@ -16,6 +20,7 @@ const PENDING_STATUS: ServerStatusResponse = {
     pid: null,
     uptimeMs: null,
     detail: null,
+    startupWarning: false,
     autostart: 'not_attempted',
     autostartMessage: null,
 }
@@ -62,10 +67,7 @@ export function ServerControls() {
     const [confirm, setConfirm] = useState<'stop' | 'restart' | null>(null)
 
     const state = status.state
-    const busy =
-        actionPending !== null || state === 'starting' || state === 'stopping'
-    const canStart = state === 'stopped' || state === 'failed'
-    const canControl = state === 'running'
+    const controls = serverControlAvailability(state, actionPending !== null)
 
     async function runAction(action: 'start' | 'stop' | 'restart') {
         setActionPending(action)
@@ -92,7 +94,7 @@ export function ServerControls() {
                 <Button
                     variant="primary"
                     size="sm"
-                    disabled={!canStart || busy}
+                    disabled={!controls.start}
                     onClick={() => void runAction('start')}
                 >
                     {t('dashboard.serverStart')}
@@ -100,7 +102,7 @@ export function ServerControls() {
                 <Button
                     variant="secondary"
                     size="sm"
-                    disabled={!canControl || busy}
+                    disabled={!controls.restart}
                     onClick={() => setConfirm('restart')}
                 >
                     {t('dashboard.serverRestart')}
@@ -108,7 +110,7 @@ export function ServerControls() {
                 <Button
                     variant="danger"
                     size="sm"
-                    disabled={!canControl || busy}
+                    disabled={!controls.stop}
                     onClick={() => setConfirm('stop')}
                 >
                     {t('dashboard.serverStop')}

@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod logs;
 pub mod players;
 pub mod server;
 pub mod settings;
@@ -15,6 +16,7 @@ use tower_http::trace::TraceLayer;
 use crate::auth::handlers;
 use crate::auth::middleware::auth_middleware;
 use crate::error::AppError;
+use crate::routes::logs as log_handlers;
 use crate::routes::players as player_handlers;
 use crate::routes::server as server_handlers;
 use crate::routes::settings as settings_handlers;
@@ -78,6 +80,12 @@ pub fn build_router(state: AppState) -> Router {
                     "/{player_id}/role",
                     axum::routing::put(player_handlers::set_player_role),
                 ),
+        )
+        .nest(
+            "/logs",
+            Router::new()
+                .route("/files", get(log_handlers::files))
+                .route("/entries", get(log_handlers::entries)),
         )
         .nest(
             "/server",
