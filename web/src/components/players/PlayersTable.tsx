@@ -396,7 +396,7 @@ export function PlayersTable({
         >
             <div className="flex flex-col gap-3 border-b p-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
                 <div className="flex flex-wrap items-center gap-3">
-                    <div className="flex items-baseline gap-2">
+                    <div className="flex items-baseline gap-2 w-48">
                         <Title level="h2" className="text-sm font-semibold">
                             {t(
                                 view === 'banned'
