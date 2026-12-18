@@ -157,6 +157,29 @@ pub const MIGRATIONS: &[(i64, &str)] = &[
         );
         "#,
     ),
+    (
+        8,
+        r#"
+        CREATE TABLE server_log_entries_monotonic (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            file_id INTEGER NOT NULL REFERENCES server_log_files(id) ON DELETE CASCADE,
+            byte_offset INTEGER NOT NULL,
+            byte_length INTEGER NOT NULL,
+            timestamp TEXT NOT NULL,
+            level TEXT NOT NULL,
+            source TEXT NOT NULL,
+            UNIQUE(file_id, byte_offset)
+        );
+        INSERT INTO server_log_entries_monotonic
+            SELECT * FROM server_log_entries;
+        DROP TABLE server_log_entries;
+        ALTER TABLE server_log_entries_monotonic RENAME TO server_log_entries;
+        CREATE INDEX server_log_entries_time
+            ON server_log_entries(timestamp DESC, id DESC);
+        CREATE INDEX server_log_entries_file
+            ON server_log_entries(file_id, byte_offset);
+        "#,
+    ),
 ];
 
 pub fn migrate(conn: &Connection) -> anyhow::Result<()> {

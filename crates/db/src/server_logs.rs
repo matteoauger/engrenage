@@ -540,4 +540,41 @@ mod tests {
             .expect("search");
         assert!(results.is_empty());
     }
+
+    #[tokio::test]
+    async fn deleted_entries_never_reuse_ids_inside_an_existing_snapshot() {
+        let db = crate::test_support::test_db();
+        let mut snapshot = 0;
+        // Emptying the table must not reset the ID sequence.
+        for index in 0..3 {
+            let path = format!("run-{index}.log");
+            let checkpoint = checkpoint(&db, path.clone(), path.clone(), "prefix".into(), 10)
+                .await
+                .unwrap();
+            append_entries(
+                &db,
+                checkpoint,
+                10,
+                vec![NewEntry {
+                    byte_offset: 0,
+                    byte_length: 10,
+                    timestamp: "2026-12-16T12:00:00".into(),
+                    level: "info".into(),
+                    source: "Event".into(),
+                    message: "message".into(),
+                    search_text: "message".into(),
+                }],
+            )
+            .await
+            .unwrap();
+            let current = latest_entry_id(&db).await.unwrap();
+            assert!(current > snapshot);
+            let old_page = search(&db, None, snapshot, None, None, None, None, None, None, 100)
+                .await
+                .unwrap();
+            assert!(old_page.is_empty());
+            snapshot = current;
+            remove_file(&db, path).await.unwrap();
+        }
+    }
 }

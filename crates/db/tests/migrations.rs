@@ -168,3 +168,75 @@ async fn v6_database_missing_log_tables_is_repaired_without_losing_data() {
 
     std::fs::remove_file(&path).ok();
 }
+
+#[tokio::test]
+async fn v7_upgrade_preserves_log_ids_fts_and_monotonic_sequence() {
+    let path = temp_db_path("upgrade-v7");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE schema_version (version INTEGER NOT NULL);")
+            .unwrap();
+        for &(version, batch) in MIGRATIONS.iter().take_while(|(version, _)| *version <= 7) {
+            conn.execute_batch(&format!(
+                "{batch} INSERT INTO schema_version (version) VALUES ({version});"
+            ))
+            .unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO server_log_files (id, relative_path, identity, indexed_bytes, updated_at)
+             VALUES (1, 'server-main.log', 'inode', 10, 0);
+             INSERT INTO server_log_entries
+                 (id, file_id, byte_offset, byte_length, timestamp, level, source)
+             VALUES (42, 1, 0, 10, '2026-12-16T12:00:00', 'info', 'Event');
+             INSERT INTO server_log_fts(rowid, message) VALUES (42, 'World loaded');",
+        )
+        .unwrap();
+    }
+    let db = Db::open(&path).unwrap();
+    let results = server_logs::search(
+        &db,
+        Some("World".into()),
+        42,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        10,
+    )
+    .await
+    .unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].id, 42);
+    server_logs::remove_file(&db, "server-main.log".into())
+        .await
+        .unwrap();
+    let checkpoint = server_logs::checkpoint(
+        &db,
+        "new.log".into(),
+        "new-inode".into(),
+        "prefix".into(),
+        10,
+    )
+    .await
+    .unwrap();
+    server_logs::append_entries(
+        &db,
+        checkpoint,
+        10,
+        vec![server_logs::NewEntry {
+            byte_offset: 0,
+            byte_length: 10,
+            timestamp: "2026-12-16T12:00:00".into(),
+            level: "info".into(),
+            source: "Event".into(),
+            message: "new".into(),
+            search_text: "new".into(),
+        }],
+    )
+    .await
+    .unwrap();
+    assert!(server_logs::latest_entry_id(&db).await.unwrap() > 42);
+    std::fs::remove_file(&path).ok();
+}
