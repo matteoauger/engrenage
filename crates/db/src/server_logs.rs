@@ -46,6 +46,20 @@ pub struct IndexedFile {
     pub indexed_bytes: i64,
 }
 
+/// Read the fingerprint's stored sample length before hashing an appended file.
+pub async fn prefix_hash(db: &Db, relative_path: String) -> Result<Option<String>, DbError> {
+    db.with_conn(move |conn| {
+        conn.query_row(
+            "SELECT prefix_hash FROM server_log_files WHERE relative_path = ?1",
+            [relative_path],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(DbError::from)
+    })
+    .await
+}
+
 /// Get or initialize the checkpoint for one file. Replaced or truncated files
 /// have their old rows removed and are indexed from byte zero again.
 pub async fn checkpoint(

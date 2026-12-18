@@ -82,10 +82,21 @@ pub(super) fn file_identity(metadata: &std::fs::Metadata) -> String {
     }
 }
 
-pub(super) async fn file_prefix_hash(path: &Path, file_size: u64) -> Result<String, LogsError> {
+pub(super) async fn file_prefix_hash(
+    path: &Path,
+    file_size: u64,
+    previous: Option<&str>,
+) -> Result<String, LogsError> {
     let mut file = tokio::fs::File::open(path).await?;
-    let prefix_size = usize::try_from(file_size.min(FILE_PREFIX_FINGERPRINT_BYTES as u64))
+    // Keep the sample length fixed as a short file grows. Legacy fingerprints
+    // lack a length and are rebuilt once. An empty file has no rows to preserve.
+    let sample_size = previous
+        .and_then(|value| value.split_once(':'))
+        .and_then(|(length, _)| length.parse::<usize>().ok())
+        .filter(|length| (1..=FILE_PREFIX_FINGERPRINT_BYTES).contains(length))
         .unwrap_or(FILE_PREFIX_FINGERPRINT_BYTES);
+    let prefix_size =
+        usize::try_from(file_size.min(sample_size as u64)).unwrap_or(FILE_PREFIX_FINGERPRINT_BYTES);
     let mut prefix = vec![0_u8; prefix_size];
     if !prefix.is_empty() {
         file.read_exact(&mut prefix).await?;
@@ -93,7 +104,7 @@ pub(super) async fn file_prefix_hash(path: &Path, file_size: u64) -> Result<Stri
     let hash = prefix.iter().fold(0xcbf29ce484222325_u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
     });
-    Ok(format!("{hash:016x}"))
+    Ok(format!("{prefix_size}:{hash:016x}"))
 }
 
 pub(super) fn system_time_seconds(time: SystemTime) -> Option<i64> {

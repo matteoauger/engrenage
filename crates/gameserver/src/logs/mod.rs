@@ -217,7 +217,10 @@ impl Logs {
         let file_size = i64::try_from(metadata.len())
             .map_err(|_| LogsError::InvalidQuery("log file exceeds supported size".to_owned()))?;
         let identity = filesystem::file_identity(&metadata);
-        let prefix_hash = filesystem::file_prefix_hash(&canonical_path, metadata.len()).await?;
+        let previous_hash = server_logs::prefix_hash(&self.db, relative_path.clone()).await?;
+        let prefix_hash =
+            filesystem::file_prefix_hash(&canonical_path, metadata.len(), previous_hash.as_deref())
+                .await?;
         let checkpoint =
             server_logs::checkpoint(&self.db, relative_path, identity, prefix_hash, file_size)
                 .await?;

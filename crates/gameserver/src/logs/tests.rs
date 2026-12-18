@@ -194,3 +194,86 @@ async fn retention_protects_the_exact_active_directory_even_when_a_newer_one_exi
         "stopped runs must become eligible for retention"
     );
 }
+
+#[tokio::test]
+async fn appending_small_files_preserves_entry_ids_and_paging_snapshots() {
+    use tokio::io::AsyncWriteExt;
+
+    let temp = tempfile::tempdir().expect("temp dir");
+    let logs_dir = temp.path().join("Logs");
+    tokio::fs::create_dir_all(&logs_dir).await.unwrap();
+    let path = logs_dir.join("server-main.log");
+    let line = b"7.3.2025 19:53:34 [Event] World loaded\n";
+    tokio::fs::write(&path, line).await.unwrap();
+    let logs = test_logs(&temp, &logs_dir);
+    let first = logs.search(LogSearch::default(), 6, None).await.unwrap();
+    let first_id = first.entries[0].id;
+
+    // Cross the fingerprint's 256-byte threshold through actual appends.
+    let mut file = tokio::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .await
+        .unwrap();
+    for _ in 0..10 {
+        file.write_all(line).await.unwrap();
+        file.flush().await.unwrap();
+        let snapshot = logs
+            .search(
+                LogSearch {
+                    snapshot_id: Some(first.snapshot_id),
+                    ..LogSearch::default()
+                },
+                6,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(snapshot.entries[0].id, first_id);
+    }
+
+    let all = logs.search(LogSearch::default(), 6, None).await.unwrap();
+    assert_eq!(all.entries.len(), 11);
+}
+
+#[tokio::test]
+async fn rewriting_a_short_file_replaces_old_search_results() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let logs_dir = temp.path().join("Logs");
+    tokio::fs::create_dir_all(&logs_dir).await.unwrap();
+    let path = logs_dir.join("server-main.log");
+    tokio::fs::write(&path, "old message\n").await.unwrap();
+    let logs = test_logs(&temp, &logs_dir);
+    let first = logs.search(LogSearch::default(), 6, None).await.unwrap();
+    tokio::fs::write(&path, "new message\n").await.unwrap();
+    let updated = logs.search(LogSearch::default(), 6, None).await.unwrap();
+    assert_eq!(updated.entries.len(), 1);
+    assert_eq!(updated.entries[0].message, "new message");
+    assert!(updated.entries[0].id > first.snapshot_id);
+}
+
+#[tokio::test]
+async fn retention_protects_the_exact_active_directory_even_when_a_newer_one_exists() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let logs_dir = temp.path().join("Logs");
+    let active = logs_dir.join("sessions/1-0");
+    let newer = logs_dir.join("sessions/2-0");
+    tokio::fs::create_dir_all(&active).await.unwrap();
+    tokio::fs::create_dir_all(&newer).await.unwrap();
+    tokio::fs::write(active.join("server-main.log"), "active log\n")
+        .await
+        .unwrap();
+    let active = tokio::fs::canonicalize(active).await.unwrap();
+    let logs = test_logs(&temp, &logs_dir);
+
+    logs.maintain_retention(1, Some(&active)).await.unwrap();
+    assert!(active.join("server-main.log").exists());
+    assert!(!newer.exists());
+
+    logs.maintain_retention(1, None).await.unwrap();
+    assert!(
+        !active.exists(),
+        "stopped runs must become eligible for retention"
+    );
+}
