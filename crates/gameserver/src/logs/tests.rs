@@ -102,7 +102,7 @@ async fn search_indexes_files_incrementally_and_ignores_console_capture() {
                 ..LogSearch::default()
             },
             6,
-            true,
+            None,
         )
         .await
         .expect("first search");
@@ -122,7 +122,7 @@ async fn search_indexes_files_incrementally_and_ignores_console_capture() {
                 ..LogSearch::default()
             },
             6,
-            true,
+            None,
         )
         .await
         .expect("incremental search");
@@ -156,7 +156,9 @@ async fn expired_run_directories_are_removed_but_current_run_is_kept() {
         .expect("current log");
     let logs = test_logs(&temp, &logs_dir);
 
-    logs.files(1, true).await.expect("list and expire");
+    logs.files(1, Some(&current_dir))
+        .await
+        .expect("list and expire");
 
     assert!(!old_dir.exists());
     assert!(current_dir.exists());
@@ -166,4 +168,29 @@ fn test_logs(temp: &TempDir, logs_dir: &Path) -> Logs {
     let db_path = temp.path().join("logs.db");
     let db = db::Db::open(&db_path).expect("open database");
     Logs::new(db, logs_dir.to_owned())
+}
+
+#[tokio::test]
+async fn retention_protects_the_exact_active_directory_even_when_a_newer_one_exists() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    let logs_dir = temp.path().join("Logs");
+    let active = logs_dir.join("sessions/1-0");
+    let newer = logs_dir.join("sessions/2-0");
+    tokio::fs::create_dir_all(&active).await.unwrap();
+    tokio::fs::create_dir_all(&newer).await.unwrap();
+    tokio::fs::write(active.join("server-main.log"), "active log\n")
+        .await
+        .unwrap();
+    let active = tokio::fs::canonicalize(active).await.unwrap();
+    let logs = test_logs(&temp, &logs_dir);
+
+    logs.maintain_retention(1, Some(&active)).await.unwrap();
+    assert!(active.join("server-main.log").exists());
+    assert!(!newer.exists());
+
+    logs.maintain_retention(1, None).await.unwrap();
+    assert!(
+        !active.exists(),
+        "stopped runs must become eligible for retention"
+    );
 }

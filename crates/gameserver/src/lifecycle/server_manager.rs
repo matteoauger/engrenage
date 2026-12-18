@@ -9,7 +9,11 @@ use std::sync::{
     atomic::{AtomicU8, AtomicU64, Ordering},
 };
 use std::time::Duration;
-use std::{fs, path::PathBuf, time::SystemTime};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 use downloader::GameVersion;
 use system::config::ProcessConfig as LaunchConfig;
@@ -90,6 +94,9 @@ pub struct ServerManager {
     start_generation: AtomicU64,
     /// Generation whose Vintage Story readiness marker has been observed.
     ready_generation: AtomicU64,
+    /// Exact directory of the last successfully spawned run. The guard also
+    /// serializes directory allocation with retention cleanup.
+    log_directory: Mutex<Option<PathBuf>>,
 }
 
 /// The outcome of the boot-time autostart, surfaced on the status
@@ -163,6 +170,7 @@ impl ServerManager {
             autostart_outcome: RwLock::new(None),
             start_generation: AtomicU64::new(0),
             ready_generation: AtomicU64::new(0),
+            log_directory: Mutex::new(None),
         }
     }
 
@@ -267,6 +275,13 @@ impl ServerManager {
         self.start_generation.load(Ordering::Acquire)
     }
 
+    /// Keep this guard while applying retention so a concurrent spawn cannot
+    /// change the protected directory. Lifecycle operations take `slot` first;
+    /// retention callers must use only nonblocking status reads under this guard.
+    pub(crate) async fn lock_log_directory(&self) -> tokio::sync::MutexGuard<'_, Option<PathBuf>> {
+        self.log_directory.lock().await
+    }
+
     /// Mark a process ready if `generation` still identifies the current
     /// process. Returns false for stale console-session notifications.
     pub fn mark_ready(&self, generation: u64) -> bool {
@@ -359,7 +374,7 @@ impl ServerManager {
             let _coordination = state.lock_version_state().await;
             resolve_launch_config(state).await
         };
-        self.run_phased(Phase::Starting, config, async move |manager, config| {
+        self.run_phased(Phase::Starting, config, async move |manager, mut config| {
             let mut slot = manager.lock_slot().await;
             // A finalized session is replaced; a live one is refused.
             if let Some(existing) = slot.as_mut() {
@@ -368,10 +383,14 @@ impl ServerManager {
                     _ => return Err(ManagerError::Running),
                 }
             }
+            let mut log_directory = manager.lock_log_directory().await;
+            let log_path = create_run_log_dir(&config.data_dir)?;
+            config.log_path = Some(log_path.clone());
             manager.begin_start();
             let mut process = ChildServerProcess::new(config);
             process.start().await?;
             *slot = Some(process);
+            *log_directory = Some(log_path);
             Ok(())
         })
         .await
@@ -458,7 +477,7 @@ impl ServerManager {
             let _coordination = state.lock_version_state().await;
             resolve_launch_config(state).await
         };
-        self.run_phased(Phase::Stopping, config, async move |manager, config| {
+        self.run_phased(Phase::Stopping, config, async move |manager, mut config| {
             let mut slot = manager.lock_slot().await;
             let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
             match process.status()? {
@@ -473,10 +492,14 @@ impl ServerManager {
             }
             process.stop().await?;
             manager.set_phase(Phase::Starting);
+            let mut log_directory = manager.lock_log_directory().await;
+            let log_path = create_run_log_dir(&config.data_dir)?;
+            config.log_path = Some(log_path.clone());
             manager.begin_start();
             let mut fresh = ChildServerProcess::new(config);
             fresh.start().await?;
             *slot = Some(fresh);
+            *log_directory = Some(log_path);
             Ok(())
         })
         .await
@@ -503,21 +526,15 @@ async fn resolve_launch_config(state: &GameServer) -> Result<LaunchConfig, Manag
         return Err(ManagerError::NotInstalled(version_name));
     }
 
-    let log_path = create_run_log_dir(&config)?;
-
-    Ok(build_launch_config(&config, &version, log_path))
+    Ok(build_launch_config(&config, &version))
 }
 
-fn build_launch_config(
-    config: &config::Config,
-    version: &GameVersion,
-    log_path: PathBuf,
-) -> LaunchConfig {
+fn build_launch_config(config: &config::Config, version: &GameVersion) -> LaunchConfig {
     LaunchConfig {
         port: Some(config.server.port),
         runner_dir: config.runner_folder(&version.name()),
         data_dir: config.server_data_dir(),
-        log_path: Some(log_path),
+        log_path: None,
         child_command: config.server.child_command.clone(),
         stop_timeout: Duration::from_secs(config.server.stop_timeout_secs),
     }
@@ -525,10 +542,10 @@ fn build_launch_config(
 
 /// Create a unique per-run directory and return its absolute path for
 /// Vintage Story's `--logPath` option.
-fn create_run_log_dir(config: &config::Config) -> Result<PathBuf, ManagerError> {
+fn create_run_log_dir(data_dir: &Path) -> Result<PathBuf, ManagerError> {
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
-    let sessions_dir = config.server_data_dir().join("Logs").join("sessions");
+    let sessions_dir = data_dir.join("Logs").join("sessions");
     fs::create_dir_all(&sessions_dir).map_err(system::error::ProcessError::from)?;
 
     let epoch_millis = SystemTime::now()
@@ -700,8 +717,8 @@ mod tests {
             ..config::Config::default()
         };
 
-        let first = create_run_log_dir(&config).expect("first run path");
-        let second = create_run_log_dir(&config).expect("second run path");
+        let first = create_run_log_dir(&config.server_data_dir()).expect("first run path");
+        let second = create_run_log_dir(&config.server_data_dir()).expect("second run path");
 
         assert!(first.is_absolute());
         assert_ne!(first, second);

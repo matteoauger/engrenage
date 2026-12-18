@@ -44,13 +44,15 @@ impl Logs {
 
     /// Remove expired per-run directories without indexing them. Intended for
     /// lightweight application-start and periodic housekeeping.
+    /// `active_directory` is the canonical path of the run to protect, if any.
     pub async fn maintain_retention(
         &self,
         retention_months: u8,
-        server_active: bool,
+        active_directory: Option<&Path>,
     ) -> Result<(), LogsError> {
         let _guard = self.refresh_lock.lock().await;
-        self.expire_sessions(retention_months, server_active).await
+        self.expire_sessions(retention_months, active_directory)
+            .await
     }
 
     /// Return the known log files and current disk usage after catching up the
@@ -58,9 +60,9 @@ impl Logs {
     pub async fn files(
         &self,
         retention_months: u8,
-        server_active: bool,
+        active_directory: Option<&Path>,
     ) -> Result<LogFiles, LogsError> {
-        self.refresh(retention_months, server_active).await?;
+        self.refresh(retention_months, active_directory).await?;
         self.files_without_refresh().await
     }
 
@@ -69,10 +71,10 @@ impl Logs {
         &self,
         search: LogSearch,
         retention_months: u8,
-        server_active: bool,
+        active_directory: Option<&Path>,
     ) -> Result<LogPage, LogsError> {
         validate_search(&search)?;
-        self.refresh(retention_months, server_active).await?;
+        self.refresh(retention_months, active_directory).await?;
 
         let limit = search.limit.unwrap_or(DEFAULT_PAGE_SIZE).min(MAX_PAGE_SIZE);
         let snapshot_id = match search.snapshot_id {
@@ -125,10 +127,14 @@ impl Logs {
         })
     }
 
-    async fn refresh(&self, retention_months: u8, server_active: bool) -> Result<(), LogsError> {
+    async fn refresh(
+        &self,
+        retention_months: u8,
+        active_directory: Option<&Path>,
+    ) -> Result<(), LogsError> {
         let _guard = self.refresh_lock.lock().await;
         tokio::fs::create_dir_all(&self.logs_dir).await?;
-        self.expire_sessions(retention_months, server_active)
+        self.expire_sessions(retention_months, active_directory)
             .await?;
         let mut paths = filesystem::discover_log_files(&self.logs_dir).await?;
         let current_paths = paths
@@ -322,7 +328,7 @@ impl Logs {
     async fn expire_sessions(
         &self,
         retention_months: u8,
-        server_active: bool,
+        active_directory: Option<&Path>,
     ) -> Result<(), LogsError> {
         let sessions_dir = self.logs_dir.join("sessions");
         let mut read_dir = match tokio::fs::read_dir(&sessions_dir).await {
@@ -340,12 +346,16 @@ impl Logs {
                 }
             }
         }
-        directories.sort_by_key(|(started_at, _)| *started_at);
-        let newest_path = directories.last().map(|(_, path)| path.clone());
         let cutoff = filesystem::retention_cutoff(SystemTime::now(), retention_months);
 
         for (started_at, path) in directories {
-            if started_at >= cutoff || (server_active && Some(&path) == newest_path.as_ref()) {
+            if started_at >= cutoff {
+                continue;
+            }
+            // Launch paths are canonical; discovery may use a relative data_dir.
+            if let Some(active) = active_directory
+                && tokio::fs::canonicalize(&path).await? == active
+            {
                 continue;
             }
             let files = filesystem::discover_log_files(&path).await?;

@@ -157,7 +157,11 @@ impl GameServer {
     /// List discovered server log files and current retained storage usage.
     pub async fn server_log_files(&self) -> Result<LogFiles, LogsError> {
         let config = self.config.get();
-        let active = self.server_process_active();
+        let directory = self.services.server.lock_log_directory().await;
+        let active = self
+            .server_process_active()
+            .then_some(directory.as_deref())
+            .flatten();
         self.logs
             .files(config.server.log_retention_months, active)
             .await
@@ -166,7 +170,11 @@ impl GameServer {
     /// Search server logs with bounded pagination.
     pub async fn search_server_logs(&self, query: LogSearch) -> Result<LogPage, LogsError> {
         let config = self.config.get();
-        let active = self.server_process_active();
+        let directory = self.services.server.lock_log_directory().await;
+        let active = self
+            .server_process_active()
+            .then_some(directory.as_deref())
+            .flatten();
         self.logs
             .search(query, config.server.log_retention_months, active)
             .await
@@ -176,11 +184,13 @@ impl GameServer {
     /// contents.
     pub async fn maintain_log_retention(&self) -> Result<(), LogsError> {
         let config = self.config.get();
+        let directory = self.services.server.lock_log_directory().await;
+        let active = self
+            .server_process_active()
+            .then_some(directory.as_deref())
+            .flatten();
         self.logs
-            .maintain_retention(
-                config.server.log_retention_months,
-                self.server_process_active(),
-            )
+            .maintain_retention(config.server.log_retention_months, active)
             .await
     }
 

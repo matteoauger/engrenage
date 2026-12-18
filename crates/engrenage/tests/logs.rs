@@ -156,6 +156,22 @@ async fn server_runs_use_separate_directories_and_remain_searchable() {
     start_server(&app, &cookie).await;
     let logs_dir = app.config.server_data_dir().join("Logs");
     let first_run = wait_for_run_log(&logs_dir, None).await;
+    let duplicate = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(duplicate.status(), axum::http::StatusCode::CONFLICT);
+    assert_eq!(
+        std::fs::read_dir(logs_dir.join("sessions"))
+            .unwrap()
+            .count(),
+        1,
+        "a rejected start must not allocate another log directory"
+    );
     stop_server(&app, &cookie).await;
 
     start_server(&app, &cookie).await;
