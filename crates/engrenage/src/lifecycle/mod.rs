@@ -148,11 +148,11 @@ fn is_readiness_line_prefix(line: &[u8]) -> bool {
         return true;
     }
 
-    const TIMESTAMP_PREFIX_LEN: usize = 20;
-    let Some((timestamp, message)) = line.split_at_checked(TIMESTAMP_PREFIX_LEN) else {
+    let mut parts = line.splitn(3, |byte| *byte == b' ');
+    let (Some(date), Some(time), Some(message)) = (parts.next(), parts.next(), parts.next()) else {
         return false;
     };
-    is_timestamp_prefix(timestamp) && is_readiness_message_prefix(message)
+    is_timestamp_prefix(date, time) && is_readiness_message_prefix(message)
 }
 
 fn is_readiness_message_prefix(message: &[u8]) -> bool {
@@ -162,20 +162,20 @@ fn is_readiness_message_prefix(message: &[u8]) -> bool {
             .is_some_and(|text| text.starts_with(READY_MARKER))
 }
 
-fn is_timestamp_prefix(timestamp: &[u8]) -> bool {
-    timestamp.len() == 20
-        && timestamp[0..2].iter().all(u8::is_ascii_digit)
-        && timestamp[2] == b'.'
-        && timestamp[3..5].iter().all(u8::is_ascii_digit)
-        && timestamp[5] == b'.'
-        && timestamp[6..10].iter().all(u8::is_ascii_digit)
-        && timestamp[10] == b' '
-        && timestamp[11..13].iter().all(u8::is_ascii_digit)
-        && timestamp[13] == b':'
-        && timestamp[14..16].iter().all(u8::is_ascii_digit)
-        && timestamp[16] == b':'
-        && timestamp[17..19].iter().all(u8::is_ascii_digit)
-        && timestamp[19] == b' '
+fn is_timestamp_prefix(date: &[u8], time: &[u8]) -> bool {
+    let mut date_parts = date.split(|byte| *byte == b'.');
+    let valid_date = [1..=2, 1..=2, 4..=4].into_iter().all(|length| {
+        date_parts
+            .next()
+            .is_some_and(|part| length.contains(&part.len()) && part.iter().all(u8::is_ascii_digit))
+    }) && date_parts.next().is_none();
+    valid_date
+        && time.len() == 8
+        && time[0..2].iter().all(u8::is_ascii_digit)
+        && time[2] == b':'
+        && time[3..5].iter().all(u8::is_ascii_digit)
+        && time[5] == b':'
+        && time[6..8].iter().all(u8::is_ascii_digit)
 }
 
 #[cfg(test)]
@@ -217,5 +217,25 @@ mod tests {
         let mut matcher = ReadinessMatcher::default();
 
         assert!(matcher.push(b"Dedicated Server now running on Port 42420\n"));
+    }
+
+    #[test]
+    fn readiness_matcher_accepts_variable_width_dates_across_chunks() {
+        for date in ["7.3.2025", "07.3.2025", "7.03.2025", "07.03.2025"] {
+            let line = format!(
+                "{date} 19:53:34 [Server Event] Dedicated Server now running on Port 42420\n"
+            );
+            let mut matcher = ReadinessMatcher::default();
+            assert!(!matcher.push(&line.as_bytes()[..8]));
+            assert!(matcher.push(&line.as_bytes()[8..]), "{date}");
+        }
+    }
+
+    #[test]
+    fn readiness_matcher_rejects_malformed_timestamp_prefixes() {
+        for timestamp in ["x.3.2025 19:53:34", "777.3.2025 19:53:34", "7.3.2025 nope"] {
+            let line = format!("{timestamp} [Server Event] Dedicated Server now running on Port\n");
+            assert!(!ReadinessMatcher::contains(line.as_bytes()));
+        }
     }
 }

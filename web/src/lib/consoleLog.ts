@@ -9,7 +9,7 @@ const LEVEL_CODES: Record<LogLevel, string | null> = {
 }
 
 const LOG_PREFIX =
-    /^(?:\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2} )?\[Server (Notification|Event|Debug|Warning|Error)\]/
+    /^(?:\d{1,2}\.\d{1,2}\.\d{4} \d{2}:\d{2}:\d{2} )?\[Server (Notification|Event|Debug|Warning|Error)\]/
 const MAX_PENDING_CHARS = 64 * 1024
 
 /**

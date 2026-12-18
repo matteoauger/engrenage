@@ -5,6 +5,17 @@ import { ConsoleLogColorizer } from './consoleLog'
 const colorizer = () => new ConsoleLogColorizer()
 
 describe('ConsoleLogColorizer', () => {
+    it.each(['7.3.2025', '07.3.2025', '7.03.2025', '07.03.2025'])(
+        'colors variable-width date %s across chunks',
+        (date) => {
+            const formatter = colorizer()
+            expect(formatter.push(`${date} 19:53:34 [Server `)).toBe('')
+            expect(formatter.push('Event] Ready\n')).toBe(
+                `\u001b[34m${date} 19:53:34 [Server Event] Ready\u001b[39m\n`
+            )
+        }
+    )
+
     it('colors recognized server log levels and preserves their text', () => {
         const output = colorizer().push(
             '14.12.2026 08:00:00 [Server Event] Ready\n'
