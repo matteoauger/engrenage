@@ -11,6 +11,7 @@ describe('SelectField', () => {
                 label: 'Mode',
                 description: 'Choose an option.',
                 value: 'advanced',
+                onChange: () => {},
                 options: [
                     { value: 'basic', label: 'Basic' },
                     { value: 'advanced', label: 'Advanced' },
@@ -25,5 +26,22 @@ describe('SelectField', () => {
         expect(markup).toContain('>Basic</option>')
         expect(markup).toContain('>Advanced</option>')
         expect(markup).toContain('Choose an option.')
+    })
+
+    it('supports a compact inline label layout', () => {
+        const markup = renderToStaticMarkup(
+            createElement(SelectField, {
+                label: 'Page size',
+                inline: true,
+                inlineAlign: 'center',
+                value: '25',
+                onChange: () => {},
+                options: [{ value: '25', label: '25' }],
+            })
+        )
+
+        expect(markup).toContain('Page size')
+        expect(markup).toContain('items-center')
+        expect(markup).toContain('<select')
     })
 })

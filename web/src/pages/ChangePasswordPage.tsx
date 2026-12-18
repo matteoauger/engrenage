@@ -10,13 +10,13 @@ import {
     ServerUnreachable,
 } from '../components/auth/MeFallbacks'
 import { PasswordPolicy } from '../components/auth/PasswordPolicy'
+import { AuthPageLayout } from '../components/auth/AuthPageLayout'
 import { useMe } from '../hooks/useMe'
 import { evaluatePassword } from '../lib/passwordPolicy'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { Form } from '../components/ui/form/Form'
 import { TextField } from '../components/ui/form/TextField'
-import { Title } from '../components/ui/Title'
 
 /**
  * Forced password-change interstitial: reachable only while
@@ -77,45 +77,35 @@ export function ChangePasswordPage() {
     }
 
     return (
-        <div className="flex h-svh items-center justify-center bg-bg p-6">
-            <div className="w-full max-w-sm rounded-lg border bg-surface p-6 shadow-sm">
-                <Title level="h1" className="text-xl">
-                    {t('changePassword.title')}
-                </Title>
-                <Title level="sub" className="mt-1">
-                    {t('changePassword.subtitle')}
-                </Title>
+        <AuthPageLayout
+            title={t('changePassword.title')}
+            subtitle={t('changePassword.subtitle')}
+        >
+            <Form onSubmit={onSubmit} pending={pending} className="mt-6">
+                <TextField
+                    label={t('changePassword.currentPassword')}
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                />
 
-                <Form onSubmit={onSubmit} pending={pending} className="mt-6">
-                    <TextField
-                        label={t('changePassword.currentPassword')}
-                        type="password"
-                        autoComplete="current-password"
-                        required
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                    />
+                <PasswordPolicy
+                    password={newPassword}
+                    confirmation={confirmation}
+                    onPasswordChange={setNewPassword}
+                    onConfirmationChange={setConfirmation}
+                />
 
-                    <PasswordPolicy
-                        password={newPassword}
-                        confirmation={confirmation}
-                        onPasswordChange={setNewPassword}
-                        onConfirmationChange={setConfirmation}
-                    />
+                {error && <Alert tone="danger">{error}</Alert>}
 
-                    {error && <Alert tone="danger">{error}</Alert>}
-
-                    <Button
-                        variant="primary"
-                        type="submit"
-                        disabled={!canSubmit}
-                    >
-                        {pending
-                            ? t('changePassword.submitting')
-                            : t('changePassword.submit')}
-                    </Button>
-                </Form>
-            </div>
-        </div>
+                <Button variant="primary" type="submit" disabled={!canSubmit}>
+                    {pending
+                        ? t('changePassword.submitting')
+                        : t('changePassword.submit')}
+                </Button>
+            </Form>
+        </AuthPageLayout>
     )
 }

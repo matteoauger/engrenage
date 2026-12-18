@@ -146,7 +146,6 @@
         "whitelist": {
             "listed": "Op whitelist",
             "title": "Whitelist",
-            "description": "Kies bekende spelers uit de suggesties of voer een nieuwe naam in.",
             "enableLabel": "Whitelist inschakelen",
             "modeUnknown": "Onbekend",
             "serverUnavailable": "Start de gameserver om de whitelist te beheren.",

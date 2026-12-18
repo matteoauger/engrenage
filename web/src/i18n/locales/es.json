@@ -146,7 +146,6 @@
         "whitelist": {
             "listed": "Incluido en la lista blanca",
             "title": "Lista blanca",
-            "description": "Elige jugadores conocidos de las sugerencias o escribe un nombre nuevo.",
             "enableLabel": "Activar lista blanca",
             "modeUnknown": "Desconocido",
             "serverUnavailable": "Inicia el servidor para gestionar la lista blanca.",

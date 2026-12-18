@@ -146,7 +146,6 @@
         "whitelist": {
             "listed": "Inscrit",
             "title": "Liste blanche",
-            "description": "Choisissez un joueur connu parmi les suggestions ou saisissez un nouveau nom.",
             "enableLabel": "Activer la liste blanche",
             "modeUnknown": "Inconnu",
             "serverUnavailable": "Démarrez le serveur pour gérer la liste blanche.",

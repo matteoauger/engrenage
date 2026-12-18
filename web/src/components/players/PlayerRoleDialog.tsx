@@ -8,7 +8,7 @@ import {
     isPlayerRoleCode,
     type PlayerRoleCode,
 } from '../../lib/playerRole'
-import { ConfirmDialog } from '../ConfirmDialog'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { SelectListbox } from '../ui/SelectListbox'
 import { playerName } from './playerUtils'
 

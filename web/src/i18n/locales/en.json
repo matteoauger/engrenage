@@ -146,7 +146,6 @@
         "whitelist": {
             "listed": "Whitelisted",
             "title": "Whitelist",
-            "description": "Add known players from suggestions, or enter a name for someone new.",
             "enableLabel": "Enable whitelist",
             "modeUnknown": "Unknown",
             "serverUnavailable": "Start the game server to manage whitelist settings.",

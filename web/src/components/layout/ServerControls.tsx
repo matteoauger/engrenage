@@ -10,7 +10,7 @@ import {
     statusTransitionToast,
     useServerStatusWs,
 } from '../../hooks/statusWs'
-import { ConfirmDialog } from '../ConfirmDialog'
+import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { useToast } from '../toast'
 import { Button } from '../ui/Button'
 

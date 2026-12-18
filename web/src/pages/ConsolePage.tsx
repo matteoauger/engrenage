@@ -8,9 +8,9 @@ import type { PlayerInfo, PlayersResponse } from '../api/types'
 import { useToast } from '../components/toast'
 import { ConsoleCommandAutocomplete } from '../components/console/ConsoleCommandAutocomplete'
 import { ConsoleTerminal } from '../components/console/ConsoleTerminal'
+import { PageHeader } from '../components/layout/PageHeader'
 import { Button } from '../components/ui/Button'
 import { Form } from '../components/ui/form/Form'
-import { Title } from '../components/ui/Title'
 import type { ConsoleTerminalHandle } from '../components/console/ConsoleTerminal'
 import { useServerStatusWs } from '../hooks/statusWs'
 import { useConsoleWs } from '../hooks/useConsoleWs'
@@ -121,10 +121,10 @@ export function ConsolePage() {
     return (
         <div className="flex h-full min-h-0 flex-col">
             <div className="shrink-0">
-                <Title level="h1">{t('console.title')}</Title>
-                <Title level="sub" className="mt-1">
-                    {t('console.subtitle')}
-                </Title>
+                <PageHeader
+                    title={t('console.title')}
+                    subtitle={t('console.subtitle')}
+                />
             </div>
 
             <div className="mt-4 flex min-h-0 flex-1 flex-col rounded-lg border bg-surface p-2 sm:p-4">

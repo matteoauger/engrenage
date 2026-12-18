@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 
-import { Button } from './ui/Button'
-import { Title } from './ui/Title'
+import { Button } from './Button'
+import { Title } from './Title'
 
 /**
  * Small confirmation modal (used for destructive/risky actions like

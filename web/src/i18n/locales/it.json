@@ -146,7 +146,6 @@
         "whitelist": {
             "listed": "In whitelist",
             "title": "Whitelist",
-            "description": "Scegli un giocatore noto dai suggerimenti oppure inserisci un nuovo nome.",
             "enableLabel": "Attiva whitelist",
             "modeUnknown": "Sconosciuto",
             "serverUnavailable": "Avvia il server per gestire la whitelist.",

@@ -12,7 +12,8 @@ import {
 import { PlayerRoleDialog } from '../components/players/PlayerRoleDialog'
 import { PlayersTable } from '../components/players/PlayersTable'
 import { WhitelistManagementPanel } from '../components/players/WhitelistManagementPanel'
-import { Title } from '../components/ui/Title'
+import { Page } from '../components/layout/Page'
+import { PageStack } from '../components/layout/PageStack'
 import { usePlayersPage } from '../hooks/usePlayersPage'
 
 export function PlayersPage() {
@@ -29,49 +30,46 @@ export function PlayersPage() {
     const closeRoleDialog = useCallback(() => setRolePlayer(null), [])
 
     return (
-        <div className="flex flex-col gap-5">
-            <header>
-                <Title level="h1">{t('players.title')}</Title>
-                <Title level="sub" className="mt-1 max-w-2xl">
-                    {t('players.subtitle')}
-                </Title>
-            </header>
+        <Page title={t('players.title')} subtitle={t('players.subtitle')}>
+            <PageStack>
+                {playersPage.hasRefreshError && (
+                    <Alert tone="warning">{t('players.refreshFailed')}</Alert>
+                )}
 
-            {playersPage.hasRefreshError && (
-                <Alert tone="warning">{t('players.refreshFailed')}</Alert>
-            )}
+                <WhitelistManagementPanel
+                    players={playersPage.players}
+                    whitelistEnabled={playersPage.whitelistEnabled}
+                    canManage={playersPage.canManageWhitelist}
+                    serverAvailable={playersPage.serverAvailable}
+                    pendingAction={playersPage.pendingAction}
+                    onAddPlayer={playersPage.addPlayerToWhitelist}
+                    onSetWhitelistEnabled={(enabled) =>
+                        void playersPage.setWhitelistEnabled(enabled)
+                    }
+                />
 
-            <WhitelistManagementPanel
-                players={playersPage.players}
-                whitelistEnabled={playersPage.whitelistEnabled}
-                canManage={playersPage.canManageWhitelist}
-                serverAvailable={playersPage.serverAvailable}
-                pendingAction={playersPage.pendingAction}
-                onAddPlayer={playersPage.addPlayerToWhitelist}
-                onSetWhitelistEnabled={(enabled) =>
-                    void playersPage.setWhitelistEnabled(enabled)
-                }
-            />
-
-            <PlayersTable
-                players={playersPage.players}
-                serverAvailable={playersPage.serverAvailable}
-                actionPending={playersPage.pendingAction !== null}
-                initialLoading={playersPage.initialLoading}
-                initialError={playersPage.initialError}
-                error={playersPage.error}
-                onRetry={playersPage.retry}
-                onOpenDetails={setDetailsPlayer}
-                onWhitelistChange={(player) =>
-                    void playersPage.changePlayerWhitelist(player)
-                }
-                onKick={(player) =>
-                    setModerationAction({ kind: 'kick', player })
-                }
-                onBan={(player) => setModerationAction({ kind: 'ban', player })}
-                onUnban={(player) => void playersPage.unbanPlayer(player)}
-                onChangeRole={setRolePlayer}
-            />
+                <PlayersTable
+                    players={playersPage.players}
+                    serverAvailable={playersPage.serverAvailable}
+                    actionPending={playersPage.pendingAction !== null}
+                    initialLoading={playersPage.initialLoading}
+                    initialError={playersPage.initialError}
+                    error={playersPage.error}
+                    onRetry={playersPage.retry}
+                    onOpenDetails={setDetailsPlayer}
+                    onWhitelistChange={(player) =>
+                        void playersPage.changePlayerWhitelist(player)
+                    }
+                    onKick={(player) =>
+                        setModerationAction({ kind: 'kick', player })
+                    }
+                    onBan={(player) =>
+                        setModerationAction({ kind: 'ban', player })
+                    }
+                    onUnban={(player) => void playersPage.unbanPlayer(player)}
+                    onChangeRole={setRolePlayer}
+                />
+            </PageStack>
 
             <PlayerModerationDialog
                 key={
@@ -100,6 +98,6 @@ export function PlayersPage() {
                 player={detailsPlayer}
                 onClose={() => setDetailsPlayer(null)}
             />
-        </div>
+        </Page>
     )
 }

@@ -19,12 +19,16 @@ export function FieldShell({
     description,
     htmlFor,
     inline,
+    inlineAlign = 'start',
+    className,
     children,
 }: {
     label: ReactNode
     description?: ReactNode
     htmlFor?: string
     inline?: boolean | 'sm'
+    inlineAlign?: 'start' | 'center'
+    className?: string
     children: ReactNode
 }) {
     const labelBlock = (
@@ -38,7 +42,7 @@ export function FieldShell({
 
     if (!inline) {
         return (
-            <div className="flex flex-col gap-1">
+            <div className={cn('flex flex-col gap-1', className)}>
                 {labelBlock}
                 {children}
             </div>
@@ -49,8 +53,19 @@ export function FieldShell({
         <div
             className={cn(
                 inline === true
-                    ? 'flex items-start justify-between gap-4'
-                    : 'flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-4'
+                    ? cn(
+                          'flex justify-between gap-4',
+                          inlineAlign === 'center'
+                              ? 'items-center'
+                              : 'items-start'
+                      )
+                    : cn(
+                          'flex flex-col gap-1 sm:flex-row sm:justify-between sm:gap-4',
+                          inlineAlign === 'center'
+                              ? 'sm:items-center'
+                              : 'sm:items-start'
+                      ),
+                className
             )}
         >
             <div className="flex flex-col gap-1">{labelBlock}</div>

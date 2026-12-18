@@ -13,7 +13,10 @@ import { LogEntriesTable } from '../components/logs/LogEntriesTable'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
 import { Panel } from '../components/ui/Panel'
-import { Title } from '../components/ui/Title'
+import { Page } from '../components/layout/Page'
+import { PageStack } from '../components/layout/PageStack'
+import { SelectField } from '../components/ui/form/SelectField'
+import { TextField } from '../components/ui/form/TextField'
 
 const EMPTY_ENTRIES: LogEntry[] = []
 
@@ -183,36 +186,34 @@ export function LogsPage() {
     const isInitialLoading = filesQuery.isPending || entriesQuery.isPending
     const hasError = filesQuery.isError || entriesQuery.isError
     return (
-        <div className="flex min-h-0 flex-col gap-5">
-            <header>
-                <Title level="h1">{t('logs.title')}</Title>
-                <Title level="sub" className="mt-1 max-w-3xl">
-                    {t('logs.subtitle')}
-                </Title>
-            </header>
+        <Page
+            title={t('logs.title')}
+            subtitle={t('logs.subtitle')}
+            subtitleClassName="max-w-3xl"
+            className="gap-5"
+        >
+            <PageStack className="min-h-0">
+                {hasError && (
+                    <Alert tone="warning">
+                        {t('logs.loadError')}
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            className="ml-3"
+                            onClick={() => {
+                                void filesQuery.refetch()
+                                void entriesQuery.refetch()
+                            }}
+                        >
+                            {t('common.retry')}
+                        </Button>
+                    </Alert>
+                )}
 
-            {hasError && (
-                <Alert tone="warning">
-                    {t('logs.loadError')}
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        className="ml-3"
-                        onClick={() => {
-                            void filesQuery.refetch()
-                            void entriesQuery.refetch()
-                        }}
-                    >
-                        {t('common.retry')}
-                    </Button>
-                </Alert>
-            )}
-
-            <Panel title={t('logs.filtersHeading')}>
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(14rem,2fr)_minmax(12rem,1fr)_minmax(22rem,2fr)]">
-                    <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-text-muted">
-                        {t('logs.searchLabel')}
-                        <input
+                <Panel title={t('logs.filtersHeading')}>
+                    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(14rem,2fr)_minmax(12rem,1fr)_minmax(22rem,2fr)]">
+                        <TextField
+                            label={t('logs.searchLabel')}
                             type="search"
                             value={searchText}
                             maxLength={256}
@@ -220,131 +221,125 @@ export function LogsPage() {
                                 setSearchText(event.target.value)
                             }
                             placeholder={t('logs.searchPlaceholder')}
-                            className="h-10 rounded-md border border-border bg-surface px-3 text-sm font-normal text-text placeholder:text-text-muted/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                            className="h-10 min-w-0 bg-surface placeholder:text-text-muted/70"
                         />
-                    </label>
-                    <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-text-muted">
-                        {t('logs.levelLabel')}
-                        <select
+                        <SelectField
+                            label={t('logs.levelLabel')}
                             value={selectedLevel}
                             onChange={(event) =>
                                 setSelectedLevel(event.target.value)
                             }
-                            className="h-10 rounded-md border border-border bg-surface px-3 text-sm font-normal capitalize text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                        >
-                            <option value="">{t('logs.allLevels')}</option>
-                            {LEVELS.map((level) => (
-                                <option key={level} value={level}>
-                                    {t(`logs.levels.${level}`)}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-text-muted">
-                        {t('logs.sourceLabel')}
-                        <select
+                            className="h-10 min-w-0 bg-surface capitalize"
+                            options={[
+                                { value: '', label: t('logs.allLevels') },
+                                ...LEVELS.map((level) => ({
+                                    value: level,
+                                    label: t(`logs.levels.${level}`),
+                                })),
+                            ]}
+                        />
+                        <SelectField
+                            label={t('logs.sourceLabel')}
                             value={selectedSource}
                             onChange={(event) =>
                                 setSelectedSource(event.target.value)
                             }
-                            className="h-10 rounded-md border border-border bg-surface px-3 text-sm font-normal text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                        >
-                            <option value="">{t('logs.allSources')}</option>
-                            {(filesQuery.data?.sources ?? []).map((source) => (
-                                <option key={source} value={source}>
-                                    {source}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <div className="grid min-w-0 grid-cols-2 gap-3 md:col-span-2 xl:col-span-1">
-                        <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-text-muted">
-                            {t('logs.fromLabel')}
-                            <input
+                            className="h-10 min-w-0 bg-surface"
+                            options={[
+                                { value: '', label: t('logs.allSources') },
+                                ...(filesQuery.data?.sources ?? []).map(
+                                    (source) => ({
+                                        value: source,
+                                        label: source,
+                                    })
+                                ),
+                            ]}
+                        />
+                        <div className="grid min-w-0 grid-cols-2 gap-3 md:col-span-2 xl:col-span-1">
+                            <TextField
+                                label={t('logs.fromLabel')}
                                 type="datetime-local"
                                 value={fromDraft}
                                 onChange={(event) =>
                                     setFromDraft(event.target.value)
                                 }
-                                className="h-10 w-full min-w-0 rounded-md border border-border bg-surface px-2 text-sm font-normal text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-3"
+                                className="h-10 min-w-0 bg-surface px-2 sm:px-3"
                             />
-                        </label>
-                        <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-text-muted">
-                            {t('logs.toLabel')}
-                            <input
+                            <TextField
+                                label={t('logs.toLabel')}
                                 type="datetime-local"
                                 value={toDraft}
                                 onChange={(event) =>
                                     setToDraft(event.target.value)
                                 }
-                                className="h-10 w-full min-w-0 rounded-md border border-border bg-surface px-2 text-sm font-normal text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:px-3"
+                                className="h-10 min-w-0 bg-surface px-2 sm:px-3"
                             />
-                        </label>
+                        </div>
                     </div>
-                </div>
 
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                    <label className="flex items-center gap-2 text-xs font-medium text-text-muted">
-                        {t('logs.pageSizeLabel')}
-                        <select
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                        <SelectField
+                            label={t('logs.pageSizeLabel')}
+                            inline
+                            inlineAlign="center"
                             value={pageSize}
                             onChange={(event) =>
                                 setPageSize(Number(event.target.value))
                             }
-                            className="h-9 rounded-md border border-border bg-surface px-2 text-sm font-normal text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                        >
-                            {[25, 50, 100].map((size) => (
-                                <option key={size} value={size}>
-                                    {size}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <div className="flex flex-wrap gap-2">
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={!hasActiveFilters}
-                            onClick={clearFilters}
-                        >
-                            {t('logs.clearFilters')}
-                        </Button>
-                        <Button
-                            variant="primary"
-                            size="sm"
-                            disabled={
-                                filesQuery.isFetching || entriesQuery.isFetching
-                            }
-                            onClick={refreshLogs}
-                        >
-                            {filesQuery.isFetching || entriesQuery.isFetching
-                                ? t('common.loading')
-                                : t('logs.refreshButton')}
-                        </Button>
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={jumpToLatest}
-                        >
-                            {t('logs.jumpLatest')}
-                        </Button>
+                            className="h-9 w-20 bg-surface px-2 py-1"
+                            options={[25, 50, 100].map((size) => ({
+                                value: String(size),
+                                label: String(size),
+                            }))}
+                        />
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={!hasActiveFilters}
+                                onClick={clearFilters}
+                            >
+                                {t('logs.clearFilters')}
+                            </Button>
+                            <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={
+                                    filesQuery.isFetching ||
+                                    entriesQuery.isFetching
+                                }
+                                onClick={refreshLogs}
+                            >
+                                {filesQuery.isFetching ||
+                                entriesQuery.isFetching
+                                    ? t('common.loading')
+                                    : t('logs.refreshButton')}
+                            </Button>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={jumpToLatest}
+                            >
+                                {t('logs.jumpLatest')}
+                            </Button>
+                        </div>
                     </div>
-                </div>
-            </Panel>
+                </Panel>
 
-            <LogEntriesTable
-                entries={latestEntries}
-                loading={isInitialLoading}
-                hasOlder={Boolean(
-                    entriesQuery.data?.nextTimestamp &&
-                    entriesQuery.data.nextId !== null
-                )}
-                hasNewer={pagination.pageIndex > 0}
-                pageNumber={pagination.pageIndex + 1}
-                onOlder={loadOlder}
-                onNewer={loadNewer}
-                scrollRef={scrollRef}
-            />
-        </div>
+                <LogEntriesTable
+                    entries={latestEntries}
+                    loading={isInitialLoading}
+                    hasOlder={Boolean(
+                        entriesQuery.data?.nextTimestamp &&
+                        entriesQuery.data.nextId !== null
+                    )}
+                    hasNewer={pagination.pageIndex > 0}
+                    pageNumber={pagination.pageIndex + 1}
+                    onOlder={loadOlder}
+                    onNewer={loadNewer}
+                    scrollRef={scrollRef}
+                />
+            </PageStack>
+        </Page>
     )
 }

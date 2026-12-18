@@ -10,6 +10,9 @@ import { FieldShell } from './FieldShell'
  * are hidden for a cleaner look (keyboard and typing still work as
  * usual). Callers own value parsing and validation (`invalid` / `error`
  * drive the feedback styling); `inline` forwards to `FieldShell`.
+ * `className` styles the input itself, while `wrapperClassName` styles the
+ * outer field wrapper around the label, description, input, and optional error.
+ * The wrapper only exists when a `label` is provided.
  */
 export function NumberField({
     label,
@@ -19,6 +22,7 @@ export function NumberField({
     inline,
     id,
     className,
+    wrapperClassName,
     ...rest
 }: {
     label?: string
@@ -26,6 +30,7 @@ export function NumberField({
     error?: React.ReactNode
     invalid?: boolean
     inline?: boolean | 'sm'
+    wrapperClassName?: string
 } & InputHTMLAttributes<HTMLInputElement>) {
     const autoId = useId()
     const inputId = id ?? autoId
@@ -55,6 +60,7 @@ export function NumberField({
             description={description}
             htmlFor={inputId}
             inline={inline}
+            className={wrapperClassName}
         >
             {control}
             {error && <p className="text-xs text-danger">{error}</p>}
