@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::{Router, response::Response};
-use engrenage::{config::Config, db::Db, routes::build_router, state::AppState};
+use engrenage::{config::Config, db::Db, routes::build_router_with_assets, state::AppState};
 use http_body_util::BodyExt;
 static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(0);
 static NEXT_TEST_SERVER_PORT: Mutex<Option<u16>> = Mutex::new(None);
@@ -84,6 +84,12 @@ pub fn test_app() -> TestApp {
 /// store; nothing here touches a TOML file.
 pub fn test_app_with_config(config: Config, downloader: downloader::Settings) -> TestApp {
     let (data_dir, config) = throwaway_data_dir_with_config(config);
+    let assets_dir = data_dir.join("web/dist");
+    std::fs::create_dir_all(assets_dir.join("assets")).expect("creating test SPA directory");
+    std::fs::write(assets_dir.join("index.html"), "<html>fixture SPA</html>")
+        .expect("writing test SPA index");
+    std::fs::write(assets_dir.join("assets/app.js"), "console.log('fixture')")
+        .expect("writing test SPA script");
     let db = Db::open(&data_dir.join("engrenage.db")).expect("opening test database");
     let state = AppState::new(
         engrenage::config::ConfigStore::from_config(config.clone()),
@@ -94,7 +100,7 @@ pub fn test_app_with_config(config: Config, downloader: downloader::Settings) ->
     let state = Arc::new(state);
 
     TestApp {
-        router: build_router(state.as_ref().clone()),
+        router: build_router_with_assets(state.as_ref().clone(), assets_dir),
         db,
         data_dir,
         config,
@@ -115,11 +121,6 @@ fn throwaway_data_dir_with_config(mut config: Config) -> (PathBuf, Config) {
     std::fs::create_dir_all(&data_dir).expect("creating test data dir");
     config.data_dir = data_dir.clone();
     (data_dir, config)
-}
-
-/// Whether the SPA bundle was built (branching helper, mirrors runtime).
-pub fn has_index() -> bool {
-    engrenage::routes::assets::has_index()
 }
 
 /// Collect a response body as a UTF-8 string.

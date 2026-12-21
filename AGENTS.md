@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Vintage Story server dashboard: a single self-contained Rust binary (axum REST + WebSocket) serving an embedded vanilla React SPA. Admin-only tool.
+Vintage Story server dashboard: a Rust binary (axum REST + WebSocket) serving an on-disk vanilla React SPA. Releases ship one tar.gz archive containing the binary and compiled frontend. Admin-only tool.
 
 ## Layout
 
@@ -19,7 +19,7 @@ Vintage Story server dashboard: a single self-contained Rust binary (axum REST +
 
 - Use `nix develop` — it pins the Rust toolchain from `rust-toolchain.toml` (1.100.0) and provides node, sqlite, chromium, bacon, git-cliff.
 - Backend defaults to `127.0.0.1:8080`; config file is `engrenage.toml` (optional, `--config`/`--listen` override).
-- Dev flow needs **two** processes: `npm run dev:backend` (bacon) and `npm run dev:frontend` (Vite proxies `/api` and `/health` to the backend). Debug builds serve no embedded SPA.
+- Dev flow needs **two** processes: `npm run dev:backend` (bacon) and `npm run dev:frontend` (Vite proxies `/api` and `/health` to the backend). Debug builds can run without on-disk SPA assets.
 
 ## Commands
 
@@ -41,7 +41,7 @@ CI parity (`.github/workflows/ci.yml`): Rust side = fmt → clippy → `cargo te
 
 ## Gotchas
 
-- **`rust-embed` embeds `web/dist` at compile time.** Building cargo without first running `npm run build -w web` produces a binary with no SPA assets (`dist/` is gitignored). Release packaging does exactly this ordering.
+- **The SPA is loaded from disk.** The packaged binary expects `web/dist` next to it; use `--assets-dir web/dist` when running the debug binary locally without the archive (or run Vite separately). `cargo build` does not depend on the web build. `npm run package:release` packages the release binary and built SPA.
 - E2E launches the full stack itself via Playwright's `webServer` (temp config file, `ENGRENAGE_BOOTSTRAP_PASSWORD=engrenage-e2e-password` for a known admin). It prefers a `chromium` on `PATH` locally — required on NixOS, where the Playwright-bundled browser can't launch. `E2E_CHROMIUM_PATH` overrides.
 - Rust tests: unit tests inline (`#[cfg(test)]`), integration tests in `tests/` per crate against the public API. No black-box binary tests — the Playwright layer covers the real artifact.
 - **SQL lives only in the `db` module** (`db::accounts`, `db::sessions`, `db::audit`, `db::migrate`) as typed repository functions over `rusqlite`. Feature modules (`auth`, routes) must not contain SQL — they call repositories.
@@ -58,8 +58,8 @@ CI parity (`.github/workflows/ci.yml`): Rust side = fmt → clippy → `cargo te
 - **Conventional commits** (`feat:`, `fix:`, `chore:` …) — the changelog and release notes are generated from them by git-cliff at tag time; there is no `CHANGELOG.md`. Preview: `git cliff --current --strip all`.
 - Semantic-ish versioning from milestone tags (`v0.x`); commits must be structured for changelog extraction.
 - **The project version lives only in the Cargo workspace.** npm packages are private and version-less (never publish; nothing reads their version). Bump everything with `npm run bump -- <version>` (`scripts/bump.sh`: rewrites `^version` in every `crates/*/Cargo.toml`, refreshes member versions in `Cargo.lock`).
-- **Pre-releases: trunk RCs, no branch.** Tag `vX.Y.Z-rc.N` directly on `main` (via a `chore: bump version to X.Y.Z-rc.N` commit); `release.yml` runs e2e, builds the binary, and attaches it as a GitHub **pre-release** with auto-generated notes. Keep fixing on `main` via normal branches; iterate `-rc.N` or cut the final `vX.Y.Z` when green. Final release notes aggregate all RC content (`cliff.toml` `ignore_tags`).
-- **Release = commit → tag.** `npm run bump -- <ver>` → commit `chore: bump version to <ver>` → `git tag vX.Y.Z` → push the tag. `release.yml` runs e2e first, then builds the SPA + release binary and attaches them to the GitHub Release with git-cliff notes. No pre-release branch for ordinary tags.
+- **Pre-releases: trunk RCs, no branch.** Tag `vX.Y.Z-rc.N` directly on `main` (via a `chore: bump version to X.Y.Z-rc.N` commit); `release.yml` runs e2e, packages the binary and SPA, and attaches the archive as a GitHub **pre-release** with auto-generated notes. Keep fixing on `main` via normal branches; iterate `-rc.N` or cut the final `vX.Y.Z` when green. Final release notes aggregate all RC content (`cliff.toml` `ignore_tags`).
+- **Release = commit → tag.** `npm run bump -- <ver>` → commit `chore: bump version to <ver>` → `git tag vX.Y.Z` → push the tag. `release.yml` runs e2e first, then builds the SPA + release binary and attaches the archive to the GitHub Release with git-cliff notes. No pre-release branch for ordinary tags.
 
 ## Code quality expectations
 
