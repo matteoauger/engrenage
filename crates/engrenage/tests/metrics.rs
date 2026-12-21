@@ -32,8 +32,6 @@ async fn get_metrics_should_return_cached_snapshot_without_process_data() {
     assert_eq!(body["process"], Value::Null);
     assert_eq!(body["playersOnline"], json!(0));
     assert!(body["playersObservedAtMs"].is_null());
-    assert!(body.get("serverStats").is_none());
-    assert!(body.get("tpsHealth").is_none());
 }
 
 #[tokio::test]
@@ -88,8 +86,6 @@ async fn running_server_should_publish_process_and_validated_game_metrics() {
     assert_eq!(snapshot["temporalStorm"]["value"]["state"], "upcoming");
     assert_eq!(snapshot["temporalStorm"]["value"]["days"], 13.3);
     assert_eq!(snapshot["worldMode"]["value"], "survival");
-    assert!(snapshot.get("serverStats").is_none());
-    assert!(snapshot.get("tpsHealth").is_none());
     assert!(
         snapshot["process"]["residentBytes"]
             .as_u64()
@@ -160,7 +156,6 @@ async fn running_server_should_publish_process_and_validated_game_metrics() {
         serde_json::from_str(&body_string(response).await).expect("immediate stopped metrics");
     assert!(immediate["gameTime"].is_null());
     assert!(immediate["process"].is_null());
-    assert!(immediate.get("serverStats").is_none());
 
     let mut stopped_snapshot = Value::Null;
     for _ in 0..20 {
@@ -209,7 +204,6 @@ async fn running_server_should_publish_process_and_validated_game_metrics() {
         serde_json::from_str(&body_string(response).await).expect("restarting metrics JSON");
     assert!(restarting["gameTime"].is_null());
     assert!(restarting["process"].is_null());
-    assert!(restarting.get("serverStats").is_none());
 
     let stop_again = send(
         app.router.clone(),

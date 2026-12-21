@@ -5,13 +5,11 @@ export function MetricRing({
     name,
     percent,
     value,
-    color = 'var(--accent)',
     children,
 }: {
     name: string
     percent: number | null
     value: string
-    color?: string
     children: ReactNode
 }) {
     const fill =
@@ -31,7 +29,7 @@ export function MetricRing({
                 background:
                     fill == null
                         ? 'var(--border)'
-                        : `conic-gradient(${color} ${fill}%, var(--border) 0)`,
+                        : `conic-gradient(var(--accent) ${fill}%, var(--border) 0)`,
             }}
         >
             <div className="grid size-full place-items-center rounded-full bg-surface">

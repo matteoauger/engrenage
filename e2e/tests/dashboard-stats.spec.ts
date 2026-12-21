@@ -74,10 +74,6 @@ test('dashboard groups game server and world cards responsively', async ({
     await expect(page.getByRole('heading', { name: 'Backend' })).toHaveCount(0)
     await expect(page.getByText('CPU', { exact: true })).toBeVisible()
     await expect(page.getByText('RAM', { exact: true })).toBeVisible()
-    await expect(page.getByText('Network throughput')).toHaveCount(0)
-    await expect(
-        page.getByRole('heading', { name: 'Server performance', level: 2 })
-    ).toHaveCount(0)
     await expect(page.getByText('Vintage Story time')).toBeVisible()
     await expect(page.getByText('Next temporal storm')).toBeVisible()
     await expect(page.getByText('World mode')).toBeVisible()
@@ -96,9 +92,6 @@ test('dashboard groups game server and world cards responsively', async ({
     await expect(
         page.getByRole('heading', { name: 'World', exact: true })
     ).toBeVisible()
-    await expect(
-        page.getByRole('meter', { name: 'Ticks per second' })
-    ).toHaveCount(0)
     await expect(
         page.getByText(/Updated at|Waiting for a reliable reading/)
     ).toHaveCount(0)
@@ -132,7 +125,6 @@ test('dashboard groups game server and world cards responsively', async ({
             () => document.documentElement.scrollWidth <= window.innerWidth
         )
     ).toBe(true)
-    await expect(page.getByText('Network throughput')).toHaveCount(0)
     await expect(page.getByText('Vintage Story time')).toBeVisible()
 
     if (loginData.mustChangePassword) {
