@@ -5,6 +5,31 @@ External documentation relevant to this project.
 ## VintageStory
 - [VintageStory server hosting](https://wiki.vintagestory.at/Guide:Dedicated_Server#Dedicated_server_on_Linux)
 - [VintageStory Server commands list](https://wiki.vintagestory.at/List_of_server_commands)
+- [VintageStory server configuration](https://wiki.vintagestory.at/Server_Config)
+- [VintageStory world configuration](https://wiki.vintagestory.at/World_Configuration)
+
+### Dashboard metrics validation
+
+Read-only command replies were checked against a live Vintage Story **1.22.7**
+dedicated server on 2026-12-18. The console capture includes the command
+handling line followed by the reply. The dashboard no longer polls `/stats`;
+performance and network metrics are deferred until a mod can expose them
+without repeated console commands.
+
+- `/time` replies with `Server time: 1. May, Year 0, 11:49`; this is displayed
+  as reported and is not extrapolated as wall-clock time.
+- `/nexttempstorm` replies with `The next temporal storm is in 13.3 days`;
+  the value is game days. While an event is active, output can instead read
+  `Heavy Storm still active for 0.2 days`.
+- `/worldconfig gameMode` replies with
+  `gameMode currently has value: survival`.
+- `/stats` included tick time, ticks/s, loaded data and TCP/UDP throughput
+  (for example `Network TCP: 12.5 Packets/s or 32.7 Kb/s`). This historical
+  observation is not used by the dashboard.
+- `/weather` with no arguments threw a `NullReferenceException` from
+  `WeatherSystemCommands.GetWeatherInfo` on this headless server. Do not query
+  this command from the dashboard or present weather as a spawn-region value
+  unless a future supported vanilla interface is verified.
 
 ### Version feed + server tarballs (used by the `downloader` crate)
 

@@ -22,7 +22,9 @@ async function loginAsAdmin(page: Page) {
             .fill(NEW_PASSWORD)
         await page.getByLabel('Confirm new password').fill(NEW_PASSWORD)
         await page.getByRole('button', { name: 'Save new password' }).click()
-        await expect(page.getByText('reachable')).toBeVisible()
+        await expect(
+            page.getByRole('heading', { name: 'Game server', level: 2 })
+        ).toBeVisible()
 
         const restore = await page.request.post('/api/auth/change-password', {
             data: {

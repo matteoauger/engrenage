@@ -130,6 +130,17 @@ impl GameServer {
         Ok(())
     }
 
+    /// Dispatch one fixed, read-only command used by the dashboard sampler.
+    pub async fn dispatch_metric_command(
+        &self,
+        command: crate::metrics::MetricCommand,
+    ) -> Result<(), crate::lifecycle::error::ManagerError> {
+        self.services
+            .server
+            .send_command(command.as_command())
+            .await
+    }
+
     /// Start the currently assigned and installed server version.
     pub async fn start(&self) -> Result<(), crate::lifecycle::error::ManagerError> {
         self.services.server.clone().start(self).await

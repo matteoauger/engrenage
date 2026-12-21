@@ -83,7 +83,9 @@ test('full login flow: sign in, forced password change, dashboard', async ({
             page.getByRole('button', { name: 'Save new password' })
         ).toBeEnabled()
         await page.getByRole('button', { name: 'Save new password' }).click()
-        await expect(page.getByText('reachable')).toBeVisible()
+        await expect(
+            page.getByRole('heading', { name: 'Game server', level: 2 })
+        ).toBeVisible()
 
         // Visit a non-dashboard page: this is the location RequireAuth will
         // remember across sign-out (?from=).
@@ -103,7 +105,9 @@ test('full login flow: sign in, forced password change, dashboard', async ({
 
         // Back to the dashboard via the in-shell link.
         await page.getByRole('link', { name: 'Back to dashboard' }).click()
-        await expect(page.getByText('reachable')).toBeVisible()
+        await expect(
+            page.getByRole('heading', { name: 'Game server', level: 2 })
+        ).toBeVisible()
 
         // Restore the bootstrap password so the suite stays repeatable
         // against a reused server. page.request shares the browser context's
@@ -129,7 +133,9 @@ test('full login flow: sign in, forced password change, dashboard', async ({
         await page.getByLabel('Username').fill('admin')
         await page.getByLabel('Password').fill(BOOTSTRAP_PASSWORD)
         await page.getByRole('button', { name: 'Sign in' }).click()
-        await expect(page.getByText('reachable')).toBeVisible()
+        await expect(
+            page.getByRole('heading', { name: 'Game server', level: 2 })
+        ).toBeVisible()
     }
 })
 
@@ -143,5 +149,7 @@ test('crafted ?from targets cannot escape the app', async ({ page }) => {
 
     // The crafted protocol-relative target is normalized to '/'.
     await expect(page).toHaveURL(/\/$/)
-    await expect(page.getByText('reachable')).toBeVisible()
+    await expect(
+        page.getByRole('heading', { name: 'Game server', level: 2 })
+    ).toBeVisible()
 })

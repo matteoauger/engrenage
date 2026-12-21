@@ -2,6 +2,7 @@ mod api_errors;
 pub mod auth;
 pub mod error;
 pub mod lifecycle;
+pub mod metrics;
 pub mod routes;
 mod server_status;
 pub mod state;

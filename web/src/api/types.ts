@@ -123,6 +123,33 @@ export interface ServerStatusResponse {
     autostartMessage: string | null
 }
 
+/** Cached process and player measurements for the dashboard. */
+export interface ServerMetricsResponse {
+    process: {
+        /** Percent of one logical CPU core; may exceed 100. */
+        cpuPercent: number | null
+        /** Effective number of logical CPU cores available to the process. */
+        cpuCapacityCores: number | null
+        /** Resident set size, in bytes. */
+        residentBytes: number
+        /** Host RAM, capped by the process's cgroup v2 memory limit if set. */
+        memoryCapacityBytes: number | null
+        observedAtMs: number
+    } | null
+    playersOnline: number | null
+    playersObservedAtMs: number | null
+    gameTime: ObservedMetric<string> | null
+    temporalStorm: ObservedMetric<
+        { state: 'upcoming'; days: number } | { state: 'active'; days: number }
+    > | null
+    worldMode: ObservedMetric<'survival' | 'creative'> | null
+}
+
+export interface ObservedMetric<T> {
+    value: T
+    observedAtMs: number
+}
+
 /** Response of `GET`/`PATCH /api/settings`. */
 export interface SettingsResponse {
     autostartGameserver: boolean
