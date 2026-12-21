@@ -39,6 +39,10 @@ pub struct Args {
     /// Listen address override (e.g. 0.0.0.0:8080)
     #[arg(long)]
     pub listen: Option<String>,
+
+    /// SPA asset directory (default: web/dist next to the executable)
+    #[arg(long)]
+    pub assets_dir: Option<PathBuf>,
 }
 
 /// Bootstrap, build the router and serve until a shutdown signal arrives.
@@ -47,6 +51,17 @@ pub struct Args {
 /// the same code path the binary uses; `main.rs` stays a thin shell.
 pub async fn run(args: Args) -> anyhow::Result<()> {
     init_tracing();
+    let assets_dir = match args.assets_dir {
+        Some(dir) => dir,
+        None => routes::assets::default_dir().context("locating SPA assets next to executable")?,
+    };
+    if let Err(error) = routes::assets::validate(&assets_dir) {
+        if cfg!(debug_assertions) {
+            tracing::warn!(%error, "SPA assets unavailable (dev: use the Vite dev server instead)");
+        } else {
+            return Err(error).context("validating SPA assets");
+        }
+    }
 
     // The config store owns the file from here on: missing file is
     // created from defaults, later dashboard edits persist back into it.
@@ -57,12 +72,6 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
         store.set(config).context("invalid configuration")?;
     }
     let config = store.get();
-
-    if !routes::assets::has_index() {
-        tracing::warn!(
-            "SPA assets not built — run `npm run build -w web` (dev: use the Vite dev server instead)"
-        );
-    }
 
     std::fs::create_dir_all(&config.data_dir)
         .with_context(|| format!("creating data dir {}", config.data_dir.display()))?;
@@ -109,7 +118,7 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
 
     let listener = tokio::net::TcpListener::bind(&config.listen_addr).await?;
     let services = Arc::clone(&state.services);
-    let app = routes::build_router(state);
+    let app = routes::build_router_with_assets(state, assets_dir);
 
     // Two consumers need a shutdown-signal registration (the HTTP drain
     // and the game-server stop task); each installs its own handlers

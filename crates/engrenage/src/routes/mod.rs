@@ -9,9 +9,11 @@ pub mod ws;
 
 use axum::{
     Json, Router,
+    http::Uri,
     routing::{get, post},
 };
 use serde_json::json;
+use std::path::PathBuf;
 use tower_http::trace::TraceLayer;
 
 use crate::auth::handlers;
@@ -28,6 +30,15 @@ use crate::state::AppState;
 /// Build the whole application router: health check, auth API, protected API
 /// mount, and SPA assets as fallback for anything else.
 pub fn build_router(state: AppState) -> Router {
+    // An unavailable executable path is treated as an absent SPA; `run`
+    // reports the actual error at startup. In-process callers can inject
+    // their own fixture directory through `build_router_with_assets`.
+    let dir = assets::default_dir().unwrap_or_else(|_| PathBuf::from("web/dist"));
+    build_router_with_assets(state, dir)
+}
+
+/// Build a router with a specified on-disk SPA directory.
+pub fn build_router_with_assets(state: AppState, dir: PathBuf) -> Router {
     tracing::debug!(data_dir = %state.config.get().data_dir.display(), "building router");
 
     // Everything under /api requires a session, except /api/auth/login
@@ -119,7 +130,10 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .nest("/api", api)
-        .fallback(assets::handler)
+        .fallback(move |uri: Uri| {
+            let dir = dir.clone();
+            async move { assets::handler(uri, dir).await }
+        })
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

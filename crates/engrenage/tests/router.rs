@@ -12,7 +12,7 @@ use tower::ServiceExt;
 
 mod common;
 
-use common::{body_string, has_index, test_app};
+use common::{body_string, test_app};
 
 #[tokio::test]
 async fn health_returns_ok() {
@@ -56,8 +56,7 @@ async fn unknown_api_route_requires_auth() {
 
 #[tokio::test]
 async fn missing_asset_with_extension_is_404() {
-    // Holds whether or not `web/dist` is built: a missing extension'd
-    // path is never SPA-fallbacked.
+    // A missing extension'd path is never SPA-fallbacked.
     let app = test_app();
     let response = app
         .router
@@ -90,11 +89,98 @@ async fn unknown_route_falls_back_to_spa() {
         .await
         .unwrap();
 
-    if has_index() {
-        assert_eq!(response.status(), StatusCode::OK);
-    } else {
-        // dist not built: fallback must say so, not panic.
-        assert_eq!(response.status(), StatusCode::NOT_FOUND);
-        assert!(body_string(response).await.contains("npm run build"));
-    }
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(body_string(response).await.contains("fixture SPA"));
+}
+
+#[tokio::test]
+async fn script_is_served_with_javascript_content_type() {
+    let app = test_app();
+    let response = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/app.js")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        response.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .contains("javascript")
+    );
+    assert!(body_string(response).await.contains("fixture"));
+}
+
+#[tokio::test]
+async fn missing_assets_are_reported() {
+    let app = test_app();
+    std::fs::remove_file(app.data_dir.join("web/dist/index.html")).unwrap();
+    let response = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/dashboard")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(body_string(response).await.contains("SPA assets missing"));
+}
+
+#[tokio::test]
+async fn traversal_cannot_read_outside_assets() {
+    let app = test_app();
+    std::fs::write(app.data_dir.join("secret.txt"), "not public").unwrap();
+    let response = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/../../secret.txt")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn symlink_cannot_read_outside_assets() {
+    let app = test_app();
+    std::fs::write(app.data_dir.join("secret.txt"), "not public").unwrap();
+    std::os::unix::fs::symlink(
+        app.data_dir.join("secret.txt"),
+        app.data_dir.join("web/dist/secret.txt"),
+    )
+    .unwrap();
+    let response = app
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/secret.txt")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[test]
+fn validation_reports_missing_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = engrenage::routes::assets::validate(dir.path()).unwrap_err();
+    assert!(error.to_string().contains("index.html"));
 }

@@ -1,51 +1,86 @@
-use std::path::Path;
+use std::io;
+use std::path::{Component, Path, PathBuf};
 
 use axum::{
     http::{Uri, header},
     response::{IntoResponse, Response},
 };
-use rust_embed::{EmbeddedFile, RustEmbed};
 
 use crate::error::AppError;
 
-/// Static SPA assets, embedded into the binary at build time.
-/// In debug builds rust-embed reads the folder from disk instead.
-#[derive(RustEmbed)]
-#[folder = "$CARGO_MANIFEST_DIR/../../web/dist"]
-#[allow_missing = true]
-struct Assets;
-
-/// Whether the SPA bundle was built (an `index.html` exists). Public so
-/// integration tests can branch on it, mirroring the runtime warning.
-pub fn has_index() -> bool {
-    Assets::get("index.html").is_some()
+/// The packaged SPA lives next to the executable, independently of the cwd.
+pub fn default_dir() -> io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let parent = exe
+        .parent()
+        .ok_or_else(|| io::Error::other("executable has no parent"))?;
+    Ok(parent.join("web/dist"))
 }
 
-fn serve(file: EmbeddedFile) -> Response {
-    let content_type = file.metadata.mimetype().to_owned();
-    ([(header::CONTENT_TYPE, content_type)], file.data.to_vec()).into_response()
+/// Validate the asset tree at startup so a broken release cannot serve an empty dashboard.
+pub fn validate(dir: &Path) -> io::Result<()> {
+    let index = dir.join("index.html");
+    let metadata = std::fs::metadata(&index).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "SPA assets missing or unreadable at {}: {error}",
+                index.display()
+            ),
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(io::Error::other(format!(
+            "SPA index is not a file: {}",
+            index.display()
+        )));
+    }
+    let root = dir.canonicalize()?;
+    if !index.canonicalize()?.starts_with(root) {
+        return Err(io::Error::other(format!(
+            "SPA index points outside asset directory: {}",
+            index.display()
+        )));
+    }
+    std::fs::File::open(&index)?;
+    Ok(())
 }
 
-pub async fn handler(uri: Uri) -> Response {
+pub async fn handler(uri: Uri, dir: PathBuf) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
+    let requested = Path::new(path);
 
-    if let Some(file) = Assets::get(path) {
-        return serve(file);
-    }
-
-    // A missing path with an extension looks like an asset request (script,
-    // stylesheet, image, ...): no SPA fallback makes sense there, fail clean
-    // instead of serving HTML that would surface as a JS parse error.
-    if Path::new(path).extension().is_some() {
+    // Reject traversal before touching the filesystem, then resolve symlinks
+    // and check the real path remains below the asset root.
+    if requested
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_)))
+    {
         return AppError::NotFound(format!("no such asset: {path}")).into_response();
     }
-
-    // Extension-less path: SPA navigation — hand the URL to the client
-    // router by serving index.html.
-    match Assets::get("index.html") {
-        Some(file) => serve(file),
-        None => AppError::NotFound("SPA assets not built — run `npm run build -w web`".to_owned())
-            .into_response(),
+    if let Some(response) = read_asset(&dir, requested).await {
+        return response;
     }
+
+    if requested.extension().is_some() {
+        return AppError::NotFound(format!("no such asset: {path}")).into_response();
+    }
+    if let Some(response) = read_asset(&dir, Path::new("index.html")).await {
+        return response;
+    }
+    AppError::NotFound(format!("SPA assets missing at {}", dir.display())).into_response()
+}
+
+async fn read_asset(dir: &Path, path: &Path) -> Option<Response> {
+    let root = tokio::fs::canonicalize(dir).await.ok()?;
+    let file = tokio::fs::canonicalize(dir.join(path)).await.ok()?;
+    if !file.starts_with(&root) || !tokio::fs::metadata(&file).await.ok()?.is_file() {
+        return None;
+    }
+    let bytes = tokio::fs::read(&file).await.ok()?;
+    let mime = mime_guess::from_path(path)
+        .first_or_octet_stream()
+        .to_string();
+    Some(([(header::CONTENT_TYPE, mime)], bytes).into_response())
 }

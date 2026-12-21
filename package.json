@@ -13,6 +13,7 @@
         "dev:frontend": "npm run dev -w web",
         "dev:backend": "bacon run",
         "build": "npm run build -w web && cargo build",
+        "package:release": "bash scripts/package-release.sh target/release/engrenage web/dist target/release/engrenage-linux-x86_64.tar.gz",
         "test": "cargo test && npm run test -w web",
         "test:e2e": "npm run test -w e2e",
         "prettier": "prettier -w .",
