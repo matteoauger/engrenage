@@ -1,5 +1,6 @@
 pub mod assets;
 pub mod logs;
+pub mod metrics;
 pub mod players;
 pub mod server;
 pub mod settings;
@@ -17,6 +18,7 @@ use crate::auth::handlers;
 use crate::auth::middleware::auth_middleware;
 use crate::error::AppError;
 use crate::routes::logs as log_handlers;
+use crate::routes::metrics as metrics_handlers;
 use crate::routes::players as player_handlers;
 use crate::routes::server as server_handlers;
 use crate::routes::settings as settings_handlers;
@@ -95,6 +97,7 @@ pub fn build_router(state: AppState) -> Router {
                 .route("/restart", post(server_handlers::restart))
                 .route("/ws/status", get(ws::status::handler))
                 .route("/ws/console", get(ws::console::handler))
+                .route("/metrics", get(metrics_handlers::get))
                 .route(
                     "/version",
                     get(server_handlers::get_assigned_version).put(server_handlers::assign_version),

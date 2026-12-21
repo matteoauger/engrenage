@@ -106,6 +106,8 @@ pub struct Services {
     /// Boot-level status broadcast (see `bridge::status`): spawned once,
     /// running for the process lifetime, never session-scoped.
     pub status_bridge: Arc<StatusBridge>,
+    /// Shared, low-frequency metrics snapshot for dashboard clients.
+    pub metrics: Arc<tokio::sync::RwLock<crate::metrics::MetricsSnapshot>>,
 }
 
 /// Shared state handed to every handler.
@@ -144,7 +146,11 @@ impl AppState {
             server,
             session: SessionSlot::new(),
             status_bridge,
+            metrics: Arc::new(tokio::sync::RwLock::new(
+                crate::metrics::MetricsSnapshot::default(),
+            )),
         });
+        crate::metrics::spawn_sampler(Arc::clone(&services));
         spawn_session_supervisor(Arc::clone(&services));
 
         Ok(Self {

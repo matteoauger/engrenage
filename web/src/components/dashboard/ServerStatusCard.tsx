@@ -158,7 +158,7 @@ export function ServerStatusCard({ title }: { title: string }) {
                     </span>
                 )}
                 {state === 'running' && liveUptimeMs != null && (
-                    <span className="text-text-muted">
+                    <span className="mt-2 block font-mono text-2xl font-semibold tabular-nums text-text">
                         {t('dashboard.serverUptime', {
                             uptime: formatUptime(liveUptimeMs),
                         })}

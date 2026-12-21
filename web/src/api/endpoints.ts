@@ -19,6 +19,7 @@ export const endpoints = {
         stop: '/api/server/stop',
         restart: '/api/server/restart',
         assignedVersion: '/api/server/version',
+        metrics: '/api/server/metrics',
         // WebSocket upgrades.
         wsStatus: '/api/server/ws/status',
         wsConsole: '/api/server/ws/console',

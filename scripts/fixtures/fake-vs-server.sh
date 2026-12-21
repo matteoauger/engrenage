@@ -112,6 +112,19 @@ while true; do
 
   case "$line" in
     /stop) shutdown ;;
+    /time)
+      say "[Server Notification] Handling Console Command /time"
+      say "[Server Notification] Server time: 1. May, Year 0, 11:49"
+      say "Game Speed: 48 IRL minutes"
+      ;;
+    /nexttempstorm)
+      say "[Server Notification] Handling Console Command /nexttempstorm"
+      say "[Server Notification] The next temporal storm is in 13.3 days"
+      ;;
+    "/worldconfig gameMode")
+      say "[Server Notification] Handling Console Command /worldconfig gameMode"
+      say "[Server Notification] gameMode currently has value: survival"
+      ;;
     /fixture-join) say "[Server Event] Known [::ffff:127.0.0.1]:4242 joins." ;;
     /fixture-join-spaced) say "[Server Event] Known Player [::ffff:127.0.0.1]:4242 joins." ;;
     /fixture-leave) say "[Server Event] Player Known left." ;;
