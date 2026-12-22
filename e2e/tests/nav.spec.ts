@@ -13,6 +13,9 @@ function seedVersion(version: string) {
     execSync(
         `sqlite3 '${db}' "INSERT OR IGNORE INTO game_versions (name, channel, source, discovered_at) VALUES ('${version}', 'stable', 'manual', 0);"`
     )
+    execSync(
+        `sqlite3 '${db}' "INSERT OR REPLACE INTO installations (version, state, started_at, finished_at) VALUES ('${version}', 'done', 0, 0);"`
+    )
     fs.mkdirSync(`${DATA_DIR}/runners/${version}`, { recursive: true })
 }
 
@@ -693,4 +696,73 @@ test('server controls are absent from the standalone login page', async ({
     await expect(
         page.getByRole('button', { name: 'Start', exact: true })
     ).toHaveCount(0)
+})
+
+test('Mods page keeps version selection separate from activation', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion(VERSION)
+
+    const catalogRequests: URL[] = []
+    await page.route('**/api/mods/catalog?**', async (route) => {
+        catalogRequests.push(new URL(route.request().url()))
+        await route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+                versionSupported: true,
+                items: [
+                    {
+                        modDbId: 12,
+                        name: 'Fixture Mod',
+                        summary: 'A version-matched catalog fixture.',
+                        thumbnail: null,
+                        side: 'both',
+                        selectedRelease: {
+                            releaseId: 44,
+                            modId: 'fixture',
+                            version: '1.0.0',
+                            fileName: 'fixture-1.0.0.zip',
+                            compatibleGameVersions: [VERSION],
+                        },
+                    },
+                ],
+            }),
+        })
+    })
+
+    await page.goto('/mods?tab=explore')
+    await expect(
+        page.getByRole('heading', { name: 'Mods', exact: true })
+    ).toBeVisible()
+    await expect(page.getByRole('tab', { name: /Explore/ })).toHaveAttribute(
+        'aria-selected',
+        'true'
+    )
+    await expect(page.getByText('Fixture Mod')).toBeVisible()
+    const searchField = page.getByRole('searchbox', { name: 'Search ModDB' })
+    await searchField.fill('fixture')
+    expect(catalogRequests).toHaveLength(1)
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    await expect.poll(() => catalogRequests).toHaveLength(2)
+    expect(catalogRequests[1].searchParams.get('q')).toBe('fixture')
+    await page
+        .getByRole('checkbox', {
+            name: 'Only show releases compatible with this version',
+        })
+        .uncheck()
+    await expect.poll(() => catalogRequests).toHaveLength(3)
+    expect(catalogRequests[2].searchParams.get('q')).toBe('fixture')
+    expect(catalogRequests[2].searchParams.get('compatibleOnly')).toBe('false')
+    await expect(
+        page.getByText('Applying it to the server is not available yet.')
+    ).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add' })).toBeVisible()
+
+    const assigned = await page.request.get('/api/server/version')
+    expect(await assigned.json()).toEqual({ version: null })
+    await page.getByRole('tab', { name: /My mods/ }).click()
+    await expect(page.getByText('This version has no mods yet.')).toBeVisible()
+    const assignedAfterSelection = await page.request.get('/api/server/version')
+    expect(await assignedAfterSelection.json()).toEqual({ version: null })
 })

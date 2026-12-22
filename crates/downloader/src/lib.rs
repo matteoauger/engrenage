@@ -19,6 +19,7 @@
 
 pub mod engine;
 pub mod extract;
+pub mod mods;
 pub mod vs_server;
 
 pub use extract::{ExtractedArchive, extract_tar_gz};

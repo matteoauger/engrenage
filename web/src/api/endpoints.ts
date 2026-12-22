@@ -29,6 +29,18 @@ export const endpoints = {
         download: (version: string) =>
             `/api/versions/${encodeURIComponent(version)}/download`,
     },
+    mods: {
+        catalog: (version: string, q: string, compatibleOnly: boolean) =>
+            `/api/mods/catalog?${new URLSearchParams({ gameVersion: version, q, compatibleOnly: String(compatibleOnly) })}`,
+        detail: (id: number, version: string) =>
+            `/api/mods/catalog/${id}?${new URLSearchParams({ gameVersion: version })}`,
+        version: (version: string) =>
+            `/api/mods/versions/${encodeURIComponent(version)}`,
+        entries: (version: string) =>
+            `/api/mods/versions/${encodeURIComponent(version)}/entries`,
+        operation: (id: string) =>
+            `/api/mods/operations/${encodeURIComponent(id)}`,
+    },
     players: {
         list: '/api/players',
         whitelist: '/api/players/whitelist',

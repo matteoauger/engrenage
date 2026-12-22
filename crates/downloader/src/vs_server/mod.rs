@@ -25,6 +25,8 @@ pub const DEFAULT_CDN_BASE_URL: &str = "https://cdn.vintagestory.at/";
 pub struct Settings {
     /// Public feed listing released game versions.
     pub feed_url: String,
+    /// ModDB API root; overridden by local mocks in integration tests.
+    pub moddb_base_url: String,
     /// CDN base the tarball URLs are derived from. Must be https (plain
     /// http tolerated on loopback only); validated by `Downloader::new`.
     pub cdn_base_url: String,
@@ -37,6 +39,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             feed_url: DEFAULT_FEED_URL.to_owned(),
+            moddb_base_url: "https://mods.vintagestory.at/api/".to_owned(),
             cdn_base_url: DEFAULT_CDN_BASE_URL.to_owned(),
             refresh_interval_secs: 6 * 60 * 60, // every six hours
         }
@@ -63,6 +66,7 @@ impl Downloader {
     pub fn new(settings: Settings, download_dir: PathBuf) -> Result<Self> {
         let Settings {
             feed_url,
+            moddb_base_url: _,
             cdn_base_url,
             refresh_interval_secs: _,
         } = settings;

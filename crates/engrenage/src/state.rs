@@ -100,6 +100,8 @@ impl Default for SessionSlot {
 #[derive(Clone)]
 pub struct Services {
     /// Version, installation, assignment, and process-lifecycle operations.
+    /// Mod catalog and version-scoped desired sets (never live Mods).
+    pub mods: Arc<gameserver::mods::ModManager>,
     pub server: Arc<GameServer>,
     /// The current console session (`None` when no server session is open).
     pub session: SessionSlot,
@@ -129,8 +131,20 @@ impl AppState {
         let config = Arc::new(config_store);
         let db = Arc::new(db);
         let server = Arc::new(
-            GameServer::new(Arc::clone(&config), Arc::clone(&db), downloader_settings)
-                .context("building gameserver services")?,
+            GameServer::new(
+                Arc::clone(&config),
+                Arc::clone(&db),
+                downloader_settings.clone(),
+            )
+            .context("building gameserver services")?,
+        );
+        let mods = Arc::new(
+            gameserver::mods::ModManager::new(
+                Arc::clone(&config),
+                Arc::clone(&db),
+                &downloader_settings.moddb_base_url,
+            )
+            .context("building mod services")?,
         );
 
         // The bridge consumes protocol snapshots, not gameserver internals.
@@ -144,6 +158,7 @@ impl AppState {
 
         let services = Arc::new(Services {
             server,
+            mods,
             session: SessionSlot::new(),
             status_bridge,
             metrics: Arc::new(tokio::sync::RwLock::new(

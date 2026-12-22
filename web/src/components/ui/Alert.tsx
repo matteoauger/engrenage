@@ -2,12 +2,13 @@ import type { ReactNode } from 'react'
 
 import { cn } from '../../lib/cn'
 
-export type AlertTone = 'danger' | 'warning' | 'info'
+export type AlertTone = 'danger' | 'warning' | 'info' | 'success'
 
 const TONE_CLASSES: Record<AlertTone, string> = {
     danger: 'border-danger/40 bg-danger/10 text-danger',
     warning: 'border-warning/40 bg-warning/10 text-warning',
     info: 'border-accent/40 bg-accent/10 text-text',
+    success: 'border-success/40 bg-success/10 text-success',
 }
 
 /**

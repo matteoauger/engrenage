@@ -50,6 +50,67 @@ export interface VersionsResponse {
     versions: VersionInfo[]
 }
 
+export interface ModRelease {
+    releaseId: number
+    modId: string
+    version: string
+    fileName: string
+    compatibleGameVersions: string[]
+}
+
+export interface CatalogMod {
+    modDbId: number
+    name: string
+    summary: string
+    thumbnail: string | null
+    side: string
+    selectedRelease: ModRelease | null
+}
+
+export interface ModCatalogResponse {
+    versionSupported: boolean
+    items: CatalogMod[]
+}
+
+export interface ModDetail {
+    modDbId: number
+    name: string
+    description: string
+    side: string
+    thumbnail: string | null
+    releases: ModRelease[]
+}
+
+export interface StagedMod {
+    modId: string
+    name: string
+    source: string
+    modDbId: number
+    releaseId: number
+    version: string
+    fileName: string
+    sha256: string
+    sizeBytes: number
+    side: string
+    dependencies: Record<string, string>
+    compatibleGameVersions: string[]
+}
+
+export interface ModManifest {
+    schemaVersion: number
+    gameVersion: string
+    revision: number
+    mods: StagedMod[]
+}
+
+export interface ModOperation {
+    id: string
+    gameVersion: string
+    state: 'queued' | 'running' | 'done' | 'failed'
+    bytes: number
+    error: string | null
+}
+
 /** Player-data snapshot returned by `GET /api/players`. */
 export interface PlayersResponse {
     players: PlayerInfo[]

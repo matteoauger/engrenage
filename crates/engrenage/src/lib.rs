@@ -89,6 +89,12 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
 
     let state =
         AppState::new(store, db, downloader::Settings::default()).context("building app state")?;
+    state
+        .services
+        .mods
+        .recover_interrupted()
+        .await
+        .context("recovering interrupted mod downloads")?;
 
     // Queued/running downloads and installations can only be leftovers
     // from a previous process; release their slots before anything can

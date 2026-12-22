@@ -35,4 +35,5 @@ toml.workspace = true
 tower.workspace = true
 http-body-util.workspace = true
 nix.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
 tokio-tungstenite = "0.29"

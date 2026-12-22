@@ -3,6 +3,41 @@
 use crate::error::{AppError, ErrorCode};
 use system::error::ProcessError;
 
+impl From<gameserver::mods::ModError> for AppError {
+    fn from(err: gameserver::mods::ModError) -> Self {
+        use gameserver::mods::ModError;
+        match err {
+            ModError::InvalidVersion => AppError::Conflict(
+                ErrorCode::VersionNotInstalled,
+                "version not installed".into(),
+            ),
+            ModError::NoCompatibleRelease => AppError::Conflict(
+                ErrorCode::NoCompatibleRelease,
+                "no compatible release".into(),
+            ),
+            ModError::AlreadyAdded => {
+                AppError::Conflict(ErrorCode::AlreadyAdded, "mod already added".into())
+            }
+            ModError::RevisionConflict => AppError::Conflict(
+                ErrorCode::RevisionConflict,
+                "manifest revision changed".into(),
+            ),
+            ModError::InvalidArchive(message) => {
+                AppError::BadRequest(ErrorCode::InvalidArchive, message)
+            }
+            ModError::Download(message) => {
+                AppError::Unavailable(ErrorCode::DownloadFailed, message)
+            }
+            ModError::Remote(error) => {
+                AppError::Unavailable(ErrorCode::DownloadFailed, error.to_string())
+            }
+            ModError::Db(error) => AppError::Internal(error.into()),
+            ModError::Io(error) => AppError::Internal(error.into()),
+            ModError::Json(error) => AppError::Internal(error.into()),
+        }
+    }
+}
+
 impl From<gameserver::players::PlayerDataError> for AppError {
     fn from(err: gameserver::players::PlayerDataError) -> Self {
         tracing::error!(error = ?err, "player-data snapshot could not be read");

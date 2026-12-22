@@ -1,6 +1,7 @@
 pub mod assets;
 pub mod logs;
 pub mod metrics;
+pub mod mods;
 pub mod players;
 pub mod server;
 pub mod settings;
@@ -21,6 +22,7 @@ use crate::auth::middleware::auth_middleware;
 use crate::error::AppError;
 use crate::routes::logs as log_handlers;
 use crate::routes::metrics as metrics_handlers;
+use crate::routes::mods as mods_handlers;
 use crate::routes::players as player_handlers;
 use crate::routes::server as server_handlers;
 use crate::routes::settings as settings_handlers;
@@ -63,6 +65,15 @@ pub fn build_router_with_assets(state: AppState, dir: PathBuf) -> Router {
                         .get(versions_handlers::download_status)
                         .delete(versions_handlers::delete_download),
                 ),
+        )
+        .nest(
+            "/mods",
+            Router::new()
+                .route("/catalog", get(mods_handlers::catalog))
+                .route("/catalog/{id}", get(mods_handlers::detail))
+                .route("/versions/{version}", get(mods_handlers::list))
+                .route("/versions/{version}/entries", post(mods_handlers::add))
+                .route("/operations/{id}", get(mods_handlers::job)),
         )
         .nest(
             "/players",

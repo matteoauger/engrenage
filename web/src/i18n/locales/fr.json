@@ -8,7 +8,8 @@
         "next": "Suivant",
         "cancel": "Annuler",
         "backToDashboard": "Retour au tableau de bord",
-        "dismissNotification": "Masquer la notification"
+        "dismissNotification": "Masquer la notification",
+        "close": "Close"
     },
     "nav": {
         "dashboard": "Tableau de bord",
@@ -361,7 +362,12 @@
         "serverPortInUse": "Le port configuré du serveur est déjà utilisé. Arrêtez l’autre processus ou modifiez le port dans Configuration.",
         "playerDataUnavailable": "Les données des joueurs sont temporairement indisponibles. Réessayez dans un instant.",
         "notFoundTitle": "Page introuvable",
-        "notFoundBody": "La page recherchée n'existe pas."
+        "notFoundBody": "La page recherchée n'existe pas.",
+        "noCompatibleRelease": "No compatible release is available for this game version",
+        "alreadyAdded": "This mod is already in My mods",
+        "downloadFailed": "The mod download could not be completed",
+        "invalidArchive": "The mod archive did not pass validation",
+        "revisionConflict": "The mod list changed. Reload and try again."
     },
     "table": {
         "pageOf": "Page {{current}} sur {{total}}"
@@ -425,5 +431,54 @@
         "sourceColumn": "Source",
         "messageColumn": "Message",
         "entryTruncated": "Entrée longue : le texte brut affiché est tronqué."
+    },
+    "mods": {
+        "title": "Mods",
+        "subtitle": "Version-specific mod management.",
+        "notAppliedTitle": "Changes are not applied.",
+        "notAppliedBody": "Applying mod changes is not available yet.",
+        "loadFailed": "Could not load mods.",
+        "noRunnerTitle": "No installed game version",
+        "noRunnerBody": "Install a game version first.",
+        "installRunnerHint": "Install a runner in Configuration.",
+        "gameVersion": "Game version",
+        "tabs": "Mod sections",
+        "myMods": "My mods",
+        "explore": "Explore",
+        "emptyTitle": "No mods yet",
+        "emptyBody": "Browse compatible mods for this version.",
+        "browseCatalog": "Browse catalog",
+        "searchLabel": "Search ModDB",
+        "searchPlaceholder": "Search mods",
+        "noVersionTag": "No exact ModDB compatibility tag exists.",
+        "catalogFailed": "Catalog unavailable.",
+        "searching": "Searching…",
+        "noResults": "No results.",
+        "releaseVersion": "Version {{version}}",
+        "noCompatibleRelease": "No compatible release",
+        "noSummary": "No summary.",
+        "details": "Details",
+        "add": "Add",
+        "added": "Added",
+        "addingProgress": "Adding… {{bytes}}",
+        "viewMyMods": "View My mods",
+        "actionFailed": "Could not add mod.",
+        "operationErrors": {
+            "revision_conflict": "The list changed. Refresh and retry.",
+            "already_added": "Already added.",
+            "no_compatible_release": "No compatible release.",
+            "invalid_archive": "Archive validation failed.",
+            "download_failed": "Download failed.",
+            "unknown": "Operation failed."
+        },
+        "modSide": "Runs on {{side}}",
+        "noDescription": "No description.",
+        "releases": "Releases",
+        "compatible": "Compatible",
+        "unavailable": "Not confirmed for this version",
+        "openModDb": "Open ModDB",
+        "compatibleOnly": "Only show compatible releases",
+        "detailFailed": "Could not load this mod’s details.",
+        "search": "Search"
     }
 }

@@ -27,6 +27,11 @@ const ERROR_KEY_BY_CODE: Record<string, string> = {
     server_not_configured: 'errors.serverNotConfigured',
     server_port_in_use: 'errors.serverPortInUse',
     player_data_unavailable: 'errors.playerDataUnavailable',
+    no_compatible_release: 'errors.noCompatibleRelease',
+    already_added: 'errors.alreadyAdded',
+    download_failed: 'errors.downloadFailed',
+    invalid_archive: 'errors.invalidArchive',
+    revision_conflict: 'errors.revisionConflict',
 }
 
 /**

@@ -32,6 +32,9 @@ const ConsolePage = lazy(() =>
 const LogsPage = lazy(() =>
     import('./pages/LogsPage').then((m) => ({ default: m.LogsPage }))
 )
+const ModsPage = lazy(() =>
+    import('./pages/ModsPage').then((m) => ({ default: m.ModsPage }))
+)
 
 function RouteLoadingFallback() {
     const { t } = useTranslation()
@@ -109,6 +112,14 @@ const router = createBrowserRouter([
                 element: (
                     <Suspense fallback={<RouteLoadingFallback />}>
                         <ConfigPage />
+                    </Suspense>
+                ),
+            },
+            {
+                path: 'mods',
+                element: (
+                    <Suspense fallback={<RouteLoadingFallback />}>
+                        <ModsPage />
                     </Suspense>
                 ),
             },

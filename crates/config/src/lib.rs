@@ -168,6 +168,15 @@ impl Config {
     pub fn runner_folder(&self, version_name: &str) -> PathBuf {
         self.runners_dir().join(version_name)
     }
+
+    /// Desired mod sets, separate from runner binaries and live server data.
+    pub fn staging_dir(&self) -> PathBuf {
+        self.data_dir.join("staging")
+    }
+
+    pub fn staged_mods_dir(&self, version_name: &str) -> PathBuf {
+        self.staging_dir().join(version_name)
+    }
 }
 
 #[cfg(test)]

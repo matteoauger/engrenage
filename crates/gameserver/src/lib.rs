@@ -9,6 +9,7 @@ pub mod jobs;
 pub mod lifecycle;
 pub mod logs;
 pub mod metrics;
+pub mod mods;
 pub mod players;
 pub mod state;
 pub mod versions;
