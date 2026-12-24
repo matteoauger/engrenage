@@ -41,5 +41,43 @@ describe('locale completeness', () => {
         it(`${code}.json mirrors en.json's key structure exactly`, () => {
             expect(flattenKeys(locale).sort()).toEqual(REFERENCE)
         })
+
+        it(`${code}.json translates representative Mods text and preserves placeholders`, () => {
+            const englishMods = en.mods as Locale
+            const translatedMods = locale.mods as Locale
+            const representativeKeys = [
+                'subtitle',
+                'add',
+                'operationErrors.unknown',
+            ]
+
+            for (const key of representativeKeys) {
+                const english = getPath(englishMods, key)
+                const translated = getPath(translatedMods, key)
+
+                expect(translated, `${code}: mods.${key}`).not.toBe(english)
+                expect(
+                    placeholders(translated),
+                    `${code}: mods.${key}`
+                ).toEqual(placeholders(english))
+            }
+        })
     }
 })
+
+function getPath(value: Locale, path: string): string {
+    const result = path.split('.').reduce<unknown>((current, key) => {
+        if (current === null || typeof current !== 'object') return undefined
+        return (current as Locale)[key]
+    }, value)
+    if (typeof result !== 'string') {
+        throw new Error(`Expected locale string at ${path}`)
+    }
+    return result
+}
+
+function placeholders(value: string): string[] {
+    return [...value.matchAll(/{{\s*([^}]+?)\s*}}/g)]
+        .map((match) => match[1])
+        .sort()
+}
