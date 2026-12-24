@@ -30,14 +30,30 @@ export const endpoints = {
             `/api/versions/${encodeURIComponent(version)}/download`,
     },
     mods: {
-        catalog: (version: string, q: string, compatibleOnly: boolean) =>
-            `/api/mods/catalog?${new URLSearchParams({ gameVersion: version, q, compatibleOnly: String(compatibleOnly) })}`,
+        catalog: (
+            version: string,
+            q: string,
+            compatibleOnly: boolean,
+            sort: 'recent' | 'downloads',
+            offset: number
+        ) =>
+            `/api/mods/catalog?${new URLSearchParams({ gameVersion: version, q, compatibleOnly: String(compatibleOnly), sort, offset: String(offset) })}`,
         detail: (id: number, version: string) =>
             `/api/mods/catalog/${id}?${new URLSearchParams({ gameVersion: version })}`,
         version: (version: string) =>
             `/api/mods/versions/${encodeURIComponent(version)}`,
+        check: (version: string) =>
+            `/api/mods/versions/${encodeURIComponent(version)}/check`,
         entries: (version: string) =>
             `/api/mods/versions/${encodeURIComponent(version)}/entries`,
+        entry: (version: string, modId: string) =>
+            `/api/mods/versions/${encodeURIComponent(version)}/entries/${encodeURIComponent(modId)}`,
+        thumbnail: (version: string, modId: string) =>
+            `/api/mods/versions/${encodeURIComponent(version)}/entries/${encodeURIComponent(modId)}/thumbnail`,
+        update: (version: string, modId: string) =>
+            `/api/mods/versions/${encodeURIComponent(version)}/entries/${encodeURIComponent(modId)}/update`,
+        updateAll: (version: string) =>
+            `/api/mods/versions/${encodeURIComponent(version)}/update-all`,
         operation: (id: string) =>
             `/api/mods/operations/${encodeURIComponent(id)}`,
     },

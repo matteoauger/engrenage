@@ -77,5 +77,8 @@ export const apiPut = <T>(path: string, body: unknown): Promise<T> =>
 export const apiPatch = <T>(path: string, body: unknown): Promise<T> =>
     request<T>(path, { method: 'PATCH', body: JSON.stringify(body) })
 
-export const apiDelete = <T>(path: string): Promise<T> =>
-    request<T>(path, { method: 'DELETE' })
+export const apiDelete = <T>(path: string, body?: unknown): Promise<T> =>
+    request<T>(path, {
+        method: 'DELETE',
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })

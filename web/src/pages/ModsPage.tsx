@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+    useInfiniteQuery,
+    useQuery,
+    useQueryClient,
+} from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import {
-    faArrowUpRightFromSquare,
-    faBoxOpen,
-    faPuzzlePiece,
-} from '@fortawesome/free-solid-svg-icons'
+import { faPuzzlePiece } from '@fortawesome/free-solid-svg-icons'
 
-import { apiGet, apiPost } from '../api/client'
+import { apiDelete, apiGet, apiPost } from '../api/client'
 import { endpoints } from '../api/endpoints'
 import type {
     AssignedVersionResponse,
@@ -17,35 +17,66 @@ import type {
     ModDetail,
     ModManifest,
     ModOperation,
+    StagedMod,
     VersionsResponse,
 } from '../api/types'
 import { Page } from '../components/layout/Page'
 import { PageStack } from '../components/layout/PageStack'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Panel } from '../components/ui/Panel'
 import { SelectField } from '../components/ui/form/SelectField'
 import { TextField } from '../components/ui/form/TextField'
-import { Title } from '../components/ui/Title'
 import { cn } from '../lib/cn'
+import { useToast } from '../components/toast'
+import { MyModsPanel } from './mods/MyModsPanel'
+import { ModDetailsDialog } from './mods/ModDetailsDialog'
+import { ModsVersionSelect } from './mods/ModsVersionSelect'
 
 const TABS = ['my-mods', 'explore'] as const
 type Tab = (typeof TABS)[number]
+type CatalogSort = 'recent' | 'downloads'
+function uniqueCatalogItems(pages: ModCatalogResponse[] | undefined) {
+    const seen = new Set<number>()
+    return (
+        pages?.flatMap((page) =>
+            page.items.filter((item) => {
+                if (seen.has(item.modDbId)) return false
+                seen.add(item.modDbId)
+                return true
+            })
+        ) ?? []
+    )
+}
+type PendingConfirmation =
+    | { kind: 'remove'; modId: string; dependents: string[] }
+    | {
+          kind: 'update-all'
+          entries: { modId: string; releaseId: number }[]
+      }
 
 export function ModsPage() {
     const { t } = useTranslation()
     const [params, setParams] = useSearchParams()
     const queryClient = useQueryClient()
+    const { push } = useToast()
+    const notifiedJob = useRef<string | null>(null)
     const [search, setSearch] = useState('')
     const [submittedSearch, setSubmittedSearch] = useState('')
     const [searchSubmission, setSearchSubmission] = useState(0)
     const [compatibleOnly, setCompatibleOnly] = useState(true)
+    const [catalogSort, setCatalogSort] = useState<CatalogSort>('recent')
     const [tab, setTab] = useState<Tab>(
         params.get('tab') === 'explore' ? 'explore' : 'my-mods'
     )
     const [selected, setSelected] = useState<number | null>(null)
     const [operation, setOperation] = useState<ModOperation | null>(null)
+    const [operationKind, setOperationKind] = useState<'add' | 'update'>('add')
     const [requestError, setRequestError] = useState(false)
+    const [checking, setChecking] = useState(false)
+    const [confirmation, setConfirmation] =
+        useState<PendingConfirmation | null>(null)
 
     const assignedQuery = useQuery({
         queryKey: ['mods-assigned-version'],
@@ -92,20 +123,32 @@ export function ModsPage() {
         queryFn: () => apiGet<ModManifest>(endpoints.mods.version(version)),
         enabled: !!version,
     })
-    const catalogQuery = useQuery({
+    const catalogQuery = useInfiniteQuery({
         queryKey: [
             'mods',
             'catalog',
             version,
             submittedSearch,
             compatibleOnly,
+            submittedSearch ? 'relevance' : catalogSort,
             searchSubmission,
         ],
-        queryFn: () =>
+        initialPageParam: 0,
+        queryFn: ({ pageParam }) =>
             apiGet<ModCatalogResponse>(
-                endpoints.mods.catalog(version, submittedSearch, compatibleOnly)
+                endpoints.mods.catalog(
+                    version,
+                    submittedSearch,
+                    compatibleOnly,
+                    submittedSearch ? 'recent' : catalogSort,
+                    pageParam
+                )
             ),
+        getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
         enabled: !!version && tab === 'explore',
+        // Avoid replaying every loaded page on tab switches or window focus.
+        // A new search submission, version, filter, or sort gets a fresh key.
+        staleTime: Infinity,
     })
     const detailQuery = useQuery({
         queryKey: ['mods', 'detail', version, selected],
@@ -128,13 +171,30 @@ export function ModsPage() {
     const currentOperation = operationQuery.data ?? operation
 
     useEffect(() => {
-        const finished = operationQuery.data
-        if (finished?.state === 'done') {
+        const finished = currentOperation
+        if (finished?.state !== 'done' && finished?.state !== 'failed') return
+        if (notifiedJob.current !== finished.id && operationKind === 'add') {
+            notifiedJob.current = finished.id
+            push({
+                variant: finished.state === 'done' ? 'success' : 'error',
+                title: t(
+                    finished.state === 'done'
+                        ? 'mods.added'
+                        : 'mods.actionFailed'
+                ),
+                ...(finished.state === 'failed' && {
+                    detail: t(
+                        `mods.operationErrors.${finished.error ?? 'unknown'}`
+                    ),
+                }),
+            })
+        }
+        if (finished.state === 'done') {
             void queryClient.invalidateQueries({
                 queryKey: ['mods', 'manifest', finished.gameVersion],
             })
         }
-    }, [operationQuery.data, queryClient])
+    }, [currentOperation, operationKind, push, queryClient, t])
 
     async function add(modDbId: number, releaseId: number) {
         setRequestError(false)
@@ -147,6 +207,95 @@ export function ModsPage() {
                     expectedRevision: manifestQuery.data?.revision ?? 0,
                 }
             )
+            setOperationKind('add')
+            setOperation(result)
+        } catch {
+            setRequestError(true)
+            push({ variant: 'error', title: t('mods.actionFailed') })
+            await manifestQuery.refetch()
+        }
+    }
+
+    async function checkCompatibility() {
+        setChecking(true)
+        setRequestError(false)
+        try {
+            const result = await apiPost<ModManifest>(
+                endpoints.mods.check(version),
+                undefined
+            )
+            queryClient.setQueryData(['mods', 'manifest', version], result)
+        } catch {
+            setRequestError(true)
+        } finally {
+            setChecking(false)
+        }
+    }
+
+    async function removeMod(modId: string) {
+        const current = manifestQuery.data
+        if (!current) return
+        const dependents = current.mods.filter((mod) =>
+            Object.keys(mod.dependencies).some(
+                (dependency) => dependency.toLowerCase() === modId.toLowerCase()
+            )
+        )
+        if (dependents.length) {
+            setConfirmation({
+                kind: 'remove',
+                modId,
+                dependents: dependents.map((mod) => mod.name),
+            })
+            return
+        }
+        await performRemoval(modId)
+    }
+
+    async function performRemoval(modId: string) {
+        const current = manifestQuery.data
+        if (!current) return
+        setRequestError(false)
+        try {
+            const result = await apiDelete<ModManifest>(
+                endpoints.mods.entry(version, modId),
+                { expectedRevision: current.revision }
+            )
+            queryClient.setQueryData(['mods', 'manifest', version], result)
+        } catch {
+            setRequestError(true)
+            await manifestQuery.refetch()
+        }
+    }
+
+    async function updateMods(
+        entries: { modId: string; releaseId: number }[],
+        confirmed = false
+    ) {
+        const current = manifestQuery.data
+        if (!current || entries.length === 0) return
+        if (entries.length > 1 && !confirmed) {
+            setConfirmation({ kind: 'update-all', entries })
+            return
+        }
+        setRequestError(false)
+        try {
+            const result =
+                entries.length === 1
+                    ? await apiPost<ModOperation>(
+                          endpoints.mods.update(version, entries[0].modId),
+                          {
+                              releaseId: entries[0].releaseId,
+                              expectedRevision: current.revision,
+                          }
+                      )
+                    : await apiPost<ModOperation>(
+                          endpoints.mods.updateAll(version),
+                          {
+                              entries,
+                              expectedRevision: current.revision,
+                          }
+                      )
+            setOperationKind('update')
             setOperation(result)
         } catch {
             setRequestError(true)
@@ -156,7 +305,12 @@ export function ModsPage() {
 
     function changeVersion(nextVersion: string) {
         setSelected(null)
-        setOperation(null)
+        if (
+            currentOperation?.state === 'done' ||
+            currentOperation?.state === 'failed'
+        ) {
+            setOperation(null)
+        }
         setParams((current) => {
             const next = new URLSearchParams(current)
             next.set('version', nextVersion)
@@ -167,7 +321,12 @@ export function ModsPage() {
     function changeTab(next: Tab) {
         setTab(next)
         setSelected(null)
-        setOperation(null)
+        if (
+            currentOperation?.state === 'done' ||
+            currentOperation?.state === 'failed'
+        ) {
+            setOperation(null)
+        }
         setRequestError(false)
         setParams(
             (current) => {
@@ -183,6 +342,18 @@ export function ModsPage() {
     const hasVersion = !!version
     const completed = currentOperation?.state === 'done'
     const failed = currentOperation?.state === 'failed'
+    const confirmationTitle =
+        confirmation?.kind === 'remove'
+            ? t('mods.remove')
+            : t('mods.updateAll', { count: confirmation?.entries.length ?? 0 })
+    const confirmationBody =
+        confirmation?.kind === 'remove'
+            ? t('mods.confirmDependentRemoval', {
+                  names: confirmation.dependents.join(', '),
+              })
+            : t('mods.confirmUpdateAll', {
+                  count: confirmation?.entries.length ?? 0,
+              })
 
     return (
         <Page title={t('mods.title')} subtitle={t('mods.subtitle')}>
@@ -228,36 +399,35 @@ export function ModsPage() {
                 {hasVersion && (
                     <>
                         <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
-                            <div className="w-full sm:max-w-xs">
-                                <SelectField
-                                    label={t('mods.gameVersion')}
-                                    value={version}
-                                    options={installedVersions.map((row) => ({
-                                        value: row.name,
-                                        label: row.name,
-                                    }))}
-                                    onChange={(event) =>
-                                        changeVersion(event.target.value)
-                                    }
-                                />
-                            </div>
+                            <ModsVersionSelect
+                                value={version}
+                                versions={installedVersions}
+                                assigned={assignedQuery.data?.version ?? null}
+                                onChange={changeVersion}
+                            />
                             <div
                                 className="flex rounded-lg border bg-surface p-1"
                                 role="tablist"
                                 aria-label={t('mods.tabs')}
                             >
                                 {TABS.map((item) => (
-                                    <button
+                                    <Button
                                         key={item}
                                         type="button"
+                                        variant={
+                                            tab === item
+                                                ? 'primary'
+                                                : 'secondary'
+                                        }
+                                        size="sm"
                                         role="tab"
                                         aria-selected={tab === item}
                                         onClick={() => changeTab(item)}
                                         className={cn(
-                                            'rounded-md px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                                            'rounded-md border-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
                                             tab === item
-                                                ? 'bg-accent text-white shadow-sm'
-                                                : 'text-text-muted hover:text-text'
+                                                ? 'shadow-sm'
+                                                : 'text-text-muted'
                                         )}
                                     >
                                         {t(
@@ -279,7 +449,7 @@ export function ModsPage() {
                                                     }
                                                 </span>
                                             )}
-                                    </button>
+                                    </Button>
                                 ))}
                             </div>
                         </div>
@@ -317,19 +487,31 @@ export function ModsPage() {
                                 >
                                     <span className="size-2 animate-pulse rounded-full bg-accent" />
                                     <span>
-                                        {t('mods.addingProgress', {
-                                            bytes: formatBytes(
-                                                operationQuery.data?.bytes ??
-                                                    currentOperation.bytes
-                                            ),
-                                        })}
+                                        {t(
+                                            operationKind === 'add'
+                                                ? 'mods.addingProgress'
+                                                : 'mods.updatingProgress',
+                                            {
+                                                bytes: formatBytes(
+                                                    operationQuery.data
+                                                        ?.bytes ??
+                                                        currentOperation.bytes
+                                                ),
+                                            }
+                                        )}
                                     </span>
                                 </div>
                             )}
                         {completed && (
                             <Alert tone="success">
                                 <div className="flex items-center justify-between gap-3">
-                                    <span>{t('mods.added')}</span>
+                                    <span>
+                                        {t(
+                                            operationKind === 'add'
+                                                ? 'mods.added'
+                                                : 'mods.updated'
+                                        )}
+                                    </span>
                                     <Button
                                         variant="secondary"
                                         size="sm"
@@ -342,12 +524,30 @@ export function ModsPage() {
                         )}
 
                         {tab === 'my-mods' ? (
-                            <MyMods
+                            <MyModsPanel
                                 manifest={manifestQuery.data}
                                 loading={manifestQuery.isPending}
                                 failed={manifestQuery.isError}
+                                checking={checking}
+                                busy={
+                                    !!currentOperation &&
+                                    (currentOperation.state === 'queued' ||
+                                        currentOperation.state === 'running')
+                                }
                                 onRetry={() => void manifestQuery.refetch()}
                                 onExplore={() => changeTab('explore')}
+                                onCheck={() => void checkCompatibility()}
+                                onReview={(id) => {
+                                    changeTab('explore')
+                                    setSelected(id)
+                                }}
+                                onUpdate={(modId, releaseId) =>
+                                    void updateMods([{ modId, releaseId }])
+                                }
+                                onUpdateAll={(entries) =>
+                                    void updateMods(entries)
+                                }
+                                onRemove={(id) => void removeMod(id)}
                             />
                         ) : (
                             <Explore
@@ -361,12 +561,23 @@ export function ModsPage() {
                                 }}
                                 compatibleOnly={compatibleOnly}
                                 onCompatibleOnly={setCompatibleOnly}
-                                items={catalogQuery.data?.items ?? []}
+                                sort={catalogSort}
+                                onSort={setCatalogSort}
+                                searching={submittedSearch !== ''}
+                                items={uniqueCatalogItems(
+                                    catalogQuery.data?.pages
+                                )}
                                 supported={
-                                    catalogQuery.data?.versionSupported ?? true
+                                    catalogQuery.data?.pages[0]
+                                        ?.versionSupported ?? true
                                 }
                                 loading={catalogQuery.isPending}
                                 failed={catalogQuery.isError}
+                                hasMore={catalogQuery.hasNextPage}
+                                loadingMore={catalogQuery.isFetchingNextPage}
+                                onLoadMore={() =>
+                                    void catalogQuery.fetchNextPage()
+                                }
                                 alreadyAdded={
                                     new Set(
                                         (manifestQuery.data?.mods ?? []).map(
@@ -375,6 +586,9 @@ export function ModsPage() {
                                     )
                                 }
                                 detail={detailQuery.data}
+                                selectedMod={manifestQuery.data?.mods.find(
+                                    (mod) => mod.modDbId === selected
+                                )}
                                 detailSelected={selected !== null}
                                 gameVersion={version}
                                 detailLoading={detailQuery.isPending}
@@ -383,119 +597,44 @@ export function ModsPage() {
                                 onSelect={setSelected}
                                 onClose={() => setSelected(null)}
                                 onAdd={add}
+                                onUpdate={(modId, releaseId) =>
+                                    void updateMods([{ modId, releaseId }])
+                                }
                                 adding={
                                     !!currentOperation &&
-                                    currentOperation.state !== 'failed'
+                                    (currentOperation.state === 'queued' ||
+                                        currentOperation.state === 'running')
                                 }
                             />
                         )}
                     </>
                 )}
             </PageStack>
+            <ConfirmDialog
+                open={confirmation !== null}
+                title={confirmationTitle}
+                body={confirmationBody}
+                confirmLabel={
+                    confirmation?.kind === 'remove'
+                        ? t('mods.remove')
+                        : t('mods.updateAll', {
+                              count: confirmation?.entries.length ?? 0,
+                          })
+                }
+                cancelLabel={t('common.cancel')}
+                tone={confirmation?.kind === 'remove' ? 'danger' : 'default'}
+                onCancel={() => setConfirmation(null)}
+                onConfirm={() => {
+                    const pending = confirmation
+                    setConfirmation(null)
+                    if (pending?.kind === 'remove') {
+                        void performRemoval(pending.modId)
+                    } else if (pending?.kind === 'update-all') {
+                        void updateMods(pending.entries, true)
+                    }
+                }}
+            />
         </Page>
-    )
-}
-
-function MyMods({
-    manifest,
-    loading,
-    failed,
-    onRetry,
-    onExplore,
-}: {
-    manifest?: ModManifest
-    loading: boolean
-    failed: boolean
-    onRetry: () => void
-    onExplore: () => void
-}) {
-    const { t } = useTranslation()
-    return (
-        <section aria-labelledby="my-mods-heading">
-            <Title id="my-mods-heading" level="h2" className="sr-only">
-                {t('mods.myMods')}
-            </Title>
-            {loading ? (
-                <div
-                    role="status"
-                    className="rounded-lg border border-dashed p-10 text-center text-sm text-text-muted"
-                >
-                    {t('common.loading')}
-                </div>
-            ) : failed ? (
-                <div className="rounded-lg border border-dashed p-10 text-center">
-                    <p className="text-sm text-text-muted">
-                        {t('mods.loadFailed')}
-                    </p>
-                    <Button
-                        variant="secondary"
-                        size="sm"
-                        className="mt-3"
-                        onClick={onRetry}
-                    >
-                        {t('common.retry')}
-                    </Button>
-                </div>
-            ) : manifest?.mods.length ? (
-                <ul className="divide-y rounded-lg border bg-surface">
-                    {manifest.mods.map((mod) => (
-                        <li
-                            key={mod.modId}
-                            className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between"
-                        >
-                            <div className="flex min-w-0 items-center gap-3">
-                                <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent">
-                                    <FontAwesomeIcon
-                                        icon={faPuzzlePiece}
-                                        aria-hidden="true"
-                                    />
-                                </div>
-                                <div className="min-w-0">
-                                    <p className="truncate font-medium">
-                                        {mod.name}
-                                    </p>
-                                    <p className="mt-0.5 truncate font-mono text-xs text-text-muted">
-                                        {mod.modId}
-                                    </p>
-                                </div>
-                            </div>
-                            <div className="flex items-center gap-3 pl-[52px] sm:pl-0">
-                                <span className="rounded-md border bg-surface-raised px-2.5 py-1 font-mono text-xs">
-                                    {mod.version}
-                                </span>
-                                <span className="text-xs text-text-muted">
-                                    {formatBytes(mod.sizeBytes)}
-                                </span>
-                            </div>
-                        </li>
-                    ))}
-                </ul>
-            ) : (
-                <div className="relative overflow-hidden rounded-xl border border-dashed bg-surface px-5 py-12 text-center sm:px-10">
-                    <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-accent/5 to-transparent" />
-                    <div className="relative mx-auto grid size-14 place-items-center rounded-2xl border bg-surface text-accent shadow-sm">
-                        <FontAwesomeIcon
-                            icon={faBoxOpen}
-                            className="text-xl"
-                            aria-hidden="true"
-                        />
-                    </div>
-                    <Title level="h2" className="relative mt-5 text-lg">
-                        {t('mods.emptyTitle')}
-                    </Title>
-                    <p className="relative mx-auto mt-2 max-w-md text-sm text-text-muted">
-                        {t('mods.emptyBody')}
-                    </p>
-                    <Button
-                        variant="primary"
-                        className="relative mt-5"
-                        onClick={onExplore}
-                    >
-                        {t('mods.browseCatalog')}
-                    </Button>
-                </div>
-            )}
-        </section>
     )
 }
 
@@ -505,12 +644,19 @@ function Explore({
     onSearch,
     compatibleOnly,
     onCompatibleOnly,
+    sort,
+    onSort,
+    searching,
     items,
     supported,
     loading,
     failed,
+    hasMore,
+    loadingMore,
+    onLoadMore,
     alreadyAdded,
     detail,
+    selectedMod,
     detailSelected,
     gameVersion,
     detailLoading,
@@ -519,6 +665,7 @@ function Explore({
     onSelect,
     onClose,
     onAdd,
+    onUpdate,
     adding,
 }: {
     query: string
@@ -526,12 +673,19 @@ function Explore({
     onSearch: () => void
     compatibleOnly: boolean
     onCompatibleOnly: (value: boolean) => void
+    sort: CatalogSort
+    onSort: (value: CatalogSort) => void
+    searching: boolean
     items: ModCatalogResponse['items']
     supported: boolean
     loading: boolean
     failed: boolean
+    hasMore: boolean
+    loadingMore: boolean
+    onLoadMore: () => void
     alreadyAdded: Set<number>
     detail?: ModDetail
+    selectedMod?: StagedMod
     detailSelected: boolean
     gameVersion: string
     detailLoading: boolean
@@ -540,6 +694,7 @@ function Explore({
     onSelect: (id: number) => void
     onClose: () => void
     onAdd: (modDbId: number, releaseId: number) => void
+    onUpdate: (modId: string, releaseId: number) => void
     adding: boolean
 }) {
     const { t } = useTranslation()
@@ -564,20 +719,46 @@ function Explore({
                     {t('mods.search')}
                 </Button>
             </form>
-            <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-text-muted">
-                <input
-                    type="checkbox"
-                    checked={compatibleOnly}
-                    onChange={(event) => onCompatibleOnly(event.target.checked)}
-                    className="size-4 accent-accent"
-                />
-                {t('mods.compatibleOnly')}
-            </label>
-            {!supported ? (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-text-muted">
+                    <input
+                        type="checkbox"
+                        checked={compatibleOnly}
+                        onChange={(event) =>
+                            onCompatibleOnly(event.target.checked)
+                        }
+                        className="size-4 accent-accent"
+                    />
+                    {t('mods.compatibleOnly')}
+                </label>
+                {!searching && (
+                    <SelectField
+                        label={t('mods.sortBy')}
+                        value={sort}
+                        options={[
+                            {
+                                value: 'recent',
+                                label: t('mods.sortRecent'),
+                            },
+                            {
+                                value: 'downloads',
+                                label: t('mods.sortDownloads'),
+                            },
+                        ]}
+                        onChange={(event) =>
+                            onSort(event.target.value as CatalogSort)
+                        }
+                        wrapperClassName="w-full sm:w-56"
+                    />
+                )}
+            </div>
+            {!supported && (
                 <div className="rounded-lg border border-warning/40 bg-warning/5 px-4 py-5 text-sm text-warning">
                     {t('mods.noVersionTag')}
                 </div>
-            ) : failed ? (
+            )}
+            {!supported && compatibleOnly ? null : failed &&
+              items.length === 0 ? (
                 <div className="rounded-lg border border-dashed p-8 text-center text-sm text-text-muted">
                     {t('mods.catalogFailed')}
                 </div>
@@ -588,10 +769,14 @@ function Explore({
                 >
                     {t('mods.searching')}
                 </div>
-            ) : items.length === 0 ? (
+            ) : items.length === 0 && !hasMore ? (
                 <div className="rounded-lg border border-dashed p-8 text-center text-sm text-text-muted">
                     {t('mods.noResults')}
                 </div>
+            ) : items.length === 0 ? (
+                <p className="rounded-lg border border-dashed p-8 text-center text-sm text-text-muted">
+                    {t('mods.moreAvailable')}
+                </p>
             ) : (
                 <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {items.map((mod) => (
@@ -616,13 +801,15 @@ function Explore({
                                     </div>
                                 )}
                                 <div className="min-w-0">
-                                    <button
+                                    <Button
                                         type="button"
-                                        className="text-left font-semibold leading-snug hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+                                        variant="link"
+                                        size="sm"
+                                        className="justify-start px-0 py-0 text-left text-sm font-semibold leading-snug"
                                         onClick={() => onSelect(mod.modDbId)}
                                     >
                                         {mod.name}
-                                    </button>
+                                    </Button>
                                     <p className="mt-1 text-xs text-text-muted">
                                         {mod.selectedRelease
                                             ? t('mods.releaseVersion', {
@@ -638,13 +825,15 @@ function Explore({
                                 {mod.summary || t('mods.noSummary')}
                             </p>
                             <div className="mt-4 flex items-center justify-between gap-3 border-t pt-3">
-                                <button
+                                <Button
                                     type="button"
-                                    className="text-xs font-medium text-accent hover:underline"
+                                    variant="link"
+                                    size="sm"
+                                    className="justify-start px-0 py-0 text-xs"
                                     onClick={() => onSelect(mod.modDbId)}
                                 >
                                     {t('mods.details')}
-                                </button>
+                                </Button>
                                 {alreadyAdded.has(mod.modDbId) ? (
                                     <span className="rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
                                         {t('mods.added')}
@@ -672,142 +861,35 @@ function Explore({
                     ))}
                 </ul>
             )}
-            {detailSelected && (
-                <div
-                    className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-5"
-                    onClick={onClose}
-                >
-                    <section
-                        role="dialog"
-                        aria-modal="true"
-                        aria-labelledby="mod-detail-title"
-                        className="max-h-[90svh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border bg-surface p-5 shadow-2xl sm:rounded-2xl sm:p-6"
-                        onClick={(event) => event.stopPropagation()}
+            {failed && items.length > 0 && (
+                <p role="alert" className="text-sm text-danger">
+                    {t('mods.catalogFailed')}
+                </p>
+            )}
+            {hasMore && !loading && (
+                <div className="flex justify-center">
+                    <Button
+                        variant="secondary"
+                        disabled={loadingMore}
+                        onClick={onLoadMore}
                     >
-                        <div className="flex items-start justify-between gap-4">
-                            <div className="flex min-w-0 items-center gap-3">
-                                {detail?.thumbnail && (
-                                    <img
-                                        src={detail.thumbnail}
-                                        alt=""
-                                        className="size-12 rounded-lg border object-cover"
-                                    />
-                                )}
-                                <div>
-                                    <Title
-                                        id="mod-detail-title"
-                                        level="h2"
-                                        className="text-xl"
-                                    >
-                                        {detail?.name ?? t('mods.details')}
-                                    </Title>
-                                    {detail && (
-                                        <p className="mt-1 text-xs text-text-muted">
-                                            {t('mods.modSide', {
-                                                side: detail.side,
-                                            })}
-                                        </p>
-                                    )}
-                                </div>
-                            </div>
-                            <Button
-                                variant="secondary"
-                                size="sm"
-                                onClick={onClose}
-                            >
-                                {t('common.close')}
-                            </Button>
-                        </div>
-                        {detailLoading ? (
-                            <p
-                                role="status"
-                                className="mt-6 text-sm text-text-muted"
-                            >
-                                {t('common.loading')}
-                            </p>
-                        ) : detailFailed || !detail ? (
-                            <div className="mt-6 flex items-center justify-between gap-3 text-sm text-danger">
-                                <span>{t('mods.detailFailed')}</span>
-                                <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={onRetryDetail}
-                                >
-                                    {t('common.retry')}
-                                </Button>
-                            </div>
-                        ) : (
-                            <>
-                                <p className="mt-5 max-h-40 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-text-muted">
-                                    {detail.description ||
-                                        t('mods.noDescription')}
-                                </p>
-                                <h3 className="mb-2 mt-6 text-sm font-semibold">
-                                    {t('mods.releases')}
-                                </h3>
-                                <ul className="divide-y rounded-lg border">
-                                    {detail.releases.map((release) => {
-                                        const exactCompatible =
-                                            release.compatibleGameVersions.includes(
-                                                gameVersion
-                                            )
-                                        return (
-                                            <li
-                                                key={release.releaseId}
-                                                className="flex items-center justify-between gap-3 px-3 py-3"
-                                            >
-                                                <div className="min-w-0">
-                                                    <p className="font-mono text-sm">
-                                                        {release.version}
-                                                    </p>
-                                                    <p className="mt-0.5 text-xs text-text-muted">
-                                                        {exactCompatible
-                                                            ? t(
-                                                                  'mods.compatible'
-                                                              )
-                                                            : t(
-                                                                  'mods.unavailable'
-                                                              )}
-                                                    </p>
-                                                </div>
-                                                <Button
-                                                    size="sm"
-                                                    variant="secondary"
-                                                    disabled={
-                                                        !exactCompatible ||
-                                                        adding
-                                                    }
-                                                    onClick={() =>
-                                                        onAdd(
-                                                            detail.modDbId,
-                                                            release.releaseId
-                                                        )
-                                                    }
-                                                >
-                                                    {t('mods.add')}
-                                                </Button>
-                                            </li>
-                                        )
-                                    })}
-                                </ul>
-                                <a
-                                    className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-accent hover:underline"
-                                    href={`https://mods.vintagestory.at/show/mod/${detail.modDbId}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                >
-                                    {t('mods.openModDb')}{' '}
-                                    <FontAwesomeIcon
-                                        icon={faArrowUpRightFromSquare}
-                                        className="size-3"
-                                        aria-hidden="true"
-                                    />
-                                </a>
-                            </>
-                        )}
-                    </section>
+                        {loadingMore ? t('mods.searching') : t('mods.loadMore')}
+                    </Button>
                 </div>
             )}
+            <ModDetailsDialog
+                detail={detail}
+                selectedMod={selectedMod}
+                selected={detailSelected}
+                gameVersion={gameVersion}
+                loading={detailLoading}
+                failed={detailFailed}
+                adding={adding}
+                onRetry={onRetryDetail}
+                onClose={onClose}
+                onAdd={onAdd}
+                onUpdate={onUpdate}
+            />
         </div>
     )
 }
