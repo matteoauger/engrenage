@@ -760,9 +760,455 @@ test('Mods page keeps version selection separate from activation', async ({
     await expect(page.getByRole('button', { name: 'Add' })).toBeVisible()
 
     const assigned = await page.request.get('/api/server/version')
-    expect(await assigned.json()).toEqual({ version: null })
+    const assignedBeforeSelection = await assigned.json()
     await page.getByRole('tab', { name: /My mods/ }).click()
     await expect(page.getByText('This version has no mods yet.')).toBeVisible()
     const assignedAfterSelection = await page.request.get('/api/server/version')
-    expect(await assignedAfterSelection.json()).toEqual({ version: null })
+    expect(await assignedAfterSelection.json()).toEqual(assignedBeforeSelection)
+})
+
+test('Explore marks the assigned version and pages sorted catalog without sorting searches', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion(VERSION)
+    seedVersion('1.22.6')
+    await page.route('**/api/server/version', (route) =>
+        route.fulfill({ json: { version: VERSION } })
+    )
+    const requests: URL[] = []
+    await page.route('**/api/mods/catalog?**', (route) => {
+        const url = new URL(route.request().url())
+        requests.push(url)
+        const offset = Number(url.searchParams.get('offset'))
+        return route.fulfill({
+            json: {
+                versionSupported: true,
+                items: [
+                    {
+                        modDbId: offset + 1,
+                        name: `Catalog Mod ${offset + 1}`,
+                        summary: '',
+                        side: 'both',
+                        selectedRelease: null,
+                    },
+                    ...(offset
+                        ? [
+                              {
+                                  modDbId: 1,
+                                  name: 'Catalog Mod 1',
+                                  summary: '',
+                                  side: 'both',
+                                  selectedRelease: null,
+                              },
+                          ]
+                        : []),
+                ],
+                nextOffset: offset === 0 ? 16 : null,
+            },
+        })
+    })
+
+    await page.goto('/mods?tab=explore&version=1.22.6')
+    const versionPicker = page.getByRole('button', { name: 'Game version' })
+    await versionPicker.click()
+    await expect(
+        page.getByRole('option', { name: `${VERSION} Current` })
+    ).toBeVisible()
+    await expect(
+        page.getByRole('option', { name: '1.22.6' })
+    ).not.toContainText('Current')
+    await page.getByRole('option', { name: `${VERSION} Current` }).click()
+    await expect(versionPicker).toContainText('Current')
+
+    await expect(page.getByText('Catalog Mod 1')).toBeVisible()
+    expect(requests[0].searchParams.get('sort')).toBe('recent')
+    expect(requests[0].searchParams.get('offset')).toBe('0')
+    await page.getByRole('button', { name: 'Load more mods' }).click()
+    await expect(page.getByText('Catalog Mod 17')).toBeVisible()
+    await expect(
+        page.getByRole('button', { name: 'Catalog Mod 1', exact: true })
+    ).toHaveCount(1)
+    expect(requests.at(-1)?.searchParams.get('offset')).toBe('16')
+    await expect(
+        page.getByRole('button', { name: 'Load more mods' })
+    ).toHaveCount(0)
+
+    await page
+        .getByRole('combobox', { name: 'Sort by' })
+        .selectOption('downloads')
+    await expect
+        .poll(() => requests.at(-1)?.searchParams.get('sort'))
+        .toBe('downloads')
+    await expect(page.getByText('Catalog Mod 17')).toHaveCount(0)
+    await page.getByRole('searchbox', { name: 'Search ModDB' }).fill('catalog')
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    await expect
+        .poll(() => requests.at(-1)?.searchParams.get('q'))
+        .toBe('catalog')
+    expect(requests.at(-1)?.searchParams.get('sort')).toBe('recent')
+    await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveCount(0)
+})
+
+test('release pages select older versions and add completion shows one toast', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion(VERSION)
+    let revision = 0
+    let assetId: number | null = 68592
+    await page.route('**/api/mods/catalog?**', (route) =>
+        route.fulfill({
+            json: {
+                versionSupported: true,
+                items: [
+                    {
+                        modDbId: 12,
+                        name: 'Fixture Mod',
+                        summary: 'Test',
+                        side: 'both',
+                        selectedRelease: { releaseId: 20, version: '20.0.0' },
+                    },
+                    {
+                        modDbId: 13,
+                        name: 'Second Mod',
+                        summary: 'Another compatible mod',
+                        side: 'both',
+                        selectedRelease: { releaseId: 21, version: '1.0.0' },
+                    },
+                ],
+            },
+        })
+    )
+    await page.route('**/api/mods/catalog/12?**', (route) =>
+        route.fulfill({
+            json: {
+                modDbId: 12,
+                assetId,
+                name: 'Fixture Mod',
+                description: 'Test',
+                side: 'both',
+                releases: Array.from({ length: 10 }, (_, index) => ({
+                    releaseId: index + 1,
+                    version: `${index + 1}.0.0`,
+                    compatibleGameVersions: [VERSION],
+                })),
+            },
+        })
+    )
+    await page.route('**/api/mods/operations/**', (route) =>
+        route.fulfill({
+            json: {
+                id: 'test-add',
+                gameVersion: VERSION,
+                state: 'done',
+                bytes: 42,
+                error: null,
+            },
+        })
+    )
+    await page.route('**/api/mods/versions/**', async (route) => {
+        const path = new URL(route.request().url()).pathname
+        if (path.endsWith('/entries') && route.request().method() === 'POST') {
+            expect(route.request().postDataJSON().releaseId).toBe(9)
+            revision = 1
+            await route.fulfill({
+                status: 202,
+                json: {
+                    id: 'test-add',
+                    gameVersion: VERSION,
+                    state: 'queued',
+                    bytes: 0,
+                    error: null,
+                },
+            })
+        } else {
+            await route.fulfill({
+                json: {
+                    schemaVersion: 1,
+                    gameVersion: VERSION,
+                    revision,
+                    mods: revision
+                        ? [
+                              {
+                                  modId: 'fixture',
+                                  modDbId: 12,
+                                  name: 'Fixture Mod',
+                                  version: '9.0.0',
+                                  releaseId: 9,
+                                  thumbnailFileName: 'fixture.png',
+                                  sizeBytes: 42,
+                                  dependencies: {},
+                              },
+                          ]
+                        : [],
+                    check: null,
+                },
+            })
+        }
+    })
+    await page.route('**/entries/fixture/thumbnail', (route) =>
+        route.fulfill({
+            contentType: 'image/png',
+            body: Buffer.from(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==',
+                'base64'
+            ),
+        })
+    )
+    await page.goto('/mods?tab=explore')
+    const modNameButton = page.getByRole('button', {
+        name: 'Fixture Mod',
+        exact: true,
+    })
+    const detailsButton = page
+        .getByRole('listitem')
+        .filter({ hasText: 'Fixture Mod' })
+        .getByRole('button', { name: 'Details', exact: true })
+    await expect(modNameButton).toHaveCSS('cursor', 'pointer')
+    await expect(detailsButton).toHaveCSS('cursor', 'pointer')
+    await expect(detailsButton).toHaveClass(/hover:underline/)
+    await modNameButton.click()
+    const dialog = page.getByRole('dialog')
+    await expect(
+        dialog.getByRole('link', { name: 'Open on ModDB' })
+    ).toHaveAttribute('href', 'https://mods.vintagestory.at/show/mod/68592')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(
+        page.getByRole('button', { name: 'Fixture Mod' })
+    ).toBeFocused()
+    await page.getByRole('button', { name: 'Fixture Mod' }).click()
+    const reopenedDialog = page.getByRole('dialog')
+    await expect(
+        reopenedDialog.getByText('1.0.0', { exact: true })
+    ).toBeVisible()
+    await expect(
+        reopenedDialog.getByText('9.0.0', { exact: true })
+    ).toHaveCount(0)
+    await reopenedDialog.getByRole('button', { name: 'Next' }).click()
+    await expect(
+        reopenedDialog.getByText('9.0.0', { exact: true })
+    ).toBeVisible()
+    await reopenedDialog.getByRole('button', { name: 'Select' }).first().click()
+    await expect(
+        page.locator('[role="status"]').filter({ hasText: 'Added' })
+    ).toHaveCount(1)
+    await reopenedDialog.getByRole('button', { name: 'Close' }).click()
+    await expect(
+        page
+            .getByRole('listitem')
+            .filter({ hasText: 'Second Mod' })
+            .getByRole('button', { name: 'Add' })
+    ).toBeEnabled()
+    await page.getByRole('tab', { name: /My mods/ }).click()
+    await expect(
+        page.locator('img[src*="/entries/fixture/thumbnail"]')
+    ).toBeVisible()
+    assetId = null
+    await page.reload()
+    await expect(
+        page.locator('img[src*="/entries/fixture/thumbnail"]')
+    ).toBeVisible()
+    await page.getByRole('tab', { name: /Explore/ }).click()
+    await page.getByRole('button', { name: 'Fixture Mod' }).click()
+    await expect(
+        page.getByRole('dialog').getByRole('link', { name: 'Open on ModDB' })
+    ).toHaveCount(0)
+    await expect(
+        page.getByRole('dialog').getByRole('button', { name: 'Select' }).first()
+    ).toBeEnabled()
+})
+
+test('failed add shows an error toast after the job finishes', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion(VERSION)
+    await page.route('**/api/mods/catalog?**', (route) =>
+        route.fulfill({
+            json: {
+                versionSupported: true,
+                items: [
+                    {
+                        modDbId: 12,
+                        name: 'Fixture Mod',
+                        summary: 'Test',
+                        side: 'both',
+                        selectedRelease: { releaseId: 44, version: '1.0.0' },
+                    },
+                ],
+            },
+        })
+    )
+    await page.route('**/api/mods/versions/**/entries', (route) =>
+        route.fulfill({
+            status: 202,
+            json: {
+                id: 'failed-add',
+                gameVersion: VERSION,
+                state: 'queued',
+                bytes: 0,
+                error: null,
+            },
+        })
+    )
+    await page.route('**/api/mods/operations/failed-add', (route) =>
+        route.fulfill({
+            json: {
+                id: 'failed-add',
+                gameVersion: VERSION,
+                state: 'failed',
+                bytes: 0,
+                error: 'invalid_archive',
+            },
+        })
+    )
+    await page.goto('/mods?tab=explore')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(
+        page.locator('[role="status"]').filter({
+            hasText: 'Could not complete the mod action.',
+        })
+    ).toHaveCount(1)
+})
+
+test('My mods checks, filters, updates and removes without activating a runner', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion(VERSION)
+
+    let revision = 2
+    let mods = [
+        {
+            modId: 'fixture',
+            modDbId: 12,
+            name: 'Fixture Mod',
+            version: '1.0.0',
+            releaseId: 44,
+            sizeBytes: 1200,
+            dependencies: {},
+        },
+        {
+            modId: 'another',
+            modDbId: 13,
+            name: 'Another Mod',
+            version: '1.0.0',
+            releaseId: 46,
+            sizeBytes: 1200,
+            dependencies: { fixture: '*' },
+        },
+    ]
+    let check: Record<string, unknown> | null = null
+    const manifest = () => ({
+        schemaVersion: 1,
+        gameVersion: VERSION,
+        revision,
+        mods,
+        check,
+    })
+    const assignedBeforeMods = await (
+        await page.request.get('/api/server/version')
+    ).json()
+    await page.route('**/api/mods/operations/**', (route) =>
+        route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+                id: 'test-update',
+                gameVersion: VERSION,
+                state: 'done',
+                bytes: 2400,
+                error: null,
+            }),
+        })
+    )
+    await page.route('**/api/mods/versions/**', async (route) => {
+        const path = new URL(route.request().url()).pathname
+        const method = route.request().method()
+        if (path.endsWith('/check') && method === 'POST') {
+            check = {
+                checkedAt: Math.floor(Date.now() / 1000),
+                entries: {
+                    fixture: {
+                        status: 'update_available',
+                        issues: [],
+                        candidate: { releaseId: 45, version: '2.0.0' },
+                    },
+                    another: {
+                        status: 'update_required',
+                        issues: [],
+                        candidate: { releaseId: 48, version: '2.0.0' },
+                    },
+                },
+            }
+        } else if (path.endsWith('/update-all') && method === 'POST') {
+            const body = route.request().postDataJSON()
+            expect(body.expectedRevision).toBe(revision)
+            expect(body.entries).toHaveLength(2)
+            revision++
+            mods = mods.map((mod) => ({
+                ...mod,
+                version: '2.0.0',
+                releaseId: mod.modId === 'fixture' ? 45 : 48,
+            }))
+            check = null
+            await route.fulfill({
+                status: 202,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    id: 'test-update',
+                    gameVersion: VERSION,
+                    state: 'queued',
+                    bytes: 0,
+                    error: null,
+                }),
+            })
+            return
+        } else if (path.endsWith('/entries/fixture') && method === 'DELETE') {
+            expect(route.request().postDataJSON().expectedRevision).toBe(
+                revision
+            )
+            revision++
+            mods = mods.filter((mod) => mod.modId !== 'fixture')
+            check = null
+        }
+        await route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify(manifest()),
+        })
+    })
+
+    await page.goto('/mods?tab=my-mods')
+    await expect(page.getByText('Fixture Mod')).toBeVisible()
+    await page.getByRole('button', { name: 'Refresh compatibility' }).click()
+    await expect(page.getByText('Update required')).toBeVisible()
+    await page.getByRole('checkbox', { name: 'Needs attention' }).check()
+    await expect(page.getByText('Fixture Mod')).not.toBeVisible()
+    await expect(page.getByText('Another Mod')).toBeVisible()
+    await page.getByRole('checkbox', { name: 'Needs attention' }).uncheck()
+    await page.getByRole('button', { name: 'Update all (2)' }).click()
+    const updateDialog = page.getByRole('dialog')
+    await expect(updateDialog).toBeVisible()
+    await updateDialog.getByRole('button', { name: 'Update all (2)' }).click()
+    await expect(page.getByText('Updated', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'View My mods' }).click()
+    await expect(page.getByText('Updated', { exact: true })).not.toBeVisible()
+    await expect(page.getByText('fixture · 2.0.0')).toBeVisible()
+    await page
+        .getByRole('listitem')
+        .filter({ hasText: 'Fixture Mod' })
+        .getByRole('button', { name: 'Remove' })
+        .click()
+    const removeDialog = page.getByRole('dialog')
+    await expect(removeDialog).toContainText(
+        'Other mods depend on this mod: Another Mod.'
+    )
+    await removeDialog.getByRole('button', { name: 'Remove' }).click()
+    await expect(page.getByText('Fixture Mod')).not.toBeVisible()
+    await page.reload()
+    await expect(page.getByText('Another Mod')).toBeVisible()
+    await expect(page.getByText('Fixture Mod')).not.toBeVisible()
+    const assigned = await page.request.get('/api/server/version')
+    expect(await assigned.json()).toEqual(assignedBeforeMods)
 })
