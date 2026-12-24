@@ -70,10 +70,12 @@ export interface CatalogMod {
 export interface ModCatalogResponse {
     versionSupported: boolean
     items: CatalogMod[]
+    nextOffset: number | null
 }
 
 export interface ModDetail {
     modDbId: number
+    assetId: number | null
     name: string
     description: string
     side: string
@@ -94,6 +96,8 @@ export interface StagedMod {
     side: string
     dependencies: Record<string, string>
     compatibleGameVersions: string[]
+    thumbnailFileName?: string | null
+    integrityIssue?: 'missing_archive' | 'invalid_archive' | null
 }
 
 export interface ModManifest {
@@ -101,6 +105,25 @@ export interface ModManifest {
     gameVersion: string
     revision: number
     mods: StagedMod[]
+    check?: {
+        checkedAt: number
+        stale?: boolean
+        entries: Record<
+            string,
+            {
+                status:
+                    | 'compatible'
+                    | 'update_available'
+                    | 'update_required'
+                    | 'no_compatible_release'
+                    | 'needs_attention'
+                    | 'unknown'
+                candidate: ModRelease | null
+                issues: string[]
+            }
+        >
+    } | null
+    checkUnavailable?: boolean
 }
 
 export interface ModOperation {

@@ -16,7 +16,7 @@ export function ToastList({
     onExited: (id: number) => void
 }) {
     return (
-        <div className="fixed right-4 bottom-4 z-50 flex w-80 max-w-[calc(100svw-2rem)] flex-col gap-2">
+        <div className="fixed right-4 bottom-4 z-[80] flex w-80 max-w-[calc(100svw-2rem)] flex-col gap-2">
             {toasts.map((toast) => (
                 <Toast
                     key={toast.id}
