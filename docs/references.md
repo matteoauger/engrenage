@@ -57,7 +57,9 @@ without repeated console commands.
   → 302 to the CDN file.
 - **Mod search (documented V1 API):** `GET /api/mods`; supports `text`,
   `gameversion`/`gv`, `gameversions[]`, `tagids[]`, `author`, `orderby`, and
-  `orderdirection`. Details and release metadata come from `/api/mod/{modid}`.
+  `orderdirection`, but no documented page/limit parameters. Details and release
+  metadata come from `/api/mod/{modid}`. Engrenage briefly caches the ordered
+  listing and pages its detail lookups locally to bound upstream requests.
 - **V2 API:** documented by the upstream repository but still marked in
   development. Verify endpoint behavior and response fixtures before choosing
   V1 or V2 for the implementation.

@@ -12,13 +12,17 @@ use std::{
 
 use downloader::{
     GameVersion,
-    mods::{CatalogItem, ModDb, ModDbError, ModDetail, Release},
+    mods::{ModDb, ModDbError, ModDetail, Release},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 const MAX_METADATA: u64 = 64 * 1024;
+const MAX_ARCHIVE_ENTRIES: usize = 1024;
+mod compatibility;
+mod update;
+pub use compatibility::{CompatibilitySnapshot, ModEvidence};
 static NEXT_JOB: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, thiserror::Error)]
@@ -29,6 +33,8 @@ pub enum ModError {
     NoCompatibleRelease,
     #[error("mod already added")]
     AlreadyAdded,
+    #[error("mod not found")]
+    MissingMod,
     #[error("manifest revision changed")]
     RevisionConflict,
     #[error("invalid mod archive: {0}")]
@@ -60,6 +66,10 @@ pub struct ModEntry {
     pub side: String,
     pub dependencies: HashMap<String, String>,
     pub compatible_game_versions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail_file_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integrity_issue: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,6 +79,8 @@ pub struct Manifest {
     pub game_version: String,
     pub revision: u64,
     pub mods: Vec<ModEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<CompatibilitySnapshot>,
 }
 
 impl Manifest {
@@ -78,6 +90,7 @@ impl Manifest {
             game_version: version.to_owned(),
             revision: 0,
             mods: Vec::new(),
+            check: None,
         }
     }
 }
@@ -90,6 +103,13 @@ pub struct ModJob {
     pub state: &'static str,
     pub bytes: u64,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateChoice {
+    pub mod_id: String,
+    pub release_id: i64,
 }
 
 #[derive(Clone)]
@@ -149,10 +169,49 @@ impl ModManager {
         let dir = self.config.get().staged_mods_dir(version);
         tokio::task::spawn_blocking({
             let version = version.to_owned();
-            move || read_manifest(&dir, &version)
+            move || read_manifest_for_list(&dir, &version)
         })
         .await
         .map_err(|e| ModError::InvalidArchive(e.to_string()))?
+    }
+
+    pub async fn thumbnail(
+        &self,
+        version: &str,
+        mod_id: &str,
+    ) -> Result<Option<(Vec<u8>, &'static str)>, ModError> {
+        let manifest = self.list(version).await?;
+        let Some(entry) = manifest
+            .mods
+            .iter()
+            .find(|entry| entry.mod_id.eq_ignore_ascii_case(mod_id))
+        else {
+            return Ok(None);
+        };
+        let Some(name) = &entry.thumbnail_file_name else {
+            return Ok(None);
+        };
+        let media_type = thumbnail_media_type(name)
+            .ok_or_else(|| ModError::InvalidArchive("invalid thumbnail filename".into()))?;
+        let path = self
+            .config
+            .get()
+            .staged_mods_dir(version)
+            .join("images")
+            .join(name);
+        let bytes = tokio::task::spawn_blocking(move || {
+            let metadata = fs::symlink_metadata(&path)?;
+            if !metadata.is_file()
+                || metadata.file_type().is_symlink()
+                || metadata.len() > 512 * 1024
+            {
+                return Err(ModError::InvalidArchive("invalid thumbnail".into()));
+            }
+            Ok(fs::read(path)?)
+        })
+        .await
+        .map_err(|error| ModError::InvalidArchive(error.to_string()))??;
+        Ok(Some((bytes, media_type)))
     }
 
     pub async fn catalog(
@@ -160,14 +219,159 @@ impl ModManager {
         version: &str,
         query: &str,
         compatible_only: bool,
-    ) -> Result<(bool, Vec<CatalogItem>), ModError> {
+        sort: downloader::mods::CatalogSort,
+        offset: usize,
+    ) -> Result<downloader::mods::CatalogPage, ModError> {
         self.installed(version).await?;
-        Ok(self.remote.search(version, query, compatible_only).await?)
+        Ok(self
+            .remote
+            .search(version, query, compatible_only, sort, offset)
+            .await?)
     }
 
     pub async fn detail(&self, version: &str, id: i64) -> Result<ModDetail, ModError> {
         self.installed(version).await?;
         Ok(self.remote.detail(id).await?)
+    }
+
+    pub async fn check(&self, version: &str) -> Result<(Manifest, bool), ModError> {
+        let current = self.list(version).await?;
+        if current.mods.is_empty() {
+            return Ok((current, false));
+        }
+        let mut entries = HashMap::new();
+        for entry in &current.mods {
+            let mut detail = match self.remote.detail(entry.mod_db_id).await {
+                Ok(detail) => detail,
+                Err(error) => {
+                    tracing::warn!(%error, version, mod_id = %entry.mod_id, "mod compatibility unavailable");
+                    return self.mark_check_stale(version, current.revision).await;
+                }
+            };
+            let retracted = match self
+                .remote
+                .retracted(entry.mod_db_id, entry.release_id)
+                .await
+            {
+                Ok(retracted) => retracted,
+                Err(error) => {
+                    tracing::warn!(%error, version, mod_id = %entry.mod_id, "mod retraction status unavailable");
+                    return self.mark_check_stale(version, current.revision).await;
+                }
+            };
+            let evidence = loop {
+                let evidence = compatibility::evaluate(entry, &current, &detail, retracted);
+                let Some(candidate) = &evidence.candidate else {
+                    break evidence;
+                };
+                match self
+                    .remote
+                    .retracted(entry.mod_db_id, candidate.release_id)
+                    .await
+                {
+                    Ok(true) => {
+                        detail
+                            .releases
+                            .retain(|release| release.release_id != candidate.release_id);
+                    }
+                    Ok(false) => break evidence,
+                    Err(error) => {
+                        tracing::warn!(%error, version, mod_id = %entry.mod_id, "mod candidate retraction status unavailable");
+                        return self.mark_check_stale(version, current.revision).await;
+                    }
+                }
+            };
+            entries.insert(entry.mod_id.clone(), evidence);
+        }
+        let checked_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| ModError::InvalidArchive(error.to_string()))?
+            .as_secs();
+        let lock = self.lock(version).await;
+        let _guard = lock.lock().await;
+        self.installed(version).await?;
+        let dir = self.config.get().staged_mods_dir(version);
+        let version = version.to_owned();
+        let result = tokio::task::spawn_blocking(move || {
+            let mut latest = read_manifest_for_list(&dir, &version)?;
+            if latest.revision != current.revision {
+                return Err(ModError::RevisionConflict);
+            }
+            latest.check = Some(CompatibilitySnapshot {
+                checked_at,
+                stale: false,
+                entries,
+            });
+            write_check(&dir, &latest)?;
+            Ok(latest)
+        })
+        .await
+        .map_err(|error| ModError::InvalidArchive(error.to_string()))??;
+        Ok((result, false))
+    }
+
+    async fn mark_check_stale(
+        &self,
+        version: &str,
+        revision: u64,
+    ) -> Result<(Manifest, bool), ModError> {
+        let lock = self.lock(version).await;
+        let _guard = lock.lock().await;
+        self.installed(version).await?;
+        let dir = self.config.get().staged_mods_dir(version);
+        let version = version.to_owned();
+        let manifest = tokio::task::spawn_blocking(move || {
+            let mut latest = read_manifest_for_list(&dir, &version)?;
+            if latest.revision != revision {
+                return Err(ModError::RevisionConflict);
+            }
+            if let Some(check) = latest.check.as_mut() {
+                check.stale = true;
+                write_check(&dir, &latest)?;
+            }
+            Ok(latest)
+        })
+        .await
+        .map_err(|error| ModError::InvalidArchive(error.to_string()))??;
+        Ok((manifest, true))
+    }
+
+    pub async fn remove(
+        &self,
+        version: &str,
+        mod_id: &str,
+        expected: u64,
+    ) -> Result<Manifest, ModError> {
+        self.installed(version).await?;
+        let lock = self.lock(version).await;
+        let _guard = lock.lock().await;
+        let dir = self.config.get().staged_mods_dir(version);
+        let version = version.to_owned();
+        let mod_id = mod_id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let mut current = read_manifest_for_list(&dir, &version)?;
+            if current.revision != expected {
+                return Err(ModError::RevisionConflict);
+            }
+            let original = current.mods.len();
+            current
+                .mods
+                .retain(|entry| !entry.mod_id.eq_ignore_ascii_case(&mod_id));
+            if current.mods.len() == original {
+                return Err(ModError::MissingMod);
+            }
+            current.check = None;
+            commit_set(
+                &dir,
+                &version,
+                expected,
+                current,
+                &HashMap::new(),
+                &HashMap::new(),
+            )
+        })
+        .await
+        .map_err(|error| ModError::InvalidArchive(error.to_string()))?
     }
 
     pub async fn job(&self, id: &str) -> Option<ModJob> {
@@ -287,6 +491,9 @@ impl ModManager {
         if detail.side.eq_ignore_ascii_case("client") {
             return Err(ModError::InvalidArchive("client-only mod".into()));
         }
+        if self.remote.retracted(mod_db_id, release_id).await? {
+            return Err(ModError::NoCompatibleRelease);
+        }
         validate_file_name(&release.file_name)?;
         let root = self.config.get().staging_dir();
         match fs::symlink_metadata(&root) {
@@ -317,6 +524,29 @@ impl ModManager {
             })
             .await
             .map_err(|e| ModError::InvalidArchive(e.to_string()))??;
+            let thumbnail = if let Some(url) = detail.thumbnail.as_deref() {
+                match tokio::time::timeout(
+                    std::time::Duration::from_secs(6),
+                    self.remote.thumbnail(url),
+                )
+                .await
+                {
+                    Ok(Ok(image)) => Some(image),
+                    Ok(Err(error)) => {
+                        tracing::warn!(%error, mod_db_id, "mod thumbnail unavailable");
+                        None
+                    }
+                    Err(_) => {
+                        tracing::warn!(mod_db_id, "mod thumbnail timed out");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            let thumbnail_file_name = thumbnail
+                .as_ref()
+                .map(|image| format!("{}.{}", mod_id.id.to_ascii_lowercase(), image.extension));
             let entry = ModEntry {
                 mod_id: mod_id.id,
                 name: detail.name,
@@ -330,6 +560,8 @@ impl ModManager {
                 side: mod_id.side,
                 dependencies: mod_id.dependencies,
                 compatible_game_versions: release.compatible_game_versions.clone(),
+                thumbnail_file_name,
+                integrity_issue: None,
             };
             let lock = self.lock(version).await;
             let _guard = lock.lock().await;
@@ -337,7 +569,14 @@ impl ModManager {
             let dir = self.config.get().staged_mods_dir(version);
             let version = version.to_owned();
             tokio::task::spawn_blocking(move || {
-                commit_add(&dir, &version, expected_revision, entry, &download)
+                commit_add(
+                    &dir,
+                    &version,
+                    expected_revision,
+                    entry,
+                    &download,
+                    thumbnail,
+                )
             })
             .await
             .map_err(|e| ModError::InvalidArchive(e.to_string()))?
@@ -368,7 +607,7 @@ fn inspect_archive(path: &Path, release: &Release) -> Result<ModInfo, ModError> 
     let file = fs::File::open(path)?;
     let mut zip =
         zip::ZipArchive::new(file).map_err(|e| ModError::InvalidArchive(e.to_string()))?;
-    if zip.len() > 512 {
+    if zip.len() > MAX_ARCHIVE_ENTRIES {
         return Err(ModError::InvalidArchive("too many entries".into()));
     }
     let mut metadata = None;
@@ -417,16 +656,20 @@ fn inspect_archive(path: &Path, release: &Release) -> Result<ModInfo, ModError> 
             "mod identity, version or side mismatch".into(),
         ));
     }
-    if info.id.is_empty()
-        || info.id.len() > 128
-        || !info
-            .id
+    validate_mod_id(&info.id)?;
+    Ok(info)
+}
+
+fn validate_mod_id(id: &str) -> Result<(), ModError> {
+    if id.is_empty()
+        || id.len() > 128
+        || !id
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
     {
         return Err(ModError::InvalidArchive("invalid mod identifier".into()));
     }
-    Ok(info)
+    Ok(())
 }
 
 fn validate_file_name(name: &str) -> Result<(), ModError> {
@@ -440,6 +683,28 @@ fn validate_file_name(name: &str) -> Result<(), ModError> {
         || name == ".."
     {
         return Err(ModError::InvalidArchive("invalid archive filename".into()));
+    }
+    Ok(())
+}
+
+fn thumbnail_media_type(name: &str) -> Option<&'static str> {
+    match name.rsplit_once('.')?.1 {
+        "png" => Some("image/png"),
+        "jpg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        _ => None,
+    }
+}
+
+fn validate_thumbnail_name(entry: &ModEntry, name: &str) -> Result<(), ModError> {
+    let stem = name.rsplit_once('.').map(|(stem, _)| stem);
+    if thumbnail_media_type(name).is_none()
+        || stem != Some(entry.mod_id.to_ascii_lowercase().as_str())
+    {
+        return Err(ModError::InvalidArchive(
+            "invalid thumbnail filename".into(),
+        ));
     }
     Ok(())
 }
@@ -487,6 +752,32 @@ fn recover(dir: &Path) -> Result<(), ModError> {
 }
 
 fn read_manifest(dir: &Path, version: &str) -> Result<Manifest, ModError> {
+    read_manifest_inner(dir, version, true)
+}
+
+fn read_manifest_for_list(dir: &Path, version: &str) -> Result<Manifest, ModError> {
+    read_manifest_inner(dir, version, false)
+}
+
+fn write_check(dir: &Path, manifest: &Manifest) -> Result<(), ModError> {
+    let temporary = dir.join(".manifest-check.json");
+    let result = (|| {
+        let mut file = fs::File::create(&temporary)?;
+        file.write_all(&serde_json::to_vec_pretty(manifest)?)?;
+        file.sync_all()?;
+        fs::rename(&temporary, dir.join("manifest.json"))?;
+        Ok(())
+    })();
+    if result.is_err()
+        && let Err(error) = fs::remove_file(&temporary)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!(%error, "could not remove compatibility check temporary file");
+    }
+    result
+}
+
+fn read_manifest_inner(dir: &Path, version: &str, strict: bool) -> Result<Manifest, ModError> {
     recover(dir)?;
     if !no_symlink(dir)? {
         return Ok(Manifest::empty(version));
@@ -503,7 +794,7 @@ fn read_manifest(dir: &Path, version: &str) -> Result<Manifest, ModError> {
     if !no_symlink(&mods_dir)? || !fs::symlink_metadata(&mods_dir)?.is_dir() {
         return Err(ModError::InvalidArchive("invalid mods directory".into()));
     }
-    let manifest: Manifest = serde_json::from_slice(&fs::read(path)?)?;
+    let mut manifest: Manifest = serde_json::from_slice(&fs::read(path)?)?;
     if manifest.mods.len() > 2048 {
         return Err(ModError::InvalidArchive("too many manifest entries".into()));
     }
@@ -514,8 +805,30 @@ fn read_manifest(dir: &Path, version: &str) -> Result<Manifest, ModError> {
     }
     let mut ids = HashSet::new();
     let mut files = HashSet::new();
-    for entry in &manifest.mods {
+    let mut image_files = HashSet::new();
+    let images_dir = dir.join("images");
+    let has_images = no_symlink(&images_dir)?;
+    if has_images && !fs::symlink_metadata(&images_dir)?.is_dir() {
+        return Err(ModError::InvalidArchive("invalid images directory".into()));
+    }
+    for entry in &mut manifest.mods {
+        entry.integrity_issue = None;
+        validate_mod_id(&entry.mod_id)?;
         validate_file_name(&entry.file_name)?;
+        if let Some(name) = &entry.thumbnail_file_name {
+            validate_thumbnail_name(entry, name)?;
+            if has_images && no_symlink(&images_dir.join(name))? {
+                let metadata = fs::symlink_metadata(images_dir.join(name))?;
+                if metadata.is_file() {
+                    image_files.insert(name.to_ascii_lowercase());
+                }
+                if !metadata.is_file() || metadata.len() > 512 * 1024 {
+                    entry.thumbnail_file_name = None;
+                }
+            } else {
+                entry.thumbnail_file_name = None;
+            }
+        }
         if !ids.insert(entry.mod_id.to_ascii_lowercase())
             || !files.insert(entry.file_name.to_ascii_lowercase())
         {
@@ -525,7 +838,19 @@ fn read_manifest(dir: &Path, version: &str) -> Result<Manifest, ModError> {
         }
         let archive = dir.join("mods").join(&entry.file_name);
         if !no_symlink(&archive)? {
-            return Err(ModError::InvalidArchive("missing archive".into()));
+            if strict {
+                return Err(ModError::InvalidArchive("missing archive".into()));
+            }
+            entry.integrity_issue = Some("missing_archive".into());
+            continue;
+        }
+        let archive_metadata = fs::symlink_metadata(&archive)?;
+        if !archive_metadata.is_file() || archive_metadata.len() > 64 * 1024 * 1024 {
+            if strict {
+                return Err(ModError::InvalidArchive("invalid archive file".into()));
+            }
+            entry.integrity_issue = Some("invalid_archive".into());
+            continue;
         }
         let mut file = fs::File::open(archive)?;
         let mut hash = Sha256::new();
@@ -538,7 +863,11 @@ fn read_manifest(dir: &Path, version: &str) -> Result<Manifest, ModError> {
             }
             size += read as u64;
             if size > entry.size_bytes {
-                return Err(ModError::InvalidArchive("archive size mismatch".into()));
+                if strict {
+                    return Err(ModError::InvalidArchive("archive size mismatch".into()));
+                }
+                entry.integrity_issue = Some("invalid_archive".into());
+                break;
             }
             hash.update(&buffer[..read]);
         }
@@ -548,9 +877,12 @@ fn read_manifest(dir: &Path, version: &str) -> Result<Manifest, ModError> {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         if size != entry.size_bytes || digest != entry.sha256 {
-            return Err(ModError::InvalidArchive(
-                "archive integrity mismatch".into(),
-            ));
+            if strict {
+                return Err(ModError::InvalidArchive(
+                    "archive integrity mismatch".into(),
+                ));
+            }
+            entry.integrity_issue = Some("invalid_archive".into());
         }
     }
     for file in fs::read_dir(&mods_dir)? {
@@ -571,6 +903,23 @@ fn read_manifest(dir: &Path, version: &str) -> Result<Manifest, ModError> {
             ));
         }
     }
+    if has_images {
+        for file in fs::read_dir(images_dir)? {
+            let file = file?;
+            let metadata = fs::symlink_metadata(file.path())?;
+            let name = file.file_name();
+            if !metadata.is_file()
+                || metadata.file_type().is_symlink()
+                || !name
+                    .to_str()
+                    .is_some_and(|name| image_files.contains(&name.to_ascii_lowercase()))
+            {
+                return Err(ModError::InvalidArchive(
+                    "unmanaged file in image storage".into(),
+                ));
+            }
+        }
+    }
     Ok(manifest)
 }
 
@@ -580,6 +929,7 @@ fn commit_add(
     expected: u64,
     entry: ModEntry,
     archive: &Path,
+    thumbnail: Option<downloader::mods::Thumbnail>,
 ) -> Result<(), ModError> {
     let mut manifest = read_manifest(dir, version)?;
     if manifest.revision != expected {
@@ -599,19 +949,64 @@ fn commit_add(
     {
         return Err(ModError::InvalidArchive("filename collision".into()));
     }
+    let file_name = entry.file_name.clone();
+    let images: HashMap<_, _> = entry
+        .thumbnail_file_name
+        .as_ref()
+        .zip(thumbnail)
+        .map(|(name, image)| (name.clone(), image.bytes))
+        .into_iter()
+        .collect();
+    manifest.mods.push(entry);
+    manifest.check = None;
+    commit_set(
+        dir,
+        version,
+        expected,
+        manifest,
+        &HashMap::from([(file_name, archive.to_path_buf())]),
+        &images,
+    )?;
+    Ok(())
+}
+
+fn commit_set(
+    dir: &Path,
+    version: &str,
+    expected: u64,
+    mut manifest: Manifest,
+    additions: &HashMap<String, PathBuf>,
+    images: &HashMap<String, Vec<u8>>,
+) -> Result<Manifest, ModError> {
+    let existing = read_manifest_for_list(dir, version)?;
+    if existing.revision != expected {
+        return Err(ModError::RevisionConflict);
+    }
     let (candidate, backup, journal) = paths(dir)?;
     fs::create_dir(&candidate)?;
     let result = (|| {
         let mods = candidate.join("mods");
         fs::create_dir(&mods)?;
-        for existing in &manifest.mods {
-            fs::copy(
-                dir.join("mods").join(&existing.file_name),
-                mods.join(&existing.file_name),
-            )?;
+        let image_dir = candidate.join("images");
+        fs::create_dir(&image_dir)?;
+        for entry in &manifest.mods {
+            validate_file_name(&entry.file_name)?;
+            let source = additions
+                .get(&entry.file_name)
+                .cloned()
+                .unwrap_or_else(|| dir.join("mods").join(&entry.file_name));
+            fs::copy(source, mods.join(&entry.file_name))?;
+            if let Some(name) = &entry.thumbnail_file_name {
+                validate_thumbnail_name(entry, name)?;
+                if let Some(bytes) = images.get(name) {
+                    let mut image = fs::File::create(image_dir.join(name))?;
+                    image.write_all(bytes)?;
+                    image.sync_all()?;
+                } else {
+                    fs::copy(dir.join("images").join(name), image_dir.join(name))?;
+                }
+            }
         }
-        fs::copy(archive, mods.join(&entry.file_name))?;
-        manifest.mods.push(entry);
         manifest.revision += 1;
         let mut file = fs::File::create(candidate.join("manifest.json"))?;
         file.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
@@ -635,7 +1030,7 @@ fn commit_add(
         {
             tracing::warn!(path = %journal.display(), %error, "could not remove mod transaction journal");
         }
-        Ok(())
+        Ok(manifest)
     })();
     if result.is_err() {
         recover(dir)?;
@@ -646,6 +1041,58 @@ fn commit_add(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+
+    fn archive_with_entries(count: usize) -> (tempfile::TempDir, PathBuf, Release) {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("fixture.zip");
+        let file = fs::File::create(&path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        zip.start_file("modinfo.json", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(br#"{"modid":"fixture","version":"1.0.0","side":"both"}"#)
+            .unwrap();
+        for index in 1..count {
+            zip.start_file(
+                format!("assets/fixture/file-{index}.json"),
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            zip.write_all(b"{}").unwrap();
+        }
+        zip.finish().unwrap();
+        let release = Release {
+            release_id: 1,
+            mod_id: "fixture".into(),
+            version: "1.0.0".into(),
+            file_name: "fixture.zip".into(),
+            compatible_game_versions: vec!["1.22.7".into()],
+            download_url: String::new(),
+        };
+        (tmp, path, release)
+    }
+
+    #[test]
+    fn archive_with_more_than_512_entries_is_accepted() {
+        let (_tmp, path, release) = archive_with_entries(513);
+        assert!(inspect_archive(&path, &release).is_ok());
+    }
+
+    #[test]
+    fn archive_with_1024_entries_is_accepted() {
+        let (_tmp, path, release) = archive_with_entries(1024);
+        assert!(inspect_archive(&path, &release).is_ok());
+    }
+
+    #[test]
+    fn archive_with_1025_entries_is_rejected() {
+        let (_tmp, path, release) = archive_with_entries(1025);
+        assert!(matches!(
+            inspect_archive(&path, &release),
+            Err(ModError::InvalidArchive(message)) if message == "too many entries"
+        ));
+    }
+
     #[test]
     fn interrupted_swap_restores_old_manifest() {
         let tmp = tempfile::tempdir().unwrap();

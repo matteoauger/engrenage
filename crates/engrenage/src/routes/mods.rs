@@ -18,6 +18,10 @@ pub struct CatalogQuery {
     q: String,
     #[serde(default = "yes")]
     compatible_only: bool,
+    #[serde(default)]
+    offset: usize,
+    #[serde(default)]
+    sort: Option<String>,
 }
 
 fn yes() -> bool {
@@ -38,23 +42,59 @@ pub struct AddRequest {
     expected_revision: u64,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevisionRequest {
+    expected_revision: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRequest {
+    release_id: i64,
+    expected_revision: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateAllRequest {
+    entries: Vec<gameserver::mods::UpdateChoice>,
+    expected_revision: u64,
+}
+
 pub async fn catalog(
     State(state): State<AppState>,
     Query(input): Query<CatalogQuery>,
 ) -> Result<Json<Value>, AppError> {
-    if input.q.len() > 150 {
+    if input.q.len() > 150 || input.offset > 100_000 {
         return Err(AppError::BadRequest(
             crate::error::ErrorCode::BadRequest,
             "search too long".into(),
         ));
     }
-    let (version_supported, items) = state
+    let sort = match input.sort.as_deref() {
+        None | Some("recent") => downloader::mods::CatalogSort::RecentlyUpdated,
+        Some("downloads") => downloader::mods::CatalogSort::MostDownloaded,
+        _ => {
+            return Err(AppError::BadRequest(
+                crate::error::ErrorCode::BadRequest,
+                "invalid catalog sort".into(),
+            ));
+        }
+    };
+    let page = state
         .services
         .mods
-        .catalog(&input.game_version, &input.q, input.compatible_only)
+        .catalog(
+            &input.game_version,
+            &input.q,
+            input.compatible_only,
+            sort,
+            input.offset,
+        )
         .await?;
     Ok(Json(
-        json!({"versionSupported": version_supported, "items": items}),
+        json!({"versionSupported": page.version_supported, "items": page.items, "nextOffset": page.next_offset}),
     ))
 }
 
@@ -75,6 +115,85 @@ pub async fn list(
     Ok(Json(state.services.mods.list(&version).await?))
 }
 
+pub async fn thumbnail(
+    State(state): State<AppState>,
+    Path((version, mod_id)): Path<(String, String)>,
+) -> Result<Response, AppError> {
+    let (bytes, media_type) = state
+        .services
+        .mods
+        .thumbnail(&version, &mod_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("mod thumbnail not found".into()))?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, media_type),
+            (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (axum::http::header::CACHE_CONTROL, "private, no-store"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+pub async fn check(
+    State(state): State<AppState>,
+    Path(version): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    let (manifest, check_unavailable) = state.services.mods.check(&version).await?;
+    Ok(Json(
+        json!({"schemaVersion": manifest.schema_version, "gameVersion": manifest.game_version,
+        "revision": manifest.revision, "mods": manifest.mods, "check": manifest.check,
+        "checkUnavailable": check_unavailable}),
+    ))
+}
+
+pub async fn remove(
+    State(state): State<AppState>,
+    Path((version, mod_id)): Path<(String, String)>,
+    Json(input): Json<RevisionRequest>,
+) -> Result<Json<gameserver::mods::Manifest>, AppError> {
+    Ok(Json(
+        state
+            .services
+            .mods
+            .remove(&version, &mod_id, input.expected_revision)
+            .await?,
+    ))
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    Path((version, mod_id)): Path<(String, String)>,
+    Json(input): Json<UpdateRequest>,
+) -> Result<Response, AppError> {
+    let job = state
+        .services
+        .mods
+        .start_update(
+            version,
+            vec![gameserver::mods::UpdateChoice {
+                mod_id,
+                release_id: input.release_id,
+            }],
+            input.expected_revision,
+        )
+        .await?;
+    Ok((StatusCode::ACCEPTED, Json(job)).into_response())
+}
+
+pub async fn update_all(
+    State(state): State<AppState>,
+    Path(version): Path<String>,
+    Json(input): Json<UpdateAllRequest>,
+) -> Result<Response, AppError> {
+    let job = state
+        .services
+        .mods
+        .start_update(version, input.entries, input.expected_revision)
+        .await?;
+    Ok((StatusCode::ACCEPTED, Json(job)).into_response())
+}
 pub async fn add(
     State(state): State<AppState>,
     Path(version): Path<String>,

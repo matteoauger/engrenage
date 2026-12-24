@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use futures_util::StreamExt;
+use futures_util::{StreamExt, stream};
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -15,7 +15,11 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::RwLock;
 
 const MAX_JSON: usize = 4 * 1024 * 1024;
+const MAX_CATALOG_JSON: usize = 12 * 1024 * 1024;
 const MAX_ARCHIVE: u64 = 64 * 1024 * 1024;
+const MAX_THUMBNAIL: usize = 512 * 1024;
+const CATALOG_PAGE_SIZE: usize = 16;
+const CATALOG_CACHE_TTL: Duration = Duration::from_secs(120);
 
 #[derive(Debug, thiserror::Error)]
 pub enum ModDbError {
@@ -48,6 +52,8 @@ struct SearchMod {
     modid: i64,
     name: String,
     #[serde(default)]
+    downloads: u64,
+    #[serde(default)]
     summary: String,
     #[serde(default)]
     logo: Option<String>,
@@ -55,9 +61,59 @@ struct SearchMod {
     side: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogSort {
+    RecentlyUpdated,
+    MostDownloaded,
+}
+
+impl CatalogSort {
+    fn orderby(self) -> &'static str {
+        match self {
+            Self::RecentlyUpdated => "lastreleased",
+            Self::MostDownloaded => "downloads",
+        }
+    }
+}
+
+pub struct CatalogPage {
+    pub version_supported: bool,
+    pub items: Vec<CatalogItem>,
+    pub next_offset: Option<usize>,
+}
+
+fn rank_search_results(items: &mut [SearchMod], query: &str) {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return;
+    }
+    let rank = |item: &SearchMod| {
+        let name = item.name.to_lowercase();
+        if name == query {
+            0
+        } else if name.starts_with(&query) {
+            1
+        } else if name.contains(&query) {
+            2
+        } else if item.summary.to_lowercase().contains(&query) {
+            3
+        } else {
+            4
+        }
+    };
+    items.sort_by(|left, right| {
+        rank(left)
+            .cmp(&rank(right))
+            .then_with(|| right.downloads.cmp(&left.downloads))
+            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+    });
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct DetailMod {
     modid: i64,
+    #[serde(default)]
+    assetid: Option<i64>,
     name: String,
     #[serde(default)]
     text: String,
@@ -80,7 +136,7 @@ struct ReleaseDto {
     tags: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Release {
     pub release_id: i64,
@@ -88,7 +144,7 @@ pub struct Release {
     pub version: String,
     pub file_name: String,
     pub compatible_game_versions: Vec<String>,
-    #[serde(skip_serializing)]
+    #[serde(skip)]
     pub download_url: String,
 }
 
@@ -96,6 +152,7 @@ pub struct Release {
 #[serde(rename_all = "camelCase")]
 pub struct ModDetail {
     pub mod_db_id: i64,
+    pub asset_id: Option<i64>,
     pub name: String,
     pub description: String,
     pub side: String,
@@ -114,14 +171,35 @@ pub struct CatalogItem {
     pub selected_release: Option<Release>,
 }
 
+pub struct Thumbnail {
+    pub bytes: Vec<u8>,
+    pub extension: &'static str,
+}
+
+fn image_extension(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("jpg")
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        Some("webp")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else {
+        None
+    }
+}
+
 #[derive(Clone)]
 pub struct ModDb {
     client: Client,
     base: Url,
     tags: Arc<RwLock<TagCache>>,
+    listings: Arc<RwLock<ListingCache>>,
 }
 
 type TagCache = Option<(Instant, HashMap<String, i64>)>;
+type ListingCache = HashMap<String, (Instant, Arc<Vec<SearchMod>>)>;
 
 fn permitted(url: &Url, base: &Url) -> bool {
     if url.username() != "" || url.password().is_some() {
@@ -141,6 +219,59 @@ fn permitted(url: &Url, base: &Url) -> bool {
 }
 
 impl ModDb {
+    pub async fn thumbnail(&self, image_url: &str) -> Result<Thumbnail, ModDbError> {
+        let url = Url::parse(image_url).map_err(|error| ModDbError::Invalid(error.to_string()))?;
+        if !permitted(&url, &self.base) {
+            return Err(ModDbError::Invalid("untrusted image origin".into()));
+        }
+        let mut response = self
+            .client
+            .get(url)
+            .send()
+            .await
+            .map_err(|error| ModDbError::Unavailable(error.to_string()))?
+            .error_for_status()
+            .map_err(|error| ModDbError::Unavailable(error.to_string()))?;
+        if response
+            .content_length()
+            .is_some_and(|size| size > MAX_THUMBNAIL as u64)
+        {
+            return Err(ModDbError::Invalid("image too large".into()));
+        }
+        let media_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.split(';').next().unwrap_or("").trim().to_owned());
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| ModDbError::Unavailable(error.to_string()))?
+        {
+            if bytes.len() + chunk.len() > MAX_THUMBNAIL {
+                return Err(ModDbError::Invalid("image too large".into()));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let extension = image_extension(&bytes)
+            .ok_or_else(|| ModDbError::Invalid("unsupported image format".into()))?;
+        let expected_type = match extension {
+            "png" => "image/png",
+            "jpg" => "image/jpeg",
+            "webp" => "image/webp",
+            "gif" => "image/gif",
+            _ => return Err(ModDbError::Invalid("unsupported image format".into())),
+        };
+        if media_type
+            .as_deref()
+            .is_some_and(|kind| kind != expected_type && kind != "application/octet-stream")
+        {
+            return Err(ModDbError::Invalid("image content type mismatch".into()));
+        }
+        Ok(Thumbnail { bytes, extension })
+    }
+
     pub fn new(base: &str) -> Result<Self, ModDbError> {
         let mut base = Url::parse(base).map_err(|e| ModDbError::Invalid(e.to_string()))?;
         if !base.path().ends_with('/') {
@@ -166,10 +297,16 @@ impl ModDb {
             client,
             base,
             tags: Arc::new(RwLock::new(None)),
+            listings: Arc::new(RwLock::new(HashMap::new())),
         })
     }
 
     async fn get(&self, url: Url) -> Result<Envelope, ModDbError> {
+        let max_bytes = if url.path().ends_with("/mods") {
+            MAX_CATALOG_JSON
+        } else {
+            MAX_JSON
+        };
         let mut response = self
             .client
             .get(url)
@@ -184,7 +321,7 @@ impl ModDb {
             .await
             .map_err(|e| ModDbError::Unavailable(e.to_string()))?
         {
-            if bytes.len() + chunk.len() > MAX_JSON {
+            if bytes.len() + chunk.len() > max_bytes {
                 return Err(ModDbError::Invalid("catalog response too large".into()));
             }
             bytes.extend_from_slice(&chunk);
@@ -237,6 +374,7 @@ impl ModDb {
         }
         Ok(ModDetail {
             mod_db_id: id,
+            asset_id: mod_.assetid.filter(|asset_id| *asset_id > 0),
             name: mod_.name,
             description: strip_html(&mod_.text),
             side: mod_.side,
@@ -260,15 +398,68 @@ impl ModDb {
         })
     }
 
+    /// V2 provides retraction evidence missing from the V1 detail response.
+    /// Never request `ignore-retraction`: a withdrawn release is not eligible.
+    pub async fn retracted(&self, mod_id: i64, release_id: i64) -> Result<bool, ModDbError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Retraction {
+            #[serde(alias = "retraction_reason")]
+            retraction_reason: Option<String>,
+        }
+        let url = self
+            .base
+            .join(&format!("v2/mods/{mod_id}/releases/{release_id}"))
+            .map_err(|error| ModDbError::Invalid(error.to_string()))?;
+        let response = self
+            .client
+            .get(url)
+            .send()
+            .await
+            .map_err(|error| ModDbError::Unavailable(error.to_string()))?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(true);
+        }
+        let mut response = response
+            .error_for_status()
+            .map_err(|error| ModDbError::Unavailable(error.to_string()))?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| ModDbError::Unavailable(error.to_string()))?
+        {
+            if bytes.len() + chunk.len() > MAX_JSON {
+                return Err(ModDbError::Invalid("retraction response too large".into()));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let value: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|error| ModDbError::Invalid(error.to_string()))?;
+        if value.get("retractionReason").is_none() && value.get("retraction_reason").is_none() {
+            return Err(ModDbError::Invalid("missing retraction evidence".into()));
+        }
+        let status: Retraction = serde_json::from_value(value)
+            .map_err(|error| ModDbError::Invalid(error.to_string()))?;
+        Ok(status.retraction_reason.is_some())
+    }
+
     pub async fn search(
         &self,
         version: &str,
         query: &str,
         compatible_only: bool,
-    ) -> Result<(bool, Vec<CatalogItem>), ModDbError> {
-        let Some(tag) = self.tag(version).await? else {
-            return Ok((false, Vec::new()));
-        };
+        sort: CatalogSort,
+        offset: usize,
+    ) -> Result<CatalogPage, ModDbError> {
+        let tag = self.tag(version).await?;
+        if tag.is_none() && compatible_only {
+            return Ok(CatalogPage {
+                version_supported: false,
+                items: Vec::new(),
+                next_offset: None,
+            });
+        }
         let mut url = self
             .base
             .join("mods")
@@ -276,19 +467,60 @@ impl ModDb {
         {
             let mut params = url.query_pairs_mut();
             params.append_pair("text", query);
-            params.append_pair("orderby", "lastreleased");
-            if compatible_only {
+            params.append_pair(
+                "orderby",
+                if query.trim().is_empty() {
+                    sort.orderby()
+                } else {
+                    "lastreleased"
+                },
+            );
+            if let Some(tag) = tag.filter(|_| compatible_only) {
                 params.append_pair("gv", &tag.to_string());
             }
         }
-        let listing = self.get(url).await?;
-        // Bound concurrency and response size even if upstream does not paginate.
-        let results = futures_util::future::join_all(listing.mods.into_iter().take(24).map(
+        let cache_key = url.as_str().to_owned();
+        let cached = self
+            .listings
+            .read()
+            .await
+            .get(&cache_key)
+            .and_then(|(at, mods)| (at.elapsed() < CATALOG_CACHE_TTL).then(|| Arc::clone(mods)));
+        let listing = if let Some(mods) = cached {
+            mods
+        } else {
+            let mut mods = self.get(url).await?.mods;
+            // Rank the whole search response: title matches can be deep in
+            // ModDB's last-released order. Browsing retains upstream ordering.
+            if !query.trim().is_empty() {
+                rank_search_results(&mut mods, query);
+            }
+            let mods = Arc::new(mods);
+            let mut cache = self.listings.write().await;
+            cache.retain(|_, (at, _)| at.elapsed() < CATALOG_CACHE_TTL);
+            if cache.len() >= 8 {
+                cache.clear();
+            }
+            cache.insert(cache_key, (Instant::now(), Arc::clone(&mods)));
+            mods
+        };
+        let candidates: Vec<_> = listing
+            .iter()
+            .filter(|item| !is_client_only(&item.side))
+            .skip(offset)
+            .take(CATALOG_PAGE_SIZE + 1)
+            .cloned()
+            .collect();
+        let next_offset =
+            (candidates.len() > CATALOG_PAGE_SIZE).then_some(offset + CATALOG_PAGE_SIZE);
+        let results = stream::iter(candidates.into_iter().take(CATALOG_PAGE_SIZE).map(
             |item| async move {
                 let detail = self.detail(item.modid).await?;
                 Ok::<_, ModDbError>((item, detail))
             },
         ))
+        .buffered(4)
+        .collect::<Vec<_>>()
         .await;
         let mut items = Vec::new();
         for result in results {
@@ -311,7 +543,11 @@ impl ModDb {
                 selected_release,
             });
         }
-        Ok((true, items))
+        Ok(CatalogPage {
+            version_supported: tag.is_some(),
+            items,
+            next_offset,
+        })
     }
 
     pub async fn download(
@@ -423,7 +659,7 @@ mod tests {
     use super::*;
 
     fn response() -> &'static str {
-        r#"{"statuscode":"200","mod":{"modid":12,"name":"Fixture","text":"<p>Safe &amp; sound</p>","side":"both","releases":[{"releaseid":44,"mainfile":"https://mods.vintagestory.at/download/7/Fixture.zip","filename":"Fixture.zip","modidstr":"fixture","modversion":"1.0.0","tags":["1.22.7"]}]}}"#
+        r#"{"statuscode":"200","mod":{"modid":12,"assetid":68592,"name":"Fixture","text":"<p>Safe &amp; sound</p>","side":"both","releases":[{"releaseid":44,"mainfile":"https://mods.vintagestory.at/download/7/Fixture.zip","filename":"Fixture.zip","modidstr":"fixture","modversion":"1.0.0","tags":["1.22.7"]}]}}"#
     }
 
     #[test]
@@ -432,6 +668,7 @@ mod tests {
         let dto = body.r#mod.expect("detail exists");
         let release = &dto.releases[0];
         assert_eq!(dto.modid, 12);
+        assert_eq!(dto.assetid, Some(68592));
         assert_eq!(release.modidstr, "fixture");
         assert_eq!(release.tags, ["1.22.7"]);
         assert_eq!(strip_html(&dto.text), "Safe & sound");
@@ -492,5 +729,45 @@ mod tests {
         assert!(is_client_only(" CLIENT "));
         assert!(!is_client_only("both"));
         assert!(!is_client_only("server"));
+    }
+
+    #[test]
+    fn search_ranks_prefix_matches_before_recent_description_matches() {
+        let item = |name: &str, downloads, summary: &str| SearchMod {
+            modid: 1,
+            name: name.into(),
+            downloads,
+            summary: summary.into(),
+            logo: None,
+            side: "both".into(),
+        };
+        let mut items = vec![
+            item("New release", 999, "Better world"),
+            item("EvenBetter", 999, ""),
+            item("Better Bags", 10, ""),
+            item("BetterRuins", 1_000_000, ""),
+            item("Better", 1, ""),
+        ];
+        rank_search_results(&mut items, "better");
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.name.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Better",
+                "BetterRuins",
+                "Better Bags",
+                "EvenBetter",
+                "New release"
+            ]
+        );
+    }
+
+    #[test]
+    fn image_format_is_detected_by_magic_not_filename() {
+        assert_eq!(image_extension(b"\x89PNG\r\n\x1a\npayload"), Some("png"));
+        assert_eq!(image_extension(b"<svg xmlns='x'/>"), None);
+        assert_eq!(image_extension(b"GIF89apayload"), Some("gif"));
     }
 }

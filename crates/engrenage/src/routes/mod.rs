@@ -72,7 +72,24 @@ pub fn build_router_with_assets(state: AppState, dir: PathBuf) -> Router {
                 .route("/catalog", get(mods_handlers::catalog))
                 .route("/catalog/{id}", get(mods_handlers::detail))
                 .route("/versions/{version}", get(mods_handlers::list))
+                .route("/versions/{version}/check", post(mods_handlers::check))
+                .route(
+                    "/versions/{version}/update-all",
+                    post(mods_handlers::update_all),
+                )
                 .route("/versions/{version}/entries", post(mods_handlers::add))
+                .route(
+                    "/versions/{version}/entries/{mod_id}",
+                    axum::routing::delete(mods_handlers::remove),
+                )
+                .route(
+                    "/versions/{version}/entries/{mod_id}/update",
+                    post(mods_handlers::update),
+                )
+                .route(
+                    "/versions/{version}/entries/{mod_id}/thumbnail",
+                    get(mods_handlers::thumbnail),
+                )
                 .route("/operations/{id}", get(mods_handlers::job)),
         )
         .nest(

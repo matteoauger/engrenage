@@ -18,6 +18,7 @@ impl From<gameserver::mods::ModError> for AppError {
             ModError::AlreadyAdded => {
                 AppError::Conflict(ErrorCode::AlreadyAdded, "mod already added".into())
             }
+            ModError::MissingMod => AppError::NotFound("mod not found".into()),
             ModError::RevisionConflict => AppError::Conflict(
                 ErrorCode::RevisionConflict,
                 "manifest revision changed".into(),
