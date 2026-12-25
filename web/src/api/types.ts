@@ -100,6 +100,13 @@ export interface StagedMod {
     integrityIssue?: 'missing_archive' | 'invalid_archive' | null
 }
 
+export type ModCompatibilityIssue =
+    | { kind: 'client_only' | 'invalid_archive' | 'retracted' | 'withdrawn' }
+    | { kind: 'game_constraint'; minimum: string }
+    | { kind: 'unknown_constraint'; id: string; minimum: string }
+    | { kind: 'missing_dependency'; modId: string }
+    | { kind: 'dependency_version'; modId: string; minimum: string }
+
 export interface ModManifest {
     schemaVersion: number
     gameVersion: string
@@ -119,7 +126,7 @@ export interface ModManifest {
                     | 'needs_attention'
                     | 'unknown'
                 candidate: ModRelease | null
-                issues: string[]
+                issues: ModCompatibilityIssue[]
             }
         >
     } | null

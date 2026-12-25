@@ -14,7 +14,7 @@ impl ModManager {
             return Err(ModError::RevisionConflict);
         }
         if choices.is_empty() || choices.len() > current.mods.len() {
-            return Err(ModError::InvalidArchive("invalid update selection".into()));
+            return Err(ModError::InvalidSelection);
         }
         let mut unique = HashSet::new();
         for choice in &choices {
@@ -24,40 +24,24 @@ impl ModManager {
                         && entry.release_id != choice.release_id
                 })
             {
-                return Err(ModError::InvalidArchive("invalid update selection".into()));
+                return Err(ModError::InvalidSelection);
             }
         }
-        let id = format!(
-            "mod-{}-{}",
-            std::process::id(),
-            NEXT_JOB.fetch_add(1, Ordering::Relaxed)
-        );
-        let job = ModJob {
-            id: id.clone(),
-            game_version: version.clone(),
-            state: "queued",
-            bytes: 0,
-            error: None,
-        };
-        self.jobs.lock().await.insert(id.clone(), job.clone());
+        let job = self.enqueue(&version).await;
+        let id = job.id.clone();
         let service = self.clone();
         tokio::spawn(async move {
-            service.set_job(&id, "running", None).await;
+            service.set_job(&id, ModJobState::Running, None).await;
             match service
                 .update_batch(&version, choices, expected_revision, &id)
                 .await
             {
-                Ok(()) => service.set_job(&id, "done", None).await,
+                Ok(()) => service.set_job(&id, ModJobState::Done, None).await,
                 Err(error) => {
                     tracing::warn!(version, job = %id, %error, "mod update failed");
-                    let code = match error {
-                        ModError::RevisionConflict => "revision_conflict",
-                        ModError::NoCompatibleRelease => "no_compatible_release",
-                        ModError::InvalidArchive(_) => "invalid_archive",
-                        ModError::Remote(_) | ModError::Download(_) => "download_failed",
-                        _ => "internal",
-                    };
-                    service.set_job(&id, "failed", Some(code.to_owned())).await;
+                    service
+                        .set_job(&id, ModJobState::Failed, Some(error.job_code().to_owned()))
+                        .await;
                 }
             }
         });
@@ -91,93 +75,49 @@ impl ModManager {
                     .iter()
                     .find(|entry| entry.mod_id.eq_ignore_ascii_case(&choice.mod_id))
                     .ok_or(ModError::MissingMod)?;
-                let detail = self.remote.detail(old.mod_db_id).await?;
-                let release = detail
-                    .releases
-                    .iter()
-                    .find(|release| {
-                        release.release_id == choice.release_id
-                            && release.mod_id.eq_ignore_ascii_case(&old.mod_id)
-                            && release
-                                .compatible_game_versions
-                                .iter()
-                                .any(|tag| tag == version)
-                    })
-                    .ok_or(ModError::NoCompatibleRelease)?;
-                if detail.side.eq_ignore_ascii_case("client")
-                    || self
-                        .remote
-                        .retracted(old.mod_db_id, release.release_id)
-                        .await?
-                {
-                    return Err(ModError::NoCompatibleRelease);
-                }
-                validate_file_name(&release.file_name)?;
                 let archive = root.join(format!(".{job_id}-{index}.zip"));
                 temporary.push(archive.clone());
-                let (size, sha) = self
-                    .remote
-                    .download(release, &archive, |_| {})
+                let service = self.clone();
+                let id = job_id.to_owned();
+                let completed = self
+                    .jobs
+                    .lock()
                     .await
-                    .map_err(|error| ModError::Download(error.to_string()))?;
-                let inspected = {
-                    let archive = archive.clone();
-                    let release = release.clone();
-                    tokio::task::spawn_blocking(move || inspect_archive(&archive, &release))
-                        .await
-                        .map_err(|error| ModError::InvalidArchive(error.to_string()))??
-                };
-                if !inspected.id.eq_ignore_ascii_case(&old.mod_id) {
+                    .get(job_id)
+                    .map_or(0, |job| job.bytes);
+                let (mut replacement, thumbnail) = self
+                    .prepare_release(
+                        version,
+                        old.mod_db_id,
+                        choice.release_id,
+                        &archive,
+                        move |bytes| {
+                            if let Ok(mut jobs) = service.jobs.try_lock()
+                                && let Some(job) = jobs.get_mut(&id)
+                            {
+                                job.bytes = completed + bytes;
+                            }
+                        },
+                    )
+                    .await?;
+                if !replacement.mod_id.eq_ignore_ascii_case(&old.mod_id) {
                     return Err(ModError::InvalidArchive("mod identity changed".into()));
                 }
-                let thumbnail = if let Some(url) = detail.thumbnail.as_deref() {
-                    match tokio::time::timeout(std::time::Duration::from_secs(6), self.remote.thumbnail(url)).await {
-                        Ok(Ok(image)) => Some(image),
-                        Ok(Err(error)) => {
-                            tracing::warn!(%error, mod_id = %old.mod_id, "mod thumbnail unavailable");
-                            None
-                        }
-                        Err(_) => {
-                            tracing::warn!(mod_id = %old.mod_id, "mod thumbnail timed out");
-                            None
-                        }
+                if let Some(image) = thumbnail {
+                    if let Some(name) = &replacement.thumbnail_file_name {
+                        images.insert(name.clone(), image.bytes);
                     }
                 } else {
-                    None
-                };
-                let thumbnail_file_name = if let Some(image) = thumbnail {
-                    let name = format!("{}.{}", old.mod_id.to_ascii_lowercase(), image.extension);
-                    images.insert(name.clone(), image.bytes);
-                    Some(name)
-                } else {
-                    old.thumbnail_file_name.clone()
-                };
-                let replacement = ModEntry {
-                    mod_id: inspected.id,
-                    name: detail.name,
-                    source: "moddb".into(),
-                    mod_db_id: old.mod_db_id,
-                    release_id: release.release_id,
-                    version: release.version.clone(),
-                    file_name: release.file_name.clone(),
-                    sha256: sha,
-                    size_bytes: size,
-                    side: inspected.side,
-                    dependencies: inspected.dependencies,
-                    compatible_game_versions: release.compatible_game_versions.clone(),
-                    thumbnail_file_name,
-                    integrity_issue: None,
-                };
+                    replacement.thumbnail_file_name = old.thumbnail_file_name.clone();
+                }
+                let file_name = replacement.file_name.clone();
                 let slot = next
                     .mods
                     .iter_mut()
                     .find(|entry| entry.mod_id.eq_ignore_ascii_case(&choice.mod_id))
                     .ok_or(ModError::MissingMod)?;
                 *slot = replacement;
-                additions.insert(release.file_name.clone(), archive);
-                if let Some(job) = self.jobs.lock().await.get_mut(job_id) {
-                    job.bytes += size;
-                }
+                additions.insert(file_name, archive);
             }
             next.check = None;
             let lock = self.lock(version).await;

@@ -556,6 +556,8 @@ impl ModDb {
         path: &Path,
         progress: impl Fn(u64) + Send,
     ) -> Result<(u64, String), ModDbError> {
+        // Unlike server tarballs, ModDB archives require a hard stream limit
+        // and must use the origin-restricted client (including redirects).
         let url =
             Url::parse(&release.download_url).map_err(|e| ModDbError::Invalid(e.to_string()))?;
         if !permitted(&url, &self.base) {

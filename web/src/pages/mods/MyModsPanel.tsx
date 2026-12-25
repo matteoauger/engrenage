@@ -3,7 +3,11 @@ import { useTranslation } from 'react-i18next'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBoxOpen, faPuzzlePiece } from '@fortawesome/free-solid-svg-icons'
 
-import type { ModManifest, StagedMod } from '../../api/types'
+import type {
+    ModCompatibilityIssue,
+    ModManifest,
+    StagedMod,
+} from '../../api/types'
 import { endpoints } from '../../api/endpoints'
 import { Button } from '../../components/ui/Button'
 import { Title } from '../../components/ui/Title'
@@ -274,23 +278,9 @@ function ModRow({
                             {t(`mods.issues.${mod.integrityIssue}`)}
                         </p>
                     )}
-                    {evidence?.issues.map((issue) => (
-                        <p key={issue} className="text-xs text-warning">
-                            {issue.startsWith('missing_dependency:')
-                                ? t('mods.missingDependency', {
-                                      mod: issue.split(':')[1],
-                                  })
-                                : issue.startsWith('dependency_version:')
-                                  ? t('mods.dependencyVersion', {
-                                        mod: issue.split(':')[1],
-                                    })
-                                  : issue.startsWith('game_constraint:')
-                                    ? t('mods.gameConstraint', {
-                                          minimum: issue.split(':')[1],
-                                      })
-                                    : issue.startsWith('unknown_constraint:')
-                                      ? t('mods.unknownConstraint')
-                                      : t(`mods.issues.${issue}`)}
+                    {evidence?.issues.map((issue, index) => (
+                        <p key={index} className="text-xs text-warning">
+                            {formatIssue(issue, t)}
                         </p>
                     ))}
                 </div>
@@ -325,4 +315,22 @@ function ModRow({
             </div>
         </li>
     )
+}
+
+function formatIssue(
+    issue: ModCompatibilityIssue,
+    t: ReturnType<typeof useTranslation>['t']
+) {
+    switch (issue.kind) {
+        case 'missing_dependency':
+            return t('mods.missingDependency', { mod: issue.modId })
+        case 'dependency_version':
+            return t('mods.dependencyVersion', { mod: issue.modId })
+        case 'game_constraint':
+            return t('mods.gameConstraint', { minimum: issue.minimum })
+        case 'unknown_constraint':
+            return t('mods.unknownConstraint')
+        default:
+            return t(`mods.issues.${issue.kind}`)
+    }
 }

@@ -1,202 +1,72 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-    useInfiniteQuery,
-    useQuery,
-    useQueryClient,
-} from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
+import { useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faPuzzlePiece } from '@fortawesome/free-solid-svg-icons'
 
 import { apiDelete, apiGet, apiPost } from '../api/client'
 import { endpoints } from '../api/endpoints'
-import type {
-    AssignedVersionResponse,
-    ModCatalogResponse,
-    ModDetail,
-    ModManifest,
-    ModOperation,
-    StagedMod,
-    VersionsResponse,
-} from '../api/types'
+import type { ModManifest, ModOperation } from '../api/types'
 import { Page } from '../components/layout/Page'
 import { PageStack } from '../components/layout/PageStack'
 import { Alert } from '../components/ui/Alert'
 import { Button } from '../components/ui/Button'
-import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Panel } from '../components/ui/Panel'
-import { SelectField } from '../components/ui/form/SelectField'
-import { TextField } from '../components/ui/form/TextField'
 import { cn } from '../lib/cn'
 import { useToast } from '../components/toast'
 import { MyModsPanel } from './mods/MyModsPanel'
-import { ModDetailsDialog } from './mods/ModDetailsDialog'
+import { ExplorePanel } from './mods/ExplorePanel'
 import { ModsVersionSelect } from './mods/ModsVersionSelect'
+import { ModsConfirmation } from './mods/ModsConfirmation'
+import type { PendingConfirmation } from './mods/ModsConfirmation'
+import { useModCatalog } from './mods/useModCatalog'
+import { useModOperation } from './mods/useModOperation'
+import { useModVersion } from './mods/useModVersion'
 
 const TABS = ['my-mods', 'explore'] as const
 type Tab = (typeof TABS)[number]
-type CatalogSort = 'recent' | 'downloads'
-function uniqueCatalogItems(pages: ModCatalogResponse[] | undefined) {
-    const seen = new Set<number>()
-    return (
-        pages?.flatMap((page) =>
-            page.items.filter((item) => {
-                if (seen.has(item.modDbId)) return false
-                seen.add(item.modDbId)
-                return true
-            })
-        ) ?? []
-    )
-}
-type PendingConfirmation =
-    | { kind: 'remove'; modId: string; dependents: string[] }
-    | {
-          kind: 'update-all'
-          entries: { modId: string; releaseId: number }[]
-      }
-
 export function ModsPage() {
     const { t } = useTranslation()
-    const [params, setParams] = useSearchParams()
+    const {
+        assignedQuery,
+        versionsQuery,
+        installedVersions,
+        version,
+        params,
+        setParams,
+        selectVersion,
+    } = useModVersion()
     const queryClient = useQueryClient()
     const { push } = useToast()
-    const notifiedJob = useRef<string | null>(null)
-    const [search, setSearch] = useState('')
-    const [submittedSearch, setSubmittedSearch] = useState('')
-    const [searchSubmission, setSearchSubmission] = useState(0)
-    const [compatibleOnly, setCompatibleOnly] = useState(true)
-    const [catalogSort, setCatalogSort] = useState<CatalogSort>('recent')
-    const [tab, setTab] = useState<Tab>(
-        params.get('tab') === 'explore' ? 'explore' : 'my-mods'
-    )
-    const [selected, setSelected] = useState<number | null>(null)
-    const [operation, setOperation] = useState<ModOperation | null>(null)
-    const [operationKind, setOperationKind] = useState<'add' | 'update'>('add')
+    const tab: Tab = params.get('tab') === 'explore' ? 'explore' : 'my-mods'
+    const catalog = useModCatalog(version, tab === 'explore')
+    const { setSelected } = catalog
+    const {
+        currentOperation,
+        operationKind,
+        operationBytes,
+        startOperation,
+        clearOperation,
+    } = useModOperation()
     const [requestError, setRequestError] = useState(false)
     const [checking, setChecking] = useState(false)
+    const submittingRef = useRef(false)
+    const [submitting, setSubmitting] = useState(false)
     const [confirmation, setConfirmation] =
         useState<PendingConfirmation | null>(null)
-
-    const assignedQuery = useQuery({
-        queryKey: ['mods-assigned-version'],
-        queryFn: () =>
-            apiGet<AssignedVersionResponse>(endpoints.server.assignedVersion),
-    })
-    const versionsQuery = useQuery({
-        queryKey: ['versions'],
-        queryFn: () => apiGet<VersionsResponse>(endpoints.versions.list),
-    })
-    const installedVersions = useMemo(
-        () =>
-            (versionsQuery.data?.versions ?? []).filter(
-                (row) => row.install?.folderPresent
-            ),
-        [versionsQuery.data]
-    )
-    const requestedVersion = params.get('version')
-    const version = installedVersions.some(
-        (row) => row.name === requestedVersion
-    )
-        ? requestedVersion!
-        : installedVersions.some(
-                (row) => row.name === assignedQuery.data?.version
-            )
-          ? assignedQuery.data!.version!
-          : (installedVersions[0]?.name ?? '')
-
-    useEffect(() => {
-        if (version && params.get('version') !== version) {
-            setParams(
-                (current) => {
-                    const next = new URLSearchParams(current)
-                    next.set('version', version)
-                    return next
-                },
-                { replace: true }
-            )
-        }
-    }, [version, params, setParams])
 
     const manifestQuery = useQuery({
         queryKey: ['mods', 'manifest', version],
         queryFn: () => apiGet<ModManifest>(endpoints.mods.version(version)),
         enabled: !!version,
     })
-    const catalogQuery = useInfiniteQuery({
-        queryKey: [
-            'mods',
-            'catalog',
-            version,
-            submittedSearch,
-            compatibleOnly,
-            submittedSearch ? 'relevance' : catalogSort,
-            searchSubmission,
-        ],
-        initialPageParam: 0,
-        queryFn: ({ pageParam }) =>
-            apiGet<ModCatalogResponse>(
-                endpoints.mods.catalog(
-                    version,
-                    submittedSearch,
-                    compatibleOnly,
-                    submittedSearch ? 'recent' : catalogSort,
-                    pageParam
-                )
-            ),
-        getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
-        enabled: !!version && tab === 'explore',
-        // Avoid replaying every loaded page on tab switches or window focus.
-        // A new search submission, version, filter, or sort gets a fresh key.
-        staleTime: Infinity,
-    })
-    const detailQuery = useQuery({
-        queryKey: ['mods', 'detail', version, selected],
-        queryFn: () =>
-            apiGet<ModDetail>(endpoints.mods.detail(selected!, version)),
-        enabled: !!version && selected !== null && tab === 'explore',
-    })
-    const operationQuery = useQuery({
-        queryKey: ['mods', 'operation', operation?.id],
-        queryFn: () =>
-            apiGet<ModOperation>(endpoints.mods.operation(operation!.id)),
-        enabled:
-            !!operation &&
-            (operation.state === 'queued' || operation.state === 'running'),
-        refetchInterval: (query) => {
-            const state = query.state.data?.state
-            return state === 'queued' || state === 'running' ? 1000 : false
-        },
-    })
-    const currentOperation = operationQuery.data ?? operation
-
-    useEffect(() => {
-        const finished = currentOperation
-        if (finished?.state !== 'done' && finished?.state !== 'failed') return
-        if (notifiedJob.current !== finished.id && operationKind === 'add') {
-            notifiedJob.current = finished.id
-            push({
-                variant: finished.state === 'done' ? 'success' : 'error',
-                title: t(
-                    finished.state === 'done'
-                        ? 'mods.added'
-                        : 'mods.actionFailed'
-                ),
-                ...(finished.state === 'failed' && {
-                    detail: t(
-                        `mods.operationErrors.${finished.error ?? 'unknown'}`
-                    ),
-                }),
-            })
-        }
-        if (finished.state === 'done') {
-            void queryClient.invalidateQueries({
-                queryKey: ['mods', 'manifest', finished.gameVersion],
-            })
-        }
-    }, [currentOperation, operationKind, push, queryClient, t])
+    const isJobRunning =
+        currentOperation?.state === 'queued' ||
+        currentOperation?.state === 'running'
+    const busy = submitting || isJobRunning
 
     async function add(modDbId: number, releaseId: number) {
+        if (submittingRef.current || isJobRunning) return
+        submittingRef.current = true
+        setSubmitting(true)
         setRequestError(false)
         try {
             const result = await apiPost<ModOperation>(
@@ -207,12 +77,14 @@ export function ModsPage() {
                     expectedRevision: manifestQuery.data?.revision ?? 0,
                 }
             )
-            setOperationKind('add')
-            setOperation(result)
+            startOperation(result, 'add')
         } catch {
             setRequestError(true)
             push({ variant: 'error', title: t('mods.actionFailed') })
             await manifestQuery.refetch()
+        } finally {
+            submittingRef.current = false
+            setSubmitting(false)
         }
     }
 
@@ -252,8 +124,11 @@ export function ModsPage() {
     }
 
     async function performRemoval(modId: string) {
+        if (submittingRef.current || isJobRunning) return
         const current = manifestQuery.data
         if (!current) return
+        submittingRef.current = true
+        setSubmitting(true)
         setRequestError(false)
         try {
             const result = await apiDelete<ModManifest>(
@@ -264,6 +139,9 @@ export function ModsPage() {
         } catch {
             setRequestError(true)
             await manifestQuery.refetch()
+        } finally {
+            submittingRef.current = false
+            setSubmitting(false)
         }
     }
 
@@ -273,10 +151,13 @@ export function ModsPage() {
     ) {
         const current = manifestQuery.data
         if (!current || entries.length === 0) return
+        if (submittingRef.current || isJobRunning) return
         if (entries.length > 1 && !confirmed) {
             setConfirmation({ kind: 'update-all', entries })
             return
         }
+        submittingRef.current = true
+        setSubmitting(true)
         setRequestError(false)
         try {
             const result =
@@ -295,11 +176,13 @@ export function ModsPage() {
                               expectedRevision: current.revision,
                           }
                       )
-            setOperationKind('update')
-            setOperation(result)
+            startOperation(result, 'update')
         } catch {
             setRequestError(true)
             await manifestQuery.refetch()
+        } finally {
+            submittingRef.current = false
+            setSubmitting(false)
         }
     }
 
@@ -309,23 +192,18 @@ export function ModsPage() {
             currentOperation?.state === 'done' ||
             currentOperation?.state === 'failed'
         ) {
-            setOperation(null)
+            clearOperation()
         }
-        setParams((current) => {
-            const next = new URLSearchParams(current)
-            next.set('version', nextVersion)
-            return next
-        })
+        selectVersion(nextVersion)
     }
 
     function changeTab(next: Tab) {
-        setTab(next)
         setSelected(null)
         if (
             currentOperation?.state === 'done' ||
             currentOperation?.state === 'failed'
         ) {
-            setOperation(null)
+            clearOperation()
         }
         setRequestError(false)
         setParams(
@@ -342,18 +220,6 @@ export function ModsPage() {
     const hasVersion = !!version
     const completed = currentOperation?.state === 'done'
     const failed = currentOperation?.state === 'failed'
-    const confirmationTitle =
-        confirmation?.kind === 'remove'
-            ? t('mods.remove')
-            : t('mods.updateAll', { count: confirmation?.entries.length ?? 0 })
-    const confirmationBody =
-        confirmation?.kind === 'remove'
-            ? t('mods.confirmDependentRemoval', {
-                  names: confirmation.dependents.join(', '),
-              })
-            : t('mods.confirmUpdateAll', {
-                  count: confirmation?.entries.length ?? 0,
-              })
 
     return (
         <Page title={t('mods.title')} subtitle={t('mods.subtitle')}>
@@ -468,7 +334,7 @@ export function ModsPage() {
                                         variant="secondary"
                                         size="sm"
                                         onClick={() => {
-                                            setOperation(null)
+                                            clearOperation()
                                             setRequestError(false)
                                             void manifestQuery.refetch()
                                         }}
@@ -493,9 +359,7 @@ export function ModsPage() {
                                                 : 'mods.updatingProgress',
                                             {
                                                 bytes: formatBytes(
-                                                    operationQuery.data
-                                                        ?.bytes ??
-                                                        currentOperation.bytes
+                                                    operationBytes
                                                 ),
                                             }
                                         )}
@@ -529,11 +393,7 @@ export function ModsPage() {
                                 loading={manifestQuery.isPending}
                                 failed={manifestQuery.isError}
                                 checking={checking}
-                                busy={
-                                    !!currentOperation &&
-                                    (currentOperation.state === 'queued' ||
-                                        currentOperation.state === 'running')
-                                }
+                                busy={busy}
                                 onRetry={() => void manifestQuery.refetch()}
                                 onExplore={() => changeTab('explore')}
                                 onCheck={() => void checkCompatibility()}
@@ -550,347 +410,33 @@ export function ModsPage() {
                                 onRemove={(id) => void removeMod(id)}
                             />
                         ) : (
-                            <Explore
-                                query={search}
-                                onQuery={setSearch}
-                                onSearch={() => {
-                                    setSubmittedSearch(search.trim())
-                                    setSearchSubmission(
-                                        (current) => current + 1
-                                    )
-                                }}
-                                compatibleOnly={compatibleOnly}
-                                onCompatibleOnly={setCompatibleOnly}
-                                sort={catalogSort}
-                                onSort={setCatalogSort}
-                                searching={submittedSearch !== ''}
-                                items={uniqueCatalogItems(
-                                    catalogQuery.data?.pages
-                                )}
-                                supported={
-                                    catalogQuery.data?.pages[0]
-                                        ?.versionSupported ?? true
-                                }
-                                loading={catalogQuery.isPending}
-                                failed={catalogQuery.isError}
-                                hasMore={catalogQuery.hasNextPage}
-                                loadingMore={catalogQuery.isFetchingNextPage}
-                                onLoadMore={() =>
-                                    void catalogQuery.fetchNextPage()
-                                }
-                                alreadyAdded={
-                                    new Set(
-                                        (manifestQuery.data?.mods ?? []).map(
-                                            (mod) => mod.modDbId
-                                        )
-                                    )
-                                }
-                                detail={detailQuery.data}
-                                selectedMod={manifestQuery.data?.mods.find(
-                                    (mod) => mod.modDbId === selected
-                                )}
-                                detailSelected={selected !== null}
+                            <ExplorePanel
+                                catalog={catalog}
+                                staged={manifestQuery.data?.mods ?? []}
                                 gameVersion={version}
-                                detailLoading={detailQuery.isPending}
-                                detailFailed={detailQuery.isError}
-                                onRetryDetail={() => void detailQuery.refetch()}
-                                onSelect={setSelected}
-                                onClose={() => setSelected(null)}
                                 onAdd={add}
                                 onUpdate={(modId, releaseId) =>
                                     void updateMods([{ modId, releaseId }])
                                 }
-                                adding={
-                                    !!currentOperation &&
-                                    (currentOperation.state === 'queued' ||
-                                        currentOperation.state === 'running')
-                                }
+                                adding={busy}
                             />
                         )}
                     </>
                 )}
             </PageStack>
-            <ConfirmDialog
-                open={confirmation !== null}
-                title={confirmationTitle}
-                body={confirmationBody}
-                confirmLabel={
-                    confirmation?.kind === 'remove'
-                        ? t('mods.remove')
-                        : t('mods.updateAll', {
-                              count: confirmation?.entries.length ?? 0,
-                          })
-                }
-                cancelLabel={t('common.cancel')}
-                tone={confirmation?.kind === 'remove' ? 'danger' : 'default'}
+            <ModsConfirmation
+                pending={confirmation}
                 onCancel={() => setConfirmation(null)}
-                onConfirm={() => {
-                    const pending = confirmation
+                onConfirm={(pending) => {
                     setConfirmation(null)
-                    if (pending?.kind === 'remove') {
+                    if (pending.kind === 'remove') {
                         void performRemoval(pending.modId)
-                    } else if (pending?.kind === 'update-all') {
+                    } else {
                         void updateMods(pending.entries, true)
                     }
                 }}
             />
         </Page>
-    )
-}
-
-function Explore({
-    query,
-    onQuery,
-    onSearch,
-    compatibleOnly,
-    onCompatibleOnly,
-    sort,
-    onSort,
-    searching,
-    items,
-    supported,
-    loading,
-    failed,
-    hasMore,
-    loadingMore,
-    onLoadMore,
-    alreadyAdded,
-    detail,
-    selectedMod,
-    detailSelected,
-    gameVersion,
-    detailLoading,
-    detailFailed,
-    onRetryDetail,
-    onSelect,
-    onClose,
-    onAdd,
-    onUpdate,
-    adding,
-}: {
-    query: string
-    onQuery: (value: string) => void
-    onSearch: () => void
-    compatibleOnly: boolean
-    onCompatibleOnly: (value: boolean) => void
-    sort: CatalogSort
-    onSort: (value: CatalogSort) => void
-    searching: boolean
-    items: ModCatalogResponse['items']
-    supported: boolean
-    loading: boolean
-    failed: boolean
-    hasMore: boolean
-    loadingMore: boolean
-    onLoadMore: () => void
-    alreadyAdded: Set<number>
-    detail?: ModDetail
-    selectedMod?: StagedMod
-    detailSelected: boolean
-    gameVersion: string
-    detailLoading: boolean
-    detailFailed: boolean
-    onRetryDetail: () => void
-    onSelect: (id: number) => void
-    onClose: () => void
-    onAdd: (modDbId: number, releaseId: number) => void
-    onUpdate: (modId: string, releaseId: number) => void
-    adding: boolean
-}) {
-    const { t } = useTranslation()
-    return (
-        <div className="space-y-5">
-            <form
-                className="flex max-w-xl items-end gap-2"
-                onSubmit={(event) => {
-                    event.preventDefault()
-                    onSearch()
-                }}
-            >
-                <TextField
-                    type="search"
-                    label={t('mods.searchLabel')}
-                    placeholder={t('mods.searchPlaceholder')}
-                    wrapperClassName="min-w-0 flex-1"
-                    value={query}
-                    onChange={(event) => onQuery(event.target.value)}
-                />
-                <Button type="submit" variant="primary" className="shrink-0">
-                    {t('mods.search')}
-                </Button>
-            </form>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-text-muted">
-                    <input
-                        type="checkbox"
-                        checked={compatibleOnly}
-                        onChange={(event) =>
-                            onCompatibleOnly(event.target.checked)
-                        }
-                        className="size-4 accent-accent"
-                    />
-                    {t('mods.compatibleOnly')}
-                </label>
-                {!searching && (
-                    <SelectField
-                        label={t('mods.sortBy')}
-                        value={sort}
-                        options={[
-                            {
-                                value: 'recent',
-                                label: t('mods.sortRecent'),
-                            },
-                            {
-                                value: 'downloads',
-                                label: t('mods.sortDownloads'),
-                            },
-                        ]}
-                        onChange={(event) =>
-                            onSort(event.target.value as CatalogSort)
-                        }
-                        wrapperClassName="w-full sm:w-56"
-                    />
-                )}
-            </div>
-            {!supported && (
-                <div className="rounded-lg border border-warning/40 bg-warning/5 px-4 py-5 text-sm text-warning">
-                    {t('mods.noVersionTag')}
-                </div>
-            )}
-            {!supported && compatibleOnly ? null : failed &&
-              items.length === 0 ? (
-                <div className="rounded-lg border border-dashed p-8 text-center text-sm text-text-muted">
-                    {t('mods.catalogFailed')}
-                </div>
-            ) : loading ? (
-                <div
-                    role="status"
-                    className="rounded-lg border border-dashed p-8 text-center text-sm text-text-muted"
-                >
-                    {t('mods.searching')}
-                </div>
-            ) : items.length === 0 && !hasMore ? (
-                <div className="rounded-lg border border-dashed p-8 text-center text-sm text-text-muted">
-                    {t('mods.noResults')}
-                </div>
-            ) : items.length === 0 ? (
-                <p className="rounded-lg border border-dashed p-8 text-center text-sm text-text-muted">
-                    {t('mods.moreAvailable')}
-                </p>
-            ) : (
-                <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {items.map((mod) => (
-                        <li
-                            key={mod.modDbId}
-                            className="group flex min-h-40 flex-col rounded-xl border bg-surface p-4 transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-md"
-                        >
-                            <div className="flex items-start gap-3">
-                                {mod.thumbnail ? (
-                                    <img
-                                        src={mod.thumbnail}
-                                        alt=""
-                                        className="size-11 shrink-0 rounded-lg border bg-surface-raised object-cover"
-                                        loading="lazy"
-                                    />
-                                ) : (
-                                    <div className="grid size-11 shrink-0 place-items-center rounded-lg border bg-surface-raised text-text-muted">
-                                        <FontAwesomeIcon
-                                            icon={faPuzzlePiece}
-                                            aria-hidden="true"
-                                        />
-                                    </div>
-                                )}
-                                <div className="min-w-0">
-                                    <Button
-                                        type="button"
-                                        variant="link"
-                                        size="sm"
-                                        className="justify-start px-0 py-0 text-left text-sm font-semibold leading-snug"
-                                        onClick={() => onSelect(mod.modDbId)}
-                                    >
-                                        {mod.name}
-                                    </Button>
-                                    <p className="mt-1 text-xs text-text-muted">
-                                        {mod.selectedRelease
-                                            ? t('mods.releaseVersion', {
-                                                  version:
-                                                      mod.selectedRelease
-                                                          .version,
-                                              })
-                                            : t('mods.noCompatibleRelease')}
-                                    </p>
-                                </div>
-                            </div>
-                            <p className="mt-3 line-clamp-3 flex-1 text-sm leading-relaxed text-text-muted">
-                                {mod.summary || t('mods.noSummary')}
-                            </p>
-                            <div className="mt-4 flex items-center justify-between gap-3 border-t pt-3">
-                                <Button
-                                    type="button"
-                                    variant="link"
-                                    size="sm"
-                                    className="justify-start px-0 py-0 text-xs"
-                                    onClick={() => onSelect(mod.modDbId)}
-                                >
-                                    {t('mods.details')}
-                                </Button>
-                                {alreadyAdded.has(mod.modDbId) ? (
-                                    <span className="rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
-                                        {t('mods.added')}
-                                    </span>
-                                ) : (
-                                    <Button
-                                        size="sm"
-                                        variant="primary"
-                                        disabled={
-                                            !mod.selectedRelease || adding
-                                        }
-                                        onClick={() =>
-                                            mod.selectedRelease &&
-                                            onAdd(
-                                                mod.modDbId,
-                                                mod.selectedRelease.releaseId
-                                            )
-                                        }
-                                    >
-                                        {t('mods.add')}
-                                    </Button>
-                                )}
-                            </div>
-                        </li>
-                    ))}
-                </ul>
-            )}
-            {failed && items.length > 0 && (
-                <p role="alert" className="text-sm text-danger">
-                    {t('mods.catalogFailed')}
-                </p>
-            )}
-            {hasMore && !loading && (
-                <div className="flex justify-center">
-                    <Button
-                        variant="secondary"
-                        disabled={loadingMore}
-                        onClick={onLoadMore}
-                    >
-                        {loadingMore ? t('mods.searching') : t('mods.loadMore')}
-                    </Button>
-                </div>
-            )}
-            <ModDetailsDialog
-                detail={detail}
-                selectedMod={selectedMod}
-                selected={detailSelected}
-                gameVersion={gameVersion}
-                loading={detailLoading}
-                failed={detailFailed}
-                adding={adding}
-                onRetry={onRetryDetail}
-                onClose={onClose}
-                onAdd={onAdd}
-                onUpdate={onUpdate}
-            />
-        </div>
     )
 }
 

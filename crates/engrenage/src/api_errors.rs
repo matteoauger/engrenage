@@ -23,9 +23,10 @@ impl From<gameserver::mods::ModError> for AppError {
                 ErrorCode::RevisionConflict,
                 "manifest revision changed".into(),
             ),
-            ModError::InvalidArchive(message) => {
-                AppError::BadRequest(ErrorCode::InvalidArchive, message)
+            ModError::InvalidSelection => {
+                AppError::BadRequest(ErrorCode::BadRequest, "invalid update selection".into())
             }
+            ModError::InvalidArchive(message) => AppError::Internal(anyhow::anyhow!(message)),
             ModError::Download(message) => {
                 AppError::Unavailable(ErrorCode::DownloadFailed, message)
             }

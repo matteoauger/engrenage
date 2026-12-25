@@ -28,62 +28,20 @@ export function Dialog({
 }) {
     const titleId = useId()
     const descriptionId = useId()
-    const dialogRef = useRef<HTMLDivElement>(null)
+    const dialogRef = useRef<HTMLDialogElement>(null)
     const closeRef = useRef<HTMLButtonElement>(null)
-    const onCloseRef = useRef(onClose)
 
     useEffect(() => {
-        onCloseRef.current = onClose
-    }, [onClose])
-
-    useEffect(() => {
-        if (!open) return
-
+        const dialog = dialogRef.current
+        if (!open || !dialog) return
         const previouslyFocused =
             document.activeElement instanceof HTMLElement
                 ? document.activeElement
                 : null
-        const focusTarget = initialFocusRef?.current ?? closeRef.current
-        focusTarget?.focus()
-
-        function onKeyDown(event: KeyboardEvent) {
-            if (event.key === 'Escape') {
-                event.preventDefault()
-                onCloseRef.current()
-                return
-            }
-            if (event.key !== 'Tab') return
-
-            const focusables = dialogRef.current?.querySelectorAll<HTMLElement>(
-                'button:not(:disabled):not([aria-disabled="true"]), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"]):not([aria-disabled="true"])'
-            )
-            if (!focusables?.length) {
-                event.preventDefault()
-                dialogRef.current?.focus()
-                return
-            }
-
-            const first = focusables[0]
-            const last = focusables[focusables.length - 1]
-            const active = document.activeElement
-            if (
-                event.shiftKey &&
-                (active === first || !dialogRef.current?.contains(active))
-            ) {
-                event.preventDefault()
-                last.focus()
-            } else if (
-                !event.shiftKey &&
-                (active === last || !dialogRef.current?.contains(active))
-            ) {
-                event.preventDefault()
-                first.focus()
-            }
-        }
-
-        document.addEventListener('keydown', onKeyDown)
+        dialog.showModal()
+        ;(initialFocusRef?.current ?? closeRef.current)?.focus()
         return () => {
-            document.removeEventListener('keydown', onKeyDown)
+            if (dialog.open) dialog.close()
             if (previouslyFocused?.isConnected) previouslyFocused.focus()
         }
     }, [initialFocusRef, open])
@@ -91,26 +49,34 @@ export function Dialog({
     if (!open) return null
 
     return (
-        <div
-            className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-5"
+        <dialog
+            ref={dialogRef}
+            className={cn(
+                'm-auto max-h-[90svh] w-full overflow-y-auto rounded-t-2xl border bg-surface p-0 text-text shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] sm:w-[calc(100%-2.5rem)] sm:rounded-2xl',
+                size === 'sm' && 'max-w-sm',
+                size === 'md' && 'max-w-md',
+                size === 'lg' && 'max-w-2xl'
+            )}
+            aria-labelledby={titleId}
+            aria-describedby={description ? descriptionId : undefined}
+            onCancel={(event) => {
+                event.preventDefault()
+                onClose()
+            }}
             onClick={(event) => {
-                if (event.target === event.currentTarget) onClose()
+                if (event.target !== event.currentTarget) return
+                const bounds = event.currentTarget.getBoundingClientRect()
+                if (
+                    event.clientX < bounds.left ||
+                    event.clientX > bounds.right ||
+                    event.clientY < bounds.top ||
+                    event.clientY > bounds.bottom
+                ) {
+                    onClose()
+                }
             }}
         >
-            <div
-                ref={dialogRef}
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby={titleId}
-                aria-describedby={description ? descriptionId : undefined}
-                tabIndex={-1}
-                className={cn(
-                    'max-h-[90svh] w-full overflow-y-auto rounded-t-2xl border bg-surface shadow-2xl sm:rounded-2xl',
-                    size === 'sm' && 'max-w-sm',
-                    size === 'md' && 'max-w-md',
-                    size === 'lg' && 'max-w-2xl'
-                )}
-            >
+            <div>
                 <div className="flex items-start justify-between gap-4 border-b px-4 py-3 sm:px-5">
                     <Title
                         id={titleId}
@@ -142,6 +108,6 @@ export function Dialog({
                     {children}
                 </div>
             </div>
-        </div>
+        </dialog>
     )
 }

@@ -37,6 +37,8 @@ pub enum ModError {
     MissingMod,
     #[error("manifest revision changed")]
     RevisionConflict,
+    #[error("invalid update selection")]
+    InvalidSelection,
     #[error("invalid mod archive: {0}")]
     InvalidArchive(String),
     #[error("download failed: {0}")]
@@ -49,6 +51,19 @@ pub enum ModError {
     Io(#[from] std::io::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+}
+
+impl ModError {
+    fn job_code(&self) -> &'static str {
+        match self {
+            Self::RevisionConflict => "revision_conflict",
+            Self::AlreadyAdded => "already_added",
+            Self::NoCompatibleRelease => "no_compatible_release",
+            Self::InvalidArchive(_) => "invalid_archive",
+            Self::Remote(_) | Self::Download(_) => "download_failed",
+            _ => "internal",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,9 +115,18 @@ impl Manifest {
 pub struct ModJob {
     pub id: String,
     pub game_version: String,
-    pub state: &'static str,
+    pub state: ModJobState,
     pub bytes: u64,
     pub error: Option<String>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModJobState {
+    Queued,
+    Running,
+    Done,
+    Failed,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -180,26 +204,39 @@ impl ModManager {
         version: &str,
         mod_id: &str,
     ) -> Result<Option<(Vec<u8>, &'static str)>, ModError> {
-        let manifest = self.list(version).await?;
-        let Some(entry) = manifest
-            .mods
-            .iter()
-            .find(|entry| entry.mod_id.eq_ignore_ascii_case(mod_id))
-        else {
-            return Ok(None);
-        };
-        let Some(name) = &entry.thumbnail_file_name else {
-            return Ok(None);
-        };
-        let media_type = thumbnail_media_type(name)
-            .ok_or_else(|| ModError::InvalidArchive("invalid thumbnail filename".into()))?;
-        let path = self
-            .config
-            .get()
-            .staged_mods_dir(version)
-            .join("images")
-            .join(name);
-        let bytes = tokio::task::spawn_blocking(move || {
+        self.installed(version).await?;
+        let lock = self.lock(version).await;
+        let _guard = lock.lock().await;
+        let dir = self.config.get().staged_mods_dir(version);
+        let version = version.to_owned();
+        let mod_id = mod_id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            if !no_symlink(&dir)? {
+                return Ok(None);
+            }
+            let manifest = read_manifest_metadata(&dir, &version)?;
+            let Some(entry) = manifest
+                .mods
+                .iter()
+                .find(|entry| entry.mod_id.eq_ignore_ascii_case(&mod_id))
+            else {
+                return Ok(None);
+            };
+            let Some(name) = &entry.thumbnail_file_name else {
+                return Ok(None);
+            };
+            validate_mod_id(&entry.mod_id)?;
+            validate_thumbnail_name(entry, name)?;
+            let media_type = thumbnail_media_type(name)
+                .ok_or_else(|| ModError::InvalidArchive("invalid thumbnail filename".into()))?;
+            let images = dir.join("images");
+            if !no_symlink(&images)? {
+                return Ok(None);
+            }
+            let path = images.join(name);
+            if !no_symlink(&path)? {
+                return Ok(None);
+            }
             let metadata = fs::symlink_metadata(&path)?;
             if !metadata.is_file()
                 || metadata.file_type().is_symlink()
@@ -207,11 +244,10 @@ impl ModManager {
             {
                 return Err(ModError::InvalidArchive("invalid thumbnail".into()));
             }
-            Ok(fs::read(path)?)
+            Ok(Some((fs::read(path)?, media_type)))
         })
         .await
-        .map_err(|error| ModError::InvalidArchive(error.to_string()))??;
-        Ok(Some((bytes, media_type)))
+        .map_err(|error| ModError::InvalidArchive(error.to_string()))?
     }
 
     pub async fn catalog(
@@ -378,8 +414,8 @@ impl ModManager {
         self.jobs.lock().await.get(id).cloned()
     }
 
-    /// Remove incomplete downloads left by process termination before routes
-    /// accept requests. Only private, manager-generated filenames are eligible.
+    /// Recover staged sets and remove incomplete downloads before routes accept
+    /// requests. Ordinary reads must never change transaction state.
     pub async fn recover_interrupted(&self) -> Result<u64, ModError> {
         let root = self.config.get().staging_dir();
         tokio::task::spawn_blocking(move || {
@@ -392,18 +428,31 @@ impl ModManager {
                 return Err(ModError::InvalidArchive("invalid mod storage root".into()));
             }
             let mut removed = 0;
-            for entry in fs::read_dir(root)? {
+            let mut versions = HashSet::new();
+            for entry in fs::read_dir(&root)? {
                 let entry = entry?;
                 let name = entry.file_name();
                 let Some(name) = name.to_str() else { continue };
-                if !name.starts_with(".mod-") || !name.ends_with(".zip") {
-                    continue;
-                }
                 let metadata = fs::symlink_metadata(entry.path())?;
-                if metadata.is_file() && !metadata.file_type().is_symlink() {
+                if name.starts_with(".mod-")
+                    && name.ends_with(".zip")
+                    && metadata.is_file()
+                    && !metadata.file_type().is_symlink()
+                {
                     fs::remove_file(entry.path())?;
                     removed += 1;
+                    continue;
                 }
+                let version = [".candidate", ".backup", ".journal"]
+                    .iter()
+                    .find_map(|suffix| name.strip_prefix('.')?.strip_suffix(suffix))
+                    .unwrap_or(name);
+                if GameVersion::parse(version).is_some_and(|parsed| parsed.name() == version) {
+                    versions.insert(version.to_owned());
+                }
+            }
+            for version in versions {
+                recover(&root.join(version))?;
             }
             Ok(removed)
         })
@@ -423,6 +472,28 @@ impl ModManager {
         if current.revision != expected_revision {
             return Err(ModError::RevisionConflict);
         }
+        let job = self.enqueue(&version).await;
+        let id = job.id.clone();
+        let service = self.clone();
+        tokio::spawn(async move {
+            service.set_job(&id, ModJobState::Running, None).await;
+            match service
+                .add(&version, mod_db_id, release_id, expected_revision, &id)
+                .await
+            {
+                Ok(()) => service.set_job(&id, ModJobState::Done, None).await,
+                Err(error) => {
+                    tracing::warn!(version, job = %id, error = ?error, "mod add failed");
+                    service
+                        .set_job(&id, ModJobState::Failed, Some(error.job_code().to_owned()))
+                        .await;
+                }
+            }
+        });
+        Ok(job)
+    }
+
+    async fn enqueue(&self, version: &str) -> ModJob {
         let id = format!(
             "mod-{}-{}",
             std::process::id(),
@@ -430,52 +501,44 @@ impl ModManager {
         );
         let job = ModJob {
             id: id.clone(),
-            game_version: version.clone(),
-            state: "queued",
+            game_version: version.to_owned(),
+            state: ModJobState::Queued,
             bytes: 0,
             error: None,
         };
-        self.jobs.lock().await.insert(id.clone(), job.clone());
-        let service = self.clone();
-        tokio::spawn(async move {
-            service.set_job(&id, "running", None).await;
-            match service
-                .add(&version, mod_db_id, release_id, expected_revision, &id)
-                .await
-            {
-                Ok(()) => service.set_job(&id, "done", None).await,
-                Err(error) => {
-                    tracing::warn!(version, job = %id, error = ?error, "mod add failed");
-                    let code = match error {
-                        ModError::RevisionConflict => "revision_conflict",
-                        ModError::AlreadyAdded => "already_added",
-                        ModError::NoCompatibleRelease => "no_compatible_release",
-                        ModError::InvalidArchive(_) => "invalid_archive",
-                        ModError::Remote(_) | ModError::Download(_) => "download_failed",
-                        _ => "internal",
-                    };
-                    service.set_job(&id, "failed", Some(code.to_owned())).await;
-                }
-            }
-        });
-        Ok(job)
+        let mut jobs = self.jobs.lock().await;
+        if jobs.len() >= 256
+            && let Some(oldest) = jobs
+                .values()
+                .filter(|job| matches!(job.state, ModJobState::Done | ModJobState::Failed))
+                .min_by_key(|job| {
+                    job.id
+                        .rsplit_once('-')
+                        .and_then(|(_, sequence)| sequence.parse::<u64>().ok())
+                })
+                .map(|job| job.id.clone())
+        {
+            jobs.remove(&oldest);
+        }
+        jobs.insert(id, job.clone());
+        job
     }
 
-    async fn set_job(&self, id: &str, state: &'static str, error: Option<String>) {
+    async fn set_job(&self, id: &str, state: ModJobState, error: Option<String>) {
         if let Some(job) = self.jobs.lock().await.get_mut(id) {
             job.state = state;
             job.error = error;
         }
     }
 
-    async fn add(
+    async fn prepare_release(
         &self,
         version: &str,
         mod_db_id: i64,
         release_id: i64,
-        expected_revision: u64,
-        job_id: &str,
-    ) -> Result<(), ModError> {
+        archive: &Path,
+        progress: impl Fn(u64) + Send,
+    ) -> Result<(ModEntry, Option<downloader::mods::Thumbnail>), ModError> {
         let detail = self.remote.detail(mod_db_id).await?;
         let release = detail
             .releases
@@ -488,13 +551,73 @@ impl ModManager {
                         .any(|tag| tag == version)
             })
             .ok_or(ModError::NoCompatibleRelease)?;
-        if detail.side.eq_ignore_ascii_case("client") {
-            return Err(ModError::InvalidArchive("client-only mod".into()));
-        }
-        if self.remote.retracted(mod_db_id, release_id).await? {
+        if detail.side.eq_ignore_ascii_case("client")
+            || self.remote.retracted(mod_db_id, release_id).await?
+        {
             return Err(ModError::NoCompatibleRelease);
         }
         validate_file_name(&release.file_name)?;
+        let (size, sha) = self
+            .remote
+            .download(release, archive, progress)
+            .await
+            .map_err(|error| ModError::Download(error.to_string()))?;
+        let archive = archive.to_path_buf();
+        let inspected_release = release.clone();
+        let info =
+            tokio::task::spawn_blocking(move || inspect_archive(&archive, &inspected_release))
+                .await
+                .map_err(|error| ModError::InvalidArchive(error.to_string()))??;
+        let thumbnail = if let Some(url) = detail.thumbnail.as_deref() {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(6),
+                self.remote.thumbnail(url),
+            )
+            .await
+            {
+                Ok(Ok(image)) => Some(image),
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, mod_db_id, "mod thumbnail unavailable");
+                    None
+                }
+                Err(_) => {
+                    tracing::warn!(mod_db_id, "mod thumbnail timed out");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let thumbnail_file_name = thumbnail
+            .as_ref()
+            .map(|image| format!("{}.{}", info.id.to_ascii_lowercase(), image.extension));
+        let entry = ModEntry {
+            mod_id: info.id,
+            name: detail.name,
+            source: "moddb".into(),
+            mod_db_id,
+            release_id,
+            version: release.version.clone(),
+            file_name: release.file_name.clone(),
+            sha256: sha,
+            size_bytes: size,
+            side: info.side,
+            dependencies: info.dependencies,
+            compatible_game_versions: release.compatible_game_versions.clone(),
+            thumbnail_file_name,
+            integrity_issue: None,
+        };
+        Ok((entry, thumbnail))
+    }
+
+    async fn add(
+        &self,
+        version: &str,
+        mod_db_id: i64,
+        release_id: i64,
+        expected_revision: u64,
+        job_id: &str,
+    ) -> Result<(), ModError> {
         let root = self.config.get().staging_dir();
         match fs::symlink_metadata(&root) {
             Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
@@ -506,63 +629,15 @@ impl ModManager {
         let service = self.clone();
         let id = job_id.to_owned();
         let result = async {
-            let (size, sha) = self
-                .remote
-                .download(release, &download, move |bytes| {
+            let (entry, thumbnail) = self
+                .prepare_release(version, mod_db_id, release_id, &download, move |bytes| {
                     if let Ok(mut jobs) = service.jobs.try_lock()
                         && let Some(job) = jobs.get_mut(&id)
                     {
                         job.bytes = bytes;
                     }
                 })
-                .await
-                .map_err(|e| ModError::Download(e.to_string()))?;
-            let downloaded = download.clone();
-            let inspected_release = release.clone();
-            let mod_id = tokio::task::spawn_blocking(move || {
-                inspect_archive(&downloaded, &inspected_release)
-            })
-            .await
-            .map_err(|e| ModError::InvalidArchive(e.to_string()))??;
-            let thumbnail = if let Some(url) = detail.thumbnail.as_deref() {
-                match tokio::time::timeout(
-                    std::time::Duration::from_secs(6),
-                    self.remote.thumbnail(url),
-                )
-                .await
-                {
-                    Ok(Ok(image)) => Some(image),
-                    Ok(Err(error)) => {
-                        tracing::warn!(%error, mod_db_id, "mod thumbnail unavailable");
-                        None
-                    }
-                    Err(_) => {
-                        tracing::warn!(mod_db_id, "mod thumbnail timed out");
-                        None
-                    }
-                }
-            } else {
-                None
-            };
-            let thumbnail_file_name = thumbnail
-                .as_ref()
-                .map(|image| format!("{}.{}", mod_id.id.to_ascii_lowercase(), image.extension));
-            let entry = ModEntry {
-                mod_id: mod_id.id,
-                name: detail.name,
-                source: "moddb".into(),
-                mod_db_id,
-                release_id,
-                version: release.version.clone(),
-                file_name: release.file_name.clone(),
-                sha256: sha,
-                size_bytes: size,
-                side: mod_id.side,
-                dependencies: mod_id.dependencies,
-                compatible_game_versions: release.compatible_game_versions.clone(),
-                thumbnail_file_name,
-                integrity_issue: None,
-            };
+                .await?;
             let lock = self.lock(version).await;
             let _guard = lock.lock().await;
             self.installed(version).await?;
@@ -745,6 +820,7 @@ fn recover(dir: &Path) -> Result<(), ModError> {
     if no_symlink(&candidate)? {
         fs::remove_dir_all(candidate)?;
     }
+    // Older transactions wrote a journal; recovery no longer needs it.
     if no_symlink(&journal)? {
         fs::remove_file(journal)?;
     }
@@ -757,6 +833,27 @@ fn read_manifest(dir: &Path, version: &str) -> Result<Manifest, ModError> {
 
 fn read_manifest_for_list(dir: &Path, version: &str) -> Result<Manifest, ModError> {
     read_manifest_inner(dir, version, false)
+}
+
+fn read_manifest_metadata(dir: &Path, version: &str) -> Result<Manifest, ModError> {
+    let path = dir.join("manifest.json");
+    if !no_symlink(&path)? {
+        return Err(ModError::InvalidArchive("missing manifest".into()));
+    }
+    let metadata = fs::symlink_metadata(&path)?;
+    if !metadata.is_file() || metadata.len() > 4 * 1024 * 1024 {
+        return Err(ModError::InvalidArchive("invalid manifest file".into()));
+    }
+    let manifest: Manifest = serde_json::from_slice(&fs::read(path)?)?;
+    if manifest.schema_version != 1
+        || manifest.game_version != version
+        || manifest.mods.len() > 2048
+    {
+        return Err(ModError::InvalidArchive(
+            "unexpected manifest version or size".into(),
+        ));
+    }
+    Ok(manifest)
 }
 
 fn write_check(dir: &Path, manifest: &Manifest) -> Result<(), ModError> {
@@ -778,31 +875,14 @@ fn write_check(dir: &Path, manifest: &Manifest) -> Result<(), ModError> {
 }
 
 fn read_manifest_inner(dir: &Path, version: &str, strict: bool) -> Result<Manifest, ModError> {
-    recover(dir)?;
     if !no_symlink(dir)? {
         return Ok(Manifest::empty(version));
-    }
-    let path = dir.join("manifest.json");
-    if !no_symlink(&path)? {
-        return Err(ModError::InvalidArchive("missing manifest".into()));
-    }
-    let manifest_metadata = fs::symlink_metadata(&path)?;
-    if !manifest_metadata.is_file() || manifest_metadata.len() > 4 * 1024 * 1024 {
-        return Err(ModError::InvalidArchive("invalid manifest file".into()));
     }
     let mods_dir = dir.join("mods");
     if !no_symlink(&mods_dir)? || !fs::symlink_metadata(&mods_dir)?.is_dir() {
         return Err(ModError::InvalidArchive("invalid mods directory".into()));
     }
-    let mut manifest: Manifest = serde_json::from_slice(&fs::read(path)?)?;
-    if manifest.mods.len() > 2048 {
-        return Err(ModError::InvalidArchive("too many manifest entries".into()));
-    }
-    if manifest.schema_version != 1 || manifest.game_version != version {
-        return Err(ModError::InvalidArchive(
-            "unexpected manifest version".into(),
-        ));
-    }
+    let mut manifest = read_manifest_metadata(dir, version)?;
     let mut ids = HashSet::new();
     let mut files = HashSet::new();
     let mut image_files = HashSet::new();
@@ -982,7 +1062,7 @@ fn commit_set(
     if existing.revision != expected {
         return Err(ModError::RevisionConflict);
     }
-    let (candidate, backup, journal) = paths(dir)?;
+    let (candidate, backup, _) = paths(dir)?;
     fs::create_dir(&candidate)?;
     let result = (|| {
         let mods = candidate.join("mods");
@@ -1013,9 +1093,6 @@ fn commit_set(
         file.sync_all()?;
         // Validate the entire candidate before making it visible.
         read_manifest(&candidate, version)?;
-        let mut journal_file = fs::File::create(&journal)?;
-        journal_file.write_all(b"swap pending")?;
-        journal_file.sync_all()?;
         if no_symlink(dir)? {
             fs::rename(dir, &backup)?;
         }
@@ -1024,11 +1101,6 @@ fn commit_set(
             && let Err(error) = fs::remove_dir_all(&backup)
         {
             tracing::warn!(path = %backup.display(), %error, "could not remove mod transaction backup");
-        }
-        if let Err(error) = fs::remove_file(&journal)
-            && error.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(path = %journal.display(), %error, "could not remove mod transaction journal");
         }
         Ok(manifest)
     })();
@@ -1072,6 +1144,18 @@ mod tests {
         (tmp, path, release)
     }
 
+    fn write_empty_set(dir: &Path, revision: u64) {
+        fs::create_dir(dir).unwrap();
+        fs::create_dir(dir.join("mods")).unwrap();
+        let mut manifest = Manifest::empty("1.22.7");
+        manifest.revision = revision;
+        fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn archive_with_more_than_512_entries_is_accepted() {
         let (_tmp, path, release) = archive_with_entries(513);
@@ -1097,11 +1181,31 @@ mod tests {
     fn interrupted_swap_restores_old_manifest() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("1.22.7");
-        fs::create_dir(&dir).unwrap();
-        let (_, backup, _) = paths(&dir).unwrap();
+        write_empty_set(&dir, 1);
+        let (candidate, backup, _) = paths(&dir).unwrap();
         fs::rename(&dir, &backup).unwrap();
-        let manifest = read_manifest(&dir, "1.22.7");
-        assert!(manifest.is_err()); // restored directory still needs a manifest
-        assert!(dir.is_dir());
+        write_empty_set(&candidate, 2);
+
+        recover(&dir).unwrap();
+        let manifest = read_manifest(&dir, "1.22.7").unwrap();
+
+        assert_eq!(manifest.revision, 1);
+        assert!(!candidate.exists());
+        assert!(!backup.exists());
+    }
+
+    #[test]
+    fn interrupted_cleanup_preserves_committed_manifest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("1.22.7");
+        write_empty_set(&dir, 2);
+        let (_, backup, _) = paths(&dir).unwrap();
+        write_empty_set(&backup, 1);
+
+        recover(&dir).unwrap();
+        let manifest = read_manifest(&dir, "1.22.7").unwrap();
+
+        assert_eq!(manifest.revision, 2);
+        assert!(!backup.exists());
     }
 }

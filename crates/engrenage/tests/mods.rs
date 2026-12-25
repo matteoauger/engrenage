@@ -844,3 +844,99 @@ async fn damaged_archive_is_visible_and_can_be_removed_without_touching_live_mod
     assert_eq!(remove.status(), StatusCode::OK);
     assert!(!archive.exists());
 }
+
+#[tokio::test]
+async fn thumbnail_does_not_depend_on_unrelated_archive_integrity() {
+    let base = mock_moddb().await;
+    let (app, cookie) = app_with_installed_version(&base).await;
+    fixture_add(&app, &cookie).await;
+    let archive = app
+        .config
+        .staged_mods_dir("1.22.7")
+        .join("mods/fixture-1.0.0.zip");
+    std::fs::write(archive, b"tampered").expect("damage archive");
+
+    let image = send(
+        app.router.clone(),
+        "GET",
+        "/api/mods/versions/1.22.7/entries/fixture/thumbnail",
+        None,
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(image.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn invalid_update_selection_is_a_client_error() {
+    let base = mock_moddb().await;
+    let (app, cookie) = app_with_installed_version(&base).await;
+
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/versions/1.22.7/update-all",
+        Some(r#"{"entries":[],"expectedRevision":0}"#.to_owned()),
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn corrupted_manifest_is_an_internal_error() {
+    let base = mock_moddb().await;
+    let (app, cookie) = app_with_installed_version(&base).await;
+    let dir = app.config.staged_mods_dir("1.22.7");
+    std::fs::create_dir_all(dir.join("mods")).expect("staging");
+    std::fs::write(dir.join("manifest.json"), b"broken json").expect("corrupt manifest");
+
+    let response = send(
+        app.router.clone(),
+        "GET",
+        "/api/mods/versions/1.22.7",
+        None,
+        Some(&cookie),
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
+async fn recovery_is_explicit_and_restores_an_interrupted_swap() {
+    let base = mock_moddb().await;
+    let (app, cookie) = app_with_installed_version(&base).await;
+    fixture_add(&app, &cookie).await;
+    let dir = app.config.staged_mods_dir("1.22.7");
+    let backup = app.config.staging_dir().join(".1.22.7.backup");
+    std::fs::rename(&dir, &backup).expect("simulate interrupted swap");
+
+    let before = app
+        .state
+        .services
+        .mods
+        .list("1.22.7")
+        .await
+        .expect("read before recovery");
+    assert!(before.mods.is_empty());
+    assert!(backup.exists());
+
+    app.state
+        .services
+        .mods
+        .recover_interrupted()
+        .await
+        .expect("recover on startup");
+    let after = app
+        .state
+        .services
+        .mods
+        .list("1.22.7")
+        .await
+        .expect("read recovered set");
+    assert_eq!(after.mods.len(), 1);
+    assert!(!backup.exists());
+}

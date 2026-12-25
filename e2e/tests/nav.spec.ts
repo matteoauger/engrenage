@@ -767,6 +767,125 @@ test('Mods page keeps version selection separate from activation', async ({
     expect(await assignedAfterSelection.json()).toEqual(assignedBeforeSelection)
 })
 
+test('Mods waits for the assigned version before persisting a fallback', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    let releaseAssigned: () => void = () => {}
+    const assignedReady = new Promise<void>((resolve) => {
+        releaseAssigned = resolve
+    })
+    await page.route('**/api/versions', (route) =>
+        route.fulfill({
+            json: {
+                versions: ['1.22.8', '1.22.7'].map((name) => ({
+                    name,
+                    install: { folderPresent: true },
+                })),
+            },
+        })
+    )
+    await page.route('**/api/server/version', async (route) => {
+        await assignedReady
+        await route.fulfill({ json: { version: '1.22.7' } })
+    })
+    await page.route('**/api/mods/versions/*', (route) =>
+        route.fulfill({
+            json: {
+                schemaVersion: 1,
+                gameVersion: '1.22.7',
+                revision: 0,
+                mods: [],
+                check: null,
+            },
+        })
+    )
+
+    try {
+        await page.goto('/mods')
+        await expect(
+            page.getByRole('button', { name: 'Game version' })
+        ).toContainText('1.22.8')
+        await expect(page).not.toHaveURL(/version=/)
+    } finally {
+        releaseAssigned()
+    }
+
+    await expect(
+        page.getByRole('button', { name: 'Game version' })
+    ).toContainText('1.22.7')
+    await expect(page).toHaveURL(/version=1.22.7/)
+})
+
+test('Explore blocks a second add while the first request is pending', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion(VERSION)
+    let releaseAdd: () => void = () => {}
+    const addReady = new Promise<void>((resolve) => {
+        releaseAdd = resolve
+    })
+    let requests = 0
+    await page.route('**/api/mods/catalog?**', (route) =>
+        route.fulfill({
+            json: {
+                versionSupported: true,
+                nextOffset: null,
+                items: [
+                    {
+                        modDbId: 12,
+                        name: 'Fixture Mod',
+                        summary: 'Test',
+                        side: 'both',
+                        selectedRelease: { releaseId: 20, version: '1.0.0' },
+                    },
+                ],
+            },
+        })
+    )
+    await page.route('**/api/mods/versions/*/entries', async (route) => {
+        requests++
+        await addReady
+        await route.fulfill({
+            status: 202,
+            json: {
+                id: 'test-add',
+                gameVersion: VERSION,
+                state: 'queued',
+                bytes: 0,
+                error: null,
+            },
+        })
+    })
+    await page.route('**/api/mods/operations/*', (route) =>
+        route.fulfill({
+            json: {
+                id: 'test-add',
+                gameVersion: VERSION,
+                state: 'done',
+                bytes: 0,
+                error: null,
+            },
+        })
+    )
+
+    try {
+        await page.goto('/mods?tab=explore')
+        const add = page.getByRole('button', { name: 'Add', exact: true })
+        await add.click()
+        await expect(add).toBeDisabled()
+        expect(requests).toBe(1)
+    } finally {
+        releaseAdd()
+    }
+
+    await expect(
+        page.locator('[role="status"]').filter({ hasText: 'Added' })
+    ).toHaveCount(1)
+    expect(requests).toBe(1)
+})
+
 test('Explore marks the assigned version and pages sorted catalog without sorting searches', async ({
     page,
 }) => {

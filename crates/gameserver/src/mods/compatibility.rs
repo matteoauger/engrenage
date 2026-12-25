@@ -9,9 +9,37 @@ use super::{Manifest, ModEntry};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModEvidence {
-    pub status: String,
+    pub status: CompatibilityStatus,
     pub candidate: Option<Release>,
-    pub issues: Vec<String>,
+    pub issues: Vec<CompatibilityIssue>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompatibilityStatus {
+    Compatible,
+    UpdateAvailable,
+    UpdateRequired,
+    NoCompatibleRelease,
+    NeedsAttention,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum CompatibilityIssue {
+    ClientOnly,
+    InvalidArchive,
+    GameConstraint { minimum: String },
+    UnknownConstraint { id: String, minimum: String },
+    MissingDependency { mod_id: String },
+    DependencyVersion { mod_id: String, minimum: String },
+    Retracted,
+    Withdrawn,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,26 +67,34 @@ fn minimum_satisfied(actual: &str, required: &str) -> Option<bool> {
     Some(actual >= required)
 }
 
-pub fn issues(entry: &ModEntry, manifest: &Manifest) -> Vec<String> {
+pub fn issues(entry: &ModEntry, manifest: &Manifest) -> Vec<CompatibilityIssue> {
     let mut issues = Vec::new();
     if entry.side.eq_ignore_ascii_case("client") {
-        issues.push("client_only".to_owned());
+        issues.push(CompatibilityIssue::ClientOnly);
     }
     if entry.integrity_issue.is_some() {
-        issues.push("invalid_archive".to_owned());
+        issues.push(CompatibilityIssue::InvalidArchive);
     }
     for (id, minimum) in &entry.dependencies {
         if id.eq_ignore_ascii_case("game") {
             match minimum_satisfied(&manifest.game_version, minimum) {
                 Some(true) => {}
-                Some(false) => issues.push(format!("game_constraint:{minimum}")),
-                None => issues.push(format!("unknown_constraint:game:{minimum}")),
+                Some(false) => issues.push(CompatibilityIssue::GameConstraint {
+                    minimum: minimum.clone(),
+                }),
+                None => issues.push(CompatibilityIssue::UnknownConstraint {
+                    id: "game".into(),
+                    minimum: minimum.clone(),
+                }),
             }
         } else if id.eq_ignore_ascii_case("survival") || id.eq_ignore_ascii_case("creative") {
             // These are bundled by the game. Their independent versions are not
             // exposed by the runner inventory, so never guess a comparison.
             if !minimum.is_empty() && minimum != "*" {
-                issues.push(format!("unknown_constraint:{id}:{minimum}"));
+                issues.push(CompatibilityIssue::UnknownConstraint {
+                    id: id.clone(),
+                    minimum: minimum.clone(),
+                });
             }
         } else {
             match manifest
@@ -66,11 +102,17 @@ pub fn issues(entry: &ModEntry, manifest: &Manifest) -> Vec<String> {
                 .iter()
                 .find(|mod_| mod_.mod_id.eq_ignore_ascii_case(id))
             {
-                None => issues.push(format!("missing_dependency:{id}")),
+                None => issues.push(CompatibilityIssue::MissingDependency { mod_id: id.clone() }),
                 Some(dependency) => match minimum_satisfied(&dependency.version, minimum) {
                     Some(true) => {}
-                    Some(false) => issues.push(format!("dependency_version:{id}:{minimum}")),
-                    None => issues.push(format!("unknown_constraint:{id}:{minimum}")),
+                    Some(false) => issues.push(CompatibilityIssue::DependencyVersion {
+                        mod_id: id.clone(),
+                        minimum: minimum.clone(),
+                    }),
+                    None => issues.push(CompatibilityIssue::UnknownConstraint {
+                        id: id.clone(),
+                        minimum: minimum.clone(),
+                    }),
                 },
             }
         }
@@ -87,10 +129,10 @@ pub fn evaluate(
 ) -> ModEvidence {
     let mut issues = issues(entry, manifest);
     if retracted {
-        issues.push("retracted".into());
+        issues.push(CompatibilityIssue::Retracted);
     }
     if detail.side.eq_ignore_ascii_case("client") {
-        issues.push("client_only".into());
+        issues.push(CompatibilityIssue::ClientOnly);
     }
     let current = detail.releases.iter().find(|release| {
         release.release_id == entry.release_id
@@ -98,7 +140,7 @@ pub fn evaluate(
             && release.version == entry.version
     });
     if current.is_none() {
-        issues.push("withdrawn".into());
+        issues.push(CompatibilityIssue::Withdrawn);
     }
     let supported = current.is_some_and(|release| {
         release
@@ -121,27 +163,27 @@ pub fn evaluate(
     });
     let blocking = issues
         .iter()
-        .any(|issue| !issue.starts_with("unknown_constraint:"));
+        .any(|issue| !matches!(issue, CompatibilityIssue::UnknownConstraint { .. }));
     let unknown = issues
         .iter()
-        .any(|issue| issue.starts_with("unknown_constraint:"));
+        .any(|issue| matches!(issue, CompatibilityIssue::UnknownConstraint { .. }));
     let status = if blocking {
-        "needs_attention"
+        CompatibilityStatus::NeedsAttention
     } else if unknown {
-        "unknown"
+        CompatibilityStatus::Unknown
     } else if !supported {
         if candidate.is_some() {
-            "update_required"
+            CompatibilityStatus::UpdateRequired
         } else {
-            "no_compatible_release"
+            CompatibilityStatus::NoCompatibleRelease
         }
     } else if candidate.is_some() {
-        "update_available"
+        CompatibilityStatus::UpdateAvailable
     } else {
-        "compatible"
+        CompatibilityStatus::Compatible
     };
     ModEvidence {
-        status: status.into(),
+        status,
         candidate,
         issues,
     }
@@ -203,6 +245,19 @@ mod tests {
     }
 
     #[test]
+    fn dependency_issue_has_structured_camel_case_fields() {
+        let value = serde_json::to_value(CompatibilityIssue::MissingDependency {
+            mod_id: "fixture".into(),
+        })
+        .unwrap();
+
+        assert_eq!(
+            value,
+            serde_json::json!({"kind": "missing_dependency", "modId": "fixture"})
+        );
+    }
+
+    #[test]
     fn missing_dependency_and_game_constraint_are_distinct() {
         let current = entry(
             "fixture",
@@ -210,11 +265,18 @@ mod tests {
             &[("game", "1.23.0"), ("requiredmod", "2.0.0")],
         );
         let problems = issues(&current, &manifest(vec![current.clone()]));
-        assert!(problems.contains(&"game_constraint:1.23.0".to_owned()));
-        assert!(problems.contains(&"missing_dependency:requiredmod".to_owned()));
+        assert!(problems.contains(&CompatibilityIssue::GameConstraint {
+            minimum: "1.23.0".into()
+        }));
+        assert!(problems.contains(&CompatibilityIssue::MissingDependency {
+            mod_id: "requiredmod".into()
+        }));
         let other = entry("requiredmod", "1.0.0", &[]);
         let problems = issues(&current, &manifest(vec![current.clone(), other]));
-        assert!(problems.contains(&"dependency_version:requiredmod:2.0.0".to_owned()));
+        assert!(problems.contains(&CompatibilityIssue::DependencyVersion {
+            mod_id: "requiredmod".into(),
+            minimum: "2.0.0".into()
+        }));
     }
 
     #[test]
@@ -234,7 +296,7 @@ mod tests {
             ],
         };
         let evidence = evaluate(&current, &set, &detail, false);
-        assert_eq!(evidence.status, "update_available");
+        assert_eq!(evidence.status, CompatibilityStatus::UpdateAvailable);
         assert_eq!(
             evidence.candidate.map(|release| release.release_id),
             Some(2)
@@ -259,7 +321,7 @@ mod tests {
         };
         assert_eq!(
             evaluate(&current, &set, &detail, false).status,
-            "update_required"
+            CompatibilityStatus::UpdateRequired
         );
     }
 
@@ -276,7 +338,10 @@ mod tests {
             thumbnail: None,
             releases: vec![release(1, "1.0.0", &["1.22.7"])],
         };
-        assert_eq!(evaluate(&current, &set, &detail, false).status, "unknown");
+        assert_eq!(
+            evaluate(&current, &set, &detail, false).status,
+            CompatibilityStatus::Unknown
+        );
     }
 
     #[test]
@@ -296,7 +361,7 @@ mod tests {
             ],
         };
         let evidence = evaluate(&current, &set, &detail, false);
-        assert_eq!(evidence.status, "no_compatible_release");
+        assert_eq!(evidence.status, CompatibilityStatus::NoCompatibleRelease);
         assert!(evidence.candidate.is_none());
     }
 
@@ -317,8 +382,8 @@ mod tests {
             ],
         };
         let evidence = evaluate(&current, &set, &detail, true);
-        assert_eq!(evidence.status, "needs_attention");
-        assert!(evidence.issues.contains(&"retracted".to_owned()));
+        assert_eq!(evidence.status, CompatibilityStatus::NeedsAttention);
+        assert!(evidence.issues.contains(&CompatibilityIssue::Retracted));
         assert_eq!(
             evidence.candidate.map(|release| release.release_id),
             Some(2)
