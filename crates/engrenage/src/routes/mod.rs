@@ -72,6 +72,11 @@ pub fn build_router_with_assets(state: AppState, dir: PathBuf) -> Router {
                 .route("/catalog", get(mods_handlers::catalog))
                 .route("/catalog/{id}", get(mods_handlers::detail))
                 .route("/versions/{version}", get(mods_handlers::list))
+                .route(
+                    "/versions/{version}/import-sources",
+                    get(mods_handlers::import_sources),
+                )
+                .route("/versions/{version}/import", post(mods_handlers::import))
                 .route("/versions/{version}/check", post(mods_handlers::check))
                 .route(
                     "/versions/{version}/update-all",

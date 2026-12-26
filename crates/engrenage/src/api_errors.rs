@@ -23,6 +23,16 @@ impl From<gameserver::mods::ModError> for AppError {
                 ErrorCode::RevisionConflict,
                 "manifest revision changed".into(),
             ),
+            ModError::SameVersion => AppError::BadRequest(
+                ErrorCode::BadRequest,
+                "source and target are the same".into(),
+            ),
+            ModError::EmptySource => {
+                AppError::Conflict(ErrorCode::Conflict, "source has no mods".into())
+            }
+            ModError::NonemptyTarget => {
+                AppError::Conflict(ErrorCode::Conflict, "target already has mods".into())
+            }
             ModError::InvalidSelection => {
                 AppError::BadRequest(ErrorCode::BadRequest, "invalid update selection".into())
             }
@@ -147,6 +157,11 @@ impl From<gameserver::lifecycle::error::AssignError> for AppError {
                 ErrorCode::ServerRunning,
                 "stop the server before changing versions".to_owned(),
             ),
+            AssignError::ModsNotApplied => AppError::Conflict(
+                ErrorCode::ModsNotApplied,
+                "apply live mods before switching game versions".to_owned(),
+            ),
+            AssignError::Io(err) => AppError::Internal(err.into()),
             AssignError::Internal(err) => AppError::Internal(err.into()),
         }
     }
@@ -200,6 +215,7 @@ impl From<gameserver::versions::error::DeleteTarballError> for AppError {
             ),
             DeleteTarballError::Internal(err) => AppError::Internal(err.into()),
             DeleteTarballError::Io(err) => AppError::Internal(err.into()),
+            DeleteTarballError::Mods(err) => err.into(),
         }
     }
 }

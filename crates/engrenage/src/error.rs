@@ -28,6 +28,7 @@ pub enum ErrorCode {
     VersionNotDownloaded,
     VersionNotInstalled,
     VersionInUse,
+    ModsNotApplied,
     ServerRunning,
     ServerNotRunning,
     ServerNotConfigured,

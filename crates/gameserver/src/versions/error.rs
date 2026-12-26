@@ -31,4 +31,6 @@ pub enum DeleteTarballError {
     Internal(#[from] DbError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Mods(#[from] crate::mods::ModError),
 }

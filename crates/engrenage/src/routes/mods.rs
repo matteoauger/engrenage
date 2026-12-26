@@ -62,6 +62,41 @@ pub struct UpdateAllRequest {
     expected_revision: u64,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportRequest {
+    source_version: String,
+    expected_source_revision: u64,
+    expected_target_revision: u64,
+}
+
+pub async fn import_sources(
+    State(state): State<AppState>,
+    Path(version): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    let sources = state.services.mods.import_sources(&version).await?;
+    Ok(Json(json!({ "sources": sources })))
+}
+
+pub async fn import(
+    State(state): State<AppState>,
+    Path(version): Path<String>,
+    Json(input): Json<ImportRequest>,
+) -> Result<Response, AppError> {
+    let job = state
+        .services
+        .mods
+        .start_import(
+            (*state.services.server).clone(),
+            version,
+            input.source_version,
+            input.expected_source_revision,
+            input.expected_target_revision,
+        )
+        .await?;
+    Ok((StatusCode::ACCEPTED, Json(job)).into_response())
+}
+
 pub async fn catalog(
     State(state): State<AppState>,
     Query(input): Query<CatalogQuery>,

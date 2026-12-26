@@ -21,6 +21,7 @@ use tokio::sync::Mutex;
 const MAX_METADATA: u64 = 64 * 1024;
 const MAX_ARCHIVE_ENTRIES: usize = 1024;
 mod compatibility;
+mod import;
 mod update;
 pub use compatibility::{CompatibilitySnapshot, ModEvidence};
 static NEXT_JOB: AtomicU64 = AtomicU64::new(1);
@@ -37,6 +38,12 @@ pub enum ModError {
     MissingMod,
     #[error("manifest revision changed")]
     RevisionConflict,
+    #[error("source and target versions must differ")]
+    SameVersion,
+    #[error("source mod set is empty")]
+    EmptySource,
+    #[error("target mod set is not empty")]
+    NonemptyTarget,
     #[error("invalid update selection")]
     InvalidSelection,
     #[error("invalid mod archive: {0}")]
@@ -60,8 +67,11 @@ impl ModError {
             Self::AlreadyAdded => "already_added",
             Self::NoCompatibleRelease => "no_compatible_release",
             Self::InvalidArchive(_) => "invalid_archive",
+            Self::EmptySource => "empty_source",
+            Self::NonemptyTarget => "nonempty_target",
+            Self::InvalidVersion => "version_not_installed",
             Self::Remote(_) | Self::Download(_) => "download_failed",
-            _ => "internal",
+            _ => "unknown",
         }
     }
 }
@@ -190,6 +200,7 @@ impl ModManager {
         self.installed(version).await?;
         let lock = self.lock(version).await;
         let _guard = lock.lock().await;
+        self.installed(version).await?;
         let dir = self.config.get().staged_mods_dir(version);
         tokio::task::spawn_blocking({
             let version = version.to_owned();
@@ -277,46 +288,14 @@ impl ModManager {
         }
         let mut entries = HashMap::new();
         for entry in &current.mods {
-            let mut detail = match self.remote.detail(entry.mod_db_id).await {
+            let detail = match self.remote.detail(entry.mod_db_id).await {
                 Ok(detail) => detail,
                 Err(error) => {
                     tracing::warn!(%error, version, mod_id = %entry.mod_id, "mod compatibility unavailable");
                     return self.mark_check_stale(version, current.revision).await;
                 }
             };
-            let retracted = match self
-                .remote
-                .retracted(entry.mod_db_id, entry.release_id)
-                .await
-            {
-                Ok(retracted) => retracted,
-                Err(error) => {
-                    tracing::warn!(%error, version, mod_id = %entry.mod_id, "mod retraction status unavailable");
-                    return self.mark_check_stale(version, current.revision).await;
-                }
-            };
-            let evidence = loop {
-                let evidence = compatibility::evaluate(entry, &current, &detail, retracted);
-                let Some(candidate) = &evidence.candidate else {
-                    break evidence;
-                };
-                match self
-                    .remote
-                    .retracted(entry.mod_db_id, candidate.release_id)
-                    .await
-                {
-                    Ok(true) => {
-                        detail
-                            .releases
-                            .retain(|release| release.release_id != candidate.release_id);
-                    }
-                    Ok(false) => break evidence,
-                    Err(error) => {
-                        tracing::warn!(%error, version, mod_id = %entry.mod_id, "mod candidate retraction status unavailable");
-                        return self.mark_check_stale(version, current.revision).await;
-                    }
-                }
-            };
+            let evidence = compatibility::evaluate(entry, &current, &detail);
             entries.insert(entry.mod_id.clone(), evidence);
         }
         let checked_at = std::time::SystemTime::now()
@@ -381,6 +360,7 @@ impl ModManager {
         self.installed(version).await?;
         let lock = self.lock(version).await;
         let _guard = lock.lock().await;
+        self.installed(version).await?;
         let dir = self.config.get().staged_mods_dir(version);
         let version = version.to_owned();
         let mod_id = mod_id.to_owned();
@@ -551,9 +531,7 @@ impl ModManager {
                         .any(|tag| tag == version)
             })
             .ok_or(ModError::NoCompatibleRelease)?;
-        if detail.side.eq_ignore_ascii_case("client")
-            || self.remote.retracted(mod_db_id, release_id).await?
-        {
+        if detail.side.eq_ignore_ascii_case("client") {
             return Err(ModError::NoCompatibleRelease);
         }
         validate_file_name(&release.file_name)?;
@@ -1054,9 +1032,21 @@ fn commit_set(
     dir: &Path,
     version: &str,
     expected: u64,
+    manifest: Manifest,
+    additions: &HashMap<String, PathBuf>,
+    images: &HashMap<String, Vec<u8>>,
+) -> Result<Manifest, ModError> {
+    commit_set_with_progress(dir, version, expected, manifest, additions, images, |_| {})
+}
+
+fn commit_set_with_progress(
+    dir: &Path,
+    version: &str,
+    expected: u64,
     mut manifest: Manifest,
     additions: &HashMap<String, PathBuf>,
     images: &HashMap<String, Vec<u8>>,
+    progress: impl Fn(u64),
 ) -> Result<Manifest, ModError> {
     let existing = read_manifest_for_list(dir, version)?;
     if existing.revision != expected {
@@ -1069,13 +1059,15 @@ fn commit_set(
         fs::create_dir(&mods)?;
         let image_dir = candidate.join("images");
         fs::create_dir(&image_dir)?;
+        let mut copied = 0u64;
         for entry in &manifest.mods {
             validate_file_name(&entry.file_name)?;
             let source = additions
                 .get(&entry.file_name)
                 .cloned()
                 .unwrap_or_else(|| dir.join("mods").join(&entry.file_name));
-            fs::copy(source, mods.join(&entry.file_name))?;
+            copied += fs::copy(source, mods.join(&entry.file_name))?;
+            progress(copied);
             if let Some(name) = &entry.thumbnail_file_name {
                 validate_thumbnail_name(entry, name)?;
                 if let Some(bytes) = images.get(name) {

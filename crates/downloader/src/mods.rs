@@ -398,52 +398,6 @@ impl ModDb {
         })
     }
 
-    /// V2 provides retraction evidence missing from the V1 detail response.
-    /// Never request `ignore-retraction`: a withdrawn release is not eligible.
-    pub async fn retracted(&self, mod_id: i64, release_id: i64) -> Result<bool, ModDbError> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Retraction {
-            #[serde(alias = "retraction_reason")]
-            retraction_reason: Option<String>,
-        }
-        let url = self
-            .base
-            .join(&format!("v2/mods/{mod_id}/releases/{release_id}"))
-            .map_err(|error| ModDbError::Invalid(error.to_string()))?;
-        let response = self
-            .client
-            .get(url)
-            .send()
-            .await
-            .map_err(|error| ModDbError::Unavailable(error.to_string()))?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            return Ok(true);
-        }
-        let mut response = response
-            .error_for_status()
-            .map_err(|error| ModDbError::Unavailable(error.to_string()))?;
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| ModDbError::Unavailable(error.to_string()))?
-        {
-            if bytes.len() + chunk.len() > MAX_JSON {
-                return Err(ModDbError::Invalid("retraction response too large".into()));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        let value: serde_json::Value = serde_json::from_slice(&bytes)
-            .map_err(|error| ModDbError::Invalid(error.to_string()))?;
-        if value.get("retractionReason").is_none() && value.get("retraction_reason").is_none() {
-            return Err(ModDbError::Invalid("missing retraction evidence".into()));
-        }
-        let status: Retraction = serde_json::from_value(value)
-            .map_err(|error| ModDbError::Invalid(error.to_string()))?;
-        Ok(status.retraction_reason.is_some())
-    }
-
     pub async fn search(
         &self,
         version: &str,

@@ -54,6 +54,20 @@ pub async fn assign_version(state: &GameServer, version_name: &str) -> Result<St
         return Err(AssignError::Running);
     }
 
+    let current = assigned_version(state).await?;
+    let live_mods = state.config.get().server_data_dir().join("Mods");
+    let has_live_mods = match std::fs::read_dir(live_mods) {
+        Ok(mut entries) => entries.next().transpose()?.is_some(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error.into()),
+    };
+    if current.as_deref() != Some(version.name().as_str())
+        && has_live_mods
+        && (current.is_some() || state.config.get().staging_dir().is_dir())
+    {
+        return Err(AssignError::ModsNotApplied);
+    }
+
     server_settings::assign(&state.db, version.name()).await?;
     Ok(version.name())
 }
@@ -207,6 +221,39 @@ mod tests {
             assigned_version(&state).await.unwrap(),
             Some("1.22.7".to_owned())
         );
+    }
+
+    #[tokio::test]
+    async fn switching_version_refuses_to_carry_live_mods_before_apply_exists() {
+        let (state, data_dir) = test_state();
+        for version in ["1.22.7", "1.22.8"] {
+            game_versions::insert_version_if_absent(
+                &state.db,
+                version.to_owned(),
+                "stable".to_owned(),
+                "manual".to_owned(),
+            )
+            .await
+            .unwrap();
+            std::fs::create_dir_all(data_dir.join("runners").join(version)).unwrap();
+        }
+        server_settings::assign(&state.db, "1.22.7".to_owned())
+            .await
+            .unwrap();
+        let live = state.config.get().server_data_dir().join("Mods");
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::write(live.join("fixture.zip"), b"live").unwrap();
+
+        assert!(matches!(
+            assign_version(&state, "1.22.8").await,
+            Err(AssignError::ModsNotApplied)
+        ));
+        assert_eq!(
+            assigned_version(&state).await.unwrap().as_deref(),
+            Some("1.22.7")
+        );
+        std::fs::remove_file(live.join("fixture.zip")).unwrap();
+        assert_eq!(assign_version(&state, "1.22.8").await.unwrap(), "1.22.8");
     }
 
     #[tokio::test]

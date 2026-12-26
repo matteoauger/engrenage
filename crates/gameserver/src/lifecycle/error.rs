@@ -38,6 +38,10 @@ pub enum AssignError {
     NotInstalled(String),
     #[error("the server is running; changing versions requires a stop first")]
     Running,
+    #[error("live mods must be applied before switching game versions")]
+    ModsNotApplied,
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
     /// Persistence failure (SQLite errors, corrupt state column).
     #[error(transparent)]
     Internal(#[from] DbError),

@@ -66,6 +66,7 @@ pub async fn refresh(state: &GameServer) -> Result<usize, RefreshError> {
 /// deletion policy.
 pub async fn delete_tarball(
     state: &GameServer,
+    mods: &crate::mods::ModManager,
     version_name: &str,
 ) -> Result<(), DeleteTarballError> {
     let version = GameVersion::parse(version_name)
@@ -102,9 +103,27 @@ pub async fn delete_tarball(
     let config = state.config.get();
     let tarball = config.downloads_dir().join(version.server_filename());
     let folder = config.runner_folder(&name);
+    let staging = config.staged_mods_dir(&name);
     let tarball_exists = tokio::fs::try_exists(&tarball).await?;
     let folder_exists = tokio::fs::try_exists(&folder).await?;
-    if download.is_none() && installation.is_none() && !tarball_exists && !folder_exists {
+    let staging_exists = [
+        staging,
+        config.staging_dir().join(format!(".{name}.candidate")),
+        config.staging_dir().join(format!(".{name}.backup")),
+        config.staging_dir().join(format!(".{name}.journal")),
+    ]
+    .into_iter()
+    .try_fold(false, |found, path| match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(found),
+        Err(error) => Err(error),
+    })?;
+    if download.is_none()
+        && installation.is_none()
+        && !tarball_exists
+        && !folder_exists
+        && !staging_exists
+    {
         return Err(DeleteTarballError::NotFound);
     }
 
@@ -120,6 +139,7 @@ pub async fn delete_tarball(
     {
         return Err(err.into());
     }
+    mods.remove_version_storage(&name).await?;
 
     // Rows are removed only after both filesystem operations succeed.
     // Repository deletes tolerate a row already removed by an earlier

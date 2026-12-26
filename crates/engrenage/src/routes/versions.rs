@@ -162,7 +162,7 @@ pub async fn delete_download(
     Extension(ctx): Extension<SessionContext>,
     Path(version): Path<String>,
 ) -> Result<StatusCode, AppError> {
-    versions::delete_tarball(&state.services.server, &version).await?;
+    versions::delete_tarball(&state.services.server, &state.services.mods, &version).await?;
     audit::record(
         &state.db,
         "version_delete",

@@ -38,7 +38,7 @@ pub enum CompatibilityIssue {
     UnknownConstraint { id: String, minimum: String },
     MissingDependency { mod_id: String },
     DependencyVersion { mod_id: String, minimum: String },
-    Retracted,
+    Retracted, // Preserved for deserializing older compatibility snapshots.
     Withdrawn,
 }
 
@@ -121,16 +121,8 @@ pub fn issues(entry: &ModEntry, manifest: &Manifest) -> Vec<CompatibilityIssue> 
     issues
 }
 
-pub fn evaluate(
-    entry: &ModEntry,
-    manifest: &Manifest,
-    detail: &ModDetail,
-    retracted: bool,
-) -> ModEvidence {
+pub fn evaluate(entry: &ModEntry, manifest: &Manifest, detail: &ModDetail) -> ModEvidence {
     let mut issues = issues(entry, manifest);
-    if retracted {
-        issues.push(CompatibilityIssue::Retracted);
-    }
     if detail.side.eq_ignore_ascii_case("client") {
         issues.push(CompatibilityIssue::ClientOnly);
     }
@@ -295,7 +287,7 @@ mod tests {
                 release(2, "2.0.0", &["1.22.7"]),
             ],
         };
-        let evidence = evaluate(&current, &set, &detail, false);
+        let evidence = evaluate(&current, &set, &detail);
         assert_eq!(evidence.status, CompatibilityStatus::UpdateAvailable);
         assert_eq!(
             evidence.candidate.map(|release| release.release_id),
@@ -320,7 +312,7 @@ mod tests {
             ],
         };
         assert_eq!(
-            evaluate(&current, &set, &detail, false).status,
+            evaluate(&current, &set, &detail).status,
             CompatibilityStatus::UpdateRequired
         );
     }
@@ -339,7 +331,7 @@ mod tests {
             releases: vec![release(1, "1.0.0", &["1.22.7"])],
         };
         assert_eq!(
-            evaluate(&current, &set, &detail, false).status,
+            evaluate(&current, &set, &detail).status,
             CompatibilityStatus::Unknown
         );
     }
@@ -360,33 +352,8 @@ mod tests {
                 release(2, "1.5.0", &["1.22.7"]),
             ],
         };
-        let evidence = evaluate(&current, &set, &detail, false);
+        let evidence = evaluate(&current, &set, &detail);
         assert_eq!(evidence.status, CompatibilityStatus::NoCompatibleRelease);
         assert!(evidence.candidate.is_none());
-    }
-
-    #[test]
-    fn retracted_current_release_preserves_separate_update_evidence() {
-        let current = entry("fixture", "1.0.0", &[]);
-        let set = manifest(vec![current.clone()]);
-        let detail = ModDetail {
-            mod_db_id: 1,
-            asset_id: None,
-            name: "fixture".into(),
-            description: String::new(),
-            side: "universal".into(),
-            thumbnail: None,
-            releases: vec![
-                release(1, "1.0.0", &["1.22.7"]),
-                release(2, "2.0.0", &["1.22.7"]),
-            ],
-        };
-        let evidence = evaluate(&current, &set, &detail, true);
-        assert_eq!(evidence.status, CompatibilityStatus::NeedsAttention);
-        assert!(evidence.issues.contains(&CompatibilityIssue::Retracted));
-        assert_eq!(
-            evidence.candidate.map(|release| release.release_id),
-            Some(2)
-        );
     }
 }
