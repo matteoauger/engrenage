@@ -22,6 +22,8 @@ interface MyModsPanelProps {
     busy: boolean
     onRetry: () => void
     onExplore: () => void
+    onImport: () => void
+    canImport: boolean
     onCheck: () => void
     onReview: (modDbId: number) => void
     onUpdate: (modId: string, releaseId: number) => void
@@ -44,6 +46,8 @@ export function MyModsPanel({
     busy,
     onRetry,
     onExplore,
+    onImport,
+    canImport,
     onCheck,
     onReview,
     onUpdate,
@@ -202,13 +206,23 @@ export function MyModsPanel({
                     <p className="relative mx-auto mt-2 max-w-md text-sm text-text-muted">
                         {t('mods.emptyBody')}
                     </p>
-                    <Button
-                        variant="primary"
-                        className="relative mt-5"
-                        onClick={onExplore}
-                    >
-                        {t('mods.browseCatalog')}
-                    </Button>
+                    <div className="relative mt-5 flex flex-wrap justify-center gap-2">
+                        {canImport && (
+                            <Button
+                                variant="primary"
+                                onClick={onImport}
+                                disabled={busy}
+                            >
+                                {t('mods.importAction')}
+                            </Button>
+                        )}
+                        <Button
+                            variant={canImport ? 'secondary' : 'primary'}
+                            onClick={onExplore}
+                        >
+                            {t('mods.browseCatalog')}
+                        </Button>
+                    </div>
                 </div>
             )}
         </section>

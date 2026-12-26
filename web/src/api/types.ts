@@ -141,6 +141,10 @@ export interface ModOperation {
     error: string | null
 }
 
+export interface ModImportSources {
+    sources: { version: string; revision: number; modCount: number }[]
+}
+
 /** Player-data snapshot returned by `GET /api/players`. */
 export interface PlayersResponse {
     players: PlayerInfo[]

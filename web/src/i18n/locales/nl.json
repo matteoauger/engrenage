@@ -257,6 +257,7 @@
         "noSearchResultsHint": "Probeer een andere naam, speler-ID of rol."
     },
     "config": {
+        "manageMods": "Mods beheren",
         "title": "Configuratie",
         "serverVersionTitle": "Serverversie",
         "channelLabel": "Kanaal",
@@ -356,6 +357,7 @@
         "versionNotDownloaded": "Deze versie is nog niet gedownload",
         "versionNotInstalled": "Deze versie is nog niet uitgepakt",
         "versionInUse": "Deze versie is in gebruik en kan niet worden verwijderd",
+        "modsNotApplied": "Wisselen van versie met actieve mods kan pas wanneer mods toegepast kunnen worden.",
         "serverRunning": "De server is actief — stop deze eerst",
         "serverNotRunning": "De server is niet actief",
         "serverNotConfigured": "Er is geen versie aan de server toegewezen",
@@ -433,6 +435,17 @@
         "entryTruncated": "Deze regel is lang; de getoonde ruwe tekst is afgekapt."
     },
     "mods": {
+        "importAction": "Importeren uit een andere runner",
+        "importTitle": "Mods importeren",
+        "importDescription": "Kopieer exact dezelfde modversies uit een andere geïnstalleerde versie. Sommige moeten mogelijk worden bijgewerkt of verwijderd. De bron en draaiende server blijven ongewijzigd.",
+        "importSource": "Bronversie",
+        "importSourceOption": "{{version}} · {{count}} mods",
+        "importNoSources": "Geen andere geïnstalleerde versie bevat mods om te importeren.",
+        "importSourcesFailed": "Importbronnen konden niet worden geladen.",
+        "importFailed": "Import kon niet worden gestart. Controleer de bron en probeer opnieuw.",
+        "importing": "Import starten…",
+        "importingProgress": "Mods importeren… {{bytes}} gekopieerd",
+        "imported": "Mods geïmporteerd",
         "title": "Mods",
         "subtitle": "Stel per Vintage Story-versie een modpakket samen uit de catalogus.",
         "notAppliedTitle": "Wijzigingen worden niet op de server toegepast.",
@@ -512,6 +525,9 @@
         "viewMyMods": "Mijn mods bekijken",
         "actionFailed": "De modactie kon niet worden voltooid. Controleer de vernieuwde lijst en probeer het opnieuw.",
         "operationErrors": {
+            "empty_source": "De bronversie bevat geen mods.",
+            "nonempty_target": "De doelversie bevat al mods.",
+            "version_not_installed": "Een versie is niet meer geïnstalleerd.",
             "revision_conflict": "De modlijst is ondertussen gewijzigd. Controleer de vernieuwde lijst en probeer het opnieuw.",
             "already_added": "Deze mod staat al bij Mijn mods.",
             "no_compatible_release": "Deze release geeft geen ondersteuning voor deze gameversie op.",

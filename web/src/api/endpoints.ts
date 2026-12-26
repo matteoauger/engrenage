@@ -42,6 +42,10 @@ export const endpoints = {
             `/api/mods/catalog/${id}?${new URLSearchParams({ gameVersion: version })}`,
         version: (version: string) =>
             `/api/mods/versions/${encodeURIComponent(version)}`,
+        importSources: (version: string) =>
+            `/api/mods/versions/${encodeURIComponent(version)}/import-sources`,
+        import: (version: string) =>
+            `/api/mods/versions/${encodeURIComponent(version)}/import`,
         check: (version: string) =>
             `/api/mods/versions/${encodeURIComponent(version)}/check`,
         entries: (version: string) =>

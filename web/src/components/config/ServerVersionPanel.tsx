@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -43,6 +44,7 @@ import { ConfigQueryState } from './ConfigQueryState'
  */
 export function ServerVersionPanel() {
     const { t } = useTranslation()
+    const navigate = useNavigate()
     const { push } = useToast()
     const queryClient = useQueryClient()
     const statusLink = useStatusWsLink()
@@ -365,6 +367,15 @@ export function ServerVersionPanel() {
                     variant: 'secondary',
                     disabled: downloadDisabled,
                     className: 'disabled:hover:bg-transparent',
+                },
+                {
+                    label: t('config.manageMods'),
+                    onClick: () =>
+                        navigate(
+                            `/mods?${new URLSearchParams({ tab: 'my-mods', version: selectedVersion ?? '' })}`
+                        ),
+                    variant: 'secondary',
+                    disabled: !isInstalled || isExtracting || isDownloading,
                 },
                 {
                     label: t('config.saveButton'),

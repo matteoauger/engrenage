@@ -257,6 +257,7 @@
         "noSearchResultsHint": "Versuche einen anderen Namen, eine Spieler-ID oder Rolle."
     },
     "config": {
+        "manageMods": "Mods verwalten",
         "title": "Konfiguration",
         "serverVersionTitle": "Server-Version",
         "channelLabel": "Kanal",
@@ -356,6 +357,7 @@
         "versionNotDownloaded": "Diese Version ist noch nicht heruntergeladen",
         "versionNotInstalled": "Diese Version ist noch nicht entpackt",
         "versionInUse": "Diese Version wird verwendet und kann nicht entfernt werden",
+        "modsNotApplied": "Ein Versionswechsel mit aktiven Mods ist erst möglich, wenn Mods angewendet werden können.",
         "serverRunning": "Der Server läuft — zuerst stoppen",
         "serverNotRunning": "Der Server läuft nicht",
         "serverNotConfigured": "Dem Server ist keine Version zugewiesen",
@@ -433,6 +435,17 @@
         "entryTruncated": "Der Eintrag ist lang; der angezeigte Rohtext wurde gekürzt."
     },
     "mods": {
+        "importAction": "Von einem anderen Runner importieren",
+        "importTitle": "Mods importieren",
+        "importDescription": "Die exakten Mod-Versionen eines anderen installierten Runners kopieren. Einige müssen möglicherweise aktualisiert oder entfernt werden. Quelle und laufender Server bleiben unverändert.",
+        "importSource": "Quell-Spielversion",
+        "importSourceOption": "{{version}} · {{count}} Mods",
+        "importNoSources": "Kein anderer installierter Runner enthält Mods.",
+        "importSourcesFailed": "Importquellen konnten nicht geladen werden.",
+        "importFailed": "Import konnte nicht gestartet werden. Quelle prüfen und erneut versuchen.",
+        "importing": "Import wird gestartet…",
+        "importingProgress": "Mods werden importiert… {{bytes}} kopiert",
+        "imported": "Mods importiert",
         "title": "Mods",
         "subtitle": "Erstelle eine versionsspezifische Mod-Sammlung aus dem Vintage-Story-Katalog.",
         "notAppliedTitle": "Änderungen werden nicht angewendet.",
@@ -512,6 +525,9 @@
         "viewMyMods": "Meine Mods ansehen",
         "actionFailed": "Die Mod-Aktion konnte nicht abgeschlossen werden. Prüfe die aktualisierte Liste und versuche es erneut.",
         "operationErrors": {
+            "empty_source": "Die Quelle enthält keine Mods.",
+            "nonempty_target": "Der Ziel-Runner enthält bereits Mods.",
+            "version_not_installed": "Ein Runner ist nicht mehr installiert.",
             "revision_conflict": "Die Mod-Liste wurde zwischenzeitlich geändert. Prüfe die aktualisierte Liste und versuche es erneut.",
             "already_added": "Diese Mod ist bereits unter „Meine Mods“.",
             "no_compatible_release": "Dieses Release unterstützt diese Spielversion laut Angaben nicht.",

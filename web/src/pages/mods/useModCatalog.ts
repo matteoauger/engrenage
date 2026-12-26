@@ -57,7 +57,7 @@ export function useModCatalog(version: string, exploring: boolean) {
         queryKey: ['mods', 'detail', version, selected],
         queryFn: () =>
             apiGet<ModDetail>(endpoints.mods.detail(selected!, version)),
-        enabled: !!version && selected !== null && exploring,
+        enabled: !!version && selected !== null,
     })
 
     function submitSearch() {

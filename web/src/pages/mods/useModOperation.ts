@@ -7,7 +7,7 @@ import { endpoints } from '../../api/endpoints'
 import type { ModOperation } from '../../api/types'
 import { useToast } from '../../components/toast'
 
-type OperationKind = 'add' | 'update'
+type OperationKind = 'add' | 'update' | 'import'
 
 export function useModOperation() {
     const { t } = useTranslation()

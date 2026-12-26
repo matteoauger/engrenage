@@ -6,24 +6,19 @@ import type { StagedMod } from '../../api/types'
 import { Button } from '../../components/ui/Button'
 import { SelectField } from '../../components/ui/form/SelectField'
 import { TextField } from '../../components/ui/form/TextField'
-import { ModDetailsDialog } from './ModDetailsDialog'
 import type { useModCatalog } from './useModCatalog'
 
 interface ExplorePanelProps {
     catalog: ReturnType<typeof useModCatalog>
     staged: StagedMod[]
-    gameVersion: string
     onAdd: (modDbId: number, releaseId: number) => void
-    onUpdate: (modId: string, releaseId: number) => void
     adding: boolean
 }
 
 export function ExplorePanel({
     catalog,
     staged,
-    gameVersion,
     onAdd,
-    onUpdate,
     adding,
 }: ExplorePanelProps) {
     const { t } = useTranslation()
@@ -36,15 +31,12 @@ export function ExplorePanel({
         setCompatibleOnly,
         catalogSort,
         setCatalogSort,
-        selected,
         setSelected,
         catalogQuery,
-        detailQuery,
         items,
     } = catalog
     const supported = catalogQuery.data?.pages[0]?.versionSupported ?? true
     const alreadyAdded = new Set(staged.map((mod) => mod.modDbId))
-    const selectedMod = staged.find((mod) => mod.modDbId === selected)
     return (
         <div className="space-y-5">
             <form
@@ -228,19 +220,6 @@ export function ExplorePanel({
                     </Button>
                 </div>
             )}
-            <ModDetailsDialog
-                detail={detailQuery.data}
-                selectedMod={selectedMod}
-                selected={selected !== null}
-                gameVersion={gameVersion}
-                loading={detailQuery.isPending}
-                failed={detailQuery.isError}
-                adding={adding}
-                onRetry={() => void detailQuery.refetch()}
-                onClose={() => setSelected(null)}
-                onAdd={onAdd}
-                onUpdate={onUpdate}
-            />
         </div>
     )
 }

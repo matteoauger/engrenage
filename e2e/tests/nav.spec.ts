@@ -817,6 +817,133 @@ test('Mods waits for the assigned version before persisting a fallback', async (
     await expect(page).toHaveURL(/version=1.22.7/)
 })
 
+test('empty runner imports exact mods and reviews compatibility without switching versions', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion('1.22.7')
+    seedVersion('1.22.8')
+    expect(
+        (
+            await page.request.put('/api/server/version', {
+                data: { version: '1.22.7' },
+            })
+        ).status()
+    ).toBe(200)
+    const source = {
+        modId: 'fixture',
+        modDbId: 12,
+        releaseId: 44,
+        name: 'Fixture Mod',
+        version: '1.0.0',
+        fileName: 'fixture-1.0.0.zip',
+        dependencies: {},
+    }
+    let imported = false
+    let requested: Record<string, unknown> | null = null
+    await page.route('**/api/server/version', (route) =>
+        route.fulfill({ json: { version: '1.22.7' } })
+    )
+    await page.route('**/api/mods/versions/1.22.8/import-sources', (route) =>
+        route.fulfill({
+            json: {
+                sources: [{ version: '1.22.7', revision: 3, modCount: 1 }],
+            },
+        })
+    )
+    await page.route('**/api/mods/versions/1.22.8/import', (route) => {
+        requested = route.request().postDataJSON() as Record<string, unknown>
+        imported = true
+        return route.fulfill({
+            status: 202,
+            json: {
+                id: 'import-fixture',
+                gameVersion: '1.22.8',
+                state: 'queued',
+                bytes: 0,
+                error: null,
+            },
+        })
+    })
+    await page.route('**/api/mods/operations/import-fixture', (route) =>
+        route.fulfill({
+            json: {
+                id: 'import-fixture',
+                gameVersion: '1.22.8',
+                state: 'done',
+                bytes: 100,
+                error: null,
+            },
+        })
+    )
+    await page.route('**/api/mods/versions/1.22.8/check', (route) =>
+        route.fulfill({
+            json: {
+                schemaVersion: 1,
+                gameVersion: '1.22.8',
+                revision: 1,
+                mods: [source],
+                check: {
+                    checkedAt: Math.floor(Date.now() / 1000),
+                    stale: false,
+                    entries: {
+                        fixture: {
+                            status: 'no_compatible_release',
+                            candidate: null,
+                            issues: [],
+                        },
+                    },
+                },
+            },
+        })
+    )
+    await page.route('**/api/mods/versions/1.22.*', (route) => {
+        const isSource = new URL(route.request().url()).pathname.endsWith(
+            '/1.22.7'
+        )
+        return route.fulfill({
+            json: {
+                schemaVersion: 1,
+                gameVersion: isSource ? '1.22.7' : '1.22.8',
+                revision: isSource ? 3 : imported ? 1 : 0,
+                mods: isSource || imported ? [source] : [],
+                check: null,
+            },
+        })
+    })
+    await page.goto('/config')
+    await page.getByRole('button', { name: 'Version', exact: true }).click()
+    await page.getByRole('option', { name: /1\.22\.8/ }).click()
+    await page.getByRole('button', { name: 'Manage mods' }).click()
+    await expect(page).toHaveURL(/\/mods\?tab=my-mods&version=1\.22\.8/)
+    await expect(page.getByText('A clean start')).toBeVisible()
+    await page
+        .getByRole('button', { name: 'Import from another runner' })
+        .click()
+    await expect(
+        page.getByRole('dialog', { name: 'Import mods' })
+    ).toContainText('1.22.7 · 1 mods')
+    await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Import from another runner' })
+        .click()
+    await expect(page.getByText('Fixture Mod')).toBeVisible()
+    await expect(page.getByText('No compatible release')).toBeVisible()
+    expect(requested).toEqual({
+        sourceVersion: '1.22.7',
+        expectedSourceRevision: 3,
+        expectedTargetRevision: 0,
+    })
+    await page.getByRole('button', { name: 'Game version' }).click()
+    await page.getByRole('option', { name: /1\.22\.7/ }).click()
+    await expect(page.getByText('Fixture Mod')).toBeVisible()
+    expect(
+        await (await page.request.get('/api/server/version')).json()
+    ).toEqual({
+        version: '1.22.7',
+    })
+})
+
 test('Explore blocks a second add while the first request is pending', async ({
     page,
 }) => {
@@ -1190,6 +1317,115 @@ test('failed add shows an error toast after the job finishes', async ({
             hasText: 'Could not complete the mod action.',
         })
     ).toHaveCount(1)
+})
+
+test('Review releases keeps My mods, its filter and selected version', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion('1.22.7')
+    seedVersion('1.22.8')
+    await page.route('**/api/mods/versions/1.22.8', (route) =>
+        route.fulfill({
+            json: {
+                schemaVersion: 1,
+                gameVersion: '1.22.8',
+                revision: 1,
+                mods: [
+                    {
+                        modId: 'compatible',
+                        modDbId: 12,
+                        name: 'Compatible Mod',
+                        version: '1.0.0',
+                        releaseId: 44,
+                        dependencies: {},
+                    },
+                    {
+                        modId: 'needs-review',
+                        modDbId: 13,
+                        name: 'Needs Review Mod',
+                        version: '1.0.0',
+                        releaseId: 46,
+                        dependencies: {},
+                    },
+                ],
+                check: {
+                    checkedAt: Math.floor(Date.now() / 1000),
+                    stale: false,
+                    entries: {
+                        compatible: {
+                            status: 'compatible',
+                            issues: [],
+                            candidate: null,
+                        },
+                        'needs-review': {
+                            status: 'update_required',
+                            issues: [],
+                            candidate: null,
+                        },
+                    },
+                },
+            },
+        })
+    )
+    await page.route('**/api/mods/catalog/13?**', (route) =>
+        route.fulfill({
+            json: {
+                modDbId: 13,
+                assetId: null,
+                name: 'Needs Review Mod',
+                description: 'Review available releases.',
+                side: 'both',
+                thumbnail: null,
+                releases: [
+                    {
+                        releaseId: 46,
+                        modId: 'needs-review',
+                        version: '1.0.0',
+                        fileName: 'needs-review.zip',
+                        compatibleGameVersions: ['1.22.7'],
+                    },
+                    {
+                        releaseId: 47,
+                        modId: 'needs-review',
+                        version: '2.0.0',
+                        fileName: 'needs-review-2.zip',
+                        compatibleGameVersions: ['1.22.8'],
+                    },
+                ],
+            },
+        })
+    )
+
+    await page.goto('/mods?tab=my-mods&version=1.22.8')
+    await page.getByRole('checkbox', { name: 'Needs attention' }).check()
+    await expect(page.getByText('Compatible Mod')).toHaveCount(0)
+    const review = page
+        .getByRole('listitem')
+        .filter({ hasText: 'Needs Review Mod' })
+        .getByRole('button', { name: 'Review releases' })
+    await review.click()
+
+    const dialog = page.getByRole('dialog', { name: 'Needs Review Mod' })
+    await expect(dialog.getByText('2.0.0', { exact: true })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /My mods/ })).toHaveAttribute(
+        'aria-selected',
+        'true'
+    )
+    await expect(page).toHaveURL(/\/mods\?tab=my-mods&version=1\.22\.8$/)
+    await expect(
+        page.getByRole('button', { name: 'Game version' })
+    ).toContainText('1.22.8')
+
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(review).toBeFocused()
+    await expect(
+        page.getByRole('checkbox', { name: 'Needs attention' })
+    ).toBeChecked()
+    await expect(page.getByText('Compatible Mod')).toHaveCount(0)
+    await expect(page.getByText('Needs Review Mod')).toBeVisible()
+    await expect(page).toHaveURL(/\/mods\?tab=my-mods&version=1\.22\.8$/)
 })
 
 test('My mods checks, filters, updates and removes without activating a runner', async ({

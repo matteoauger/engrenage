@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
@@ -13,7 +13,9 @@ import { Panel } from '../components/ui/Panel'
 import { cn } from '../lib/cn'
 import { useToast } from '../components/toast'
 import { MyModsPanel } from './mods/MyModsPanel'
+import { ImportModsDialog } from './mods/ImportModsDialog'
 import { ExplorePanel } from './mods/ExplorePanel'
+import { ModDetailsDialog } from './mods/ModDetailsDialog'
 import { ModsVersionSelect } from './mods/ModsVersionSelect'
 import { ModsConfirmation } from './mods/ModsConfirmation'
 import type { PendingConfirmation } from './mods/ModsConfirmation'
@@ -48,6 +50,8 @@ export function ModsPage() {
     } = useModOperation()
     const [requestError, setRequestError] = useState(false)
     const [checking, setChecking] = useState(false)
+    const [showImport, setShowImport] = useState(false)
+    const checkedImport = useRef<string | null>(null)
     const submittingRef = useRef(false)
     const [submitting, setSubmitting] = useState(false)
     const [confirmation, setConfirmation] =
@@ -62,6 +66,29 @@ export function ModsPage() {
         currentOperation?.state === 'queued' ||
         currentOperation?.state === 'running'
     const busy = submitting || isJobRunning
+
+    useEffect(() => {
+        if (
+            currentOperation?.state !== 'done' ||
+            operationKind !== 'import' ||
+            currentOperation.gameVersion !== version ||
+            checkedImport.current === currentOperation.id
+        )
+            return
+        checkedImport.current = currentOperation.id
+        void apiPost<ModManifest>(endpoints.mods.check(version), undefined)
+            .then((manifest) =>
+                queryClient.setQueryData(
+                    ['mods', 'manifest', version],
+                    manifest
+                )
+            )
+            .catch(() =>
+                queryClient.invalidateQueries({
+                    queryKey: ['mods', 'manifest', version],
+                })
+            )
+    }, [currentOperation, operationKind, queryClient, version])
 
     async function add(modDbId: number, releaseId: number) {
         if (submittingRef.current || isJobRunning) return
@@ -188,6 +215,8 @@ export function ModsPage() {
 
     function changeVersion(nextVersion: string) {
         setSelected(null)
+        setRequestError(false)
+        setShowImport(false)
         if (
             currentOperation?.state === 'done' ||
             currentOperation?.state === 'failed'
@@ -218,8 +247,12 @@ export function ModsPage() {
 
     const hasErrors = assignedQuery.isError || versionsQuery.isError
     const hasVersion = !!version
-    const completed = currentOperation?.state === 'done'
-    const failed = currentOperation?.state === 'failed'
+    const completed =
+        currentOperation?.state === 'done' &&
+        currentOperation.gameVersion === version
+    const failed =
+        currentOperation?.state === 'failed' &&
+        currentOperation.gameVersion === version
 
     return (
         <Page title={t('mods.title')} subtitle={t('mods.subtitle')}>
@@ -344,7 +377,7 @@ export function ModsPage() {
                                 </div>
                             </Alert>
                         )}
-                        {currentOperation &&
+                        {currentOperation?.gameVersion === version &&
                             (currentOperation.state === 'queued' ||
                                 currentOperation.state === 'running') && (
                                 <div
@@ -356,7 +389,9 @@ export function ModsPage() {
                                         {t(
                                             operationKind === 'add'
                                                 ? 'mods.addingProgress'
-                                                : 'mods.updatingProgress',
+                                                : operationKind === 'import'
+                                                  ? 'mods.importingProgress'
+                                                  : 'mods.updatingProgress',
                                             {
                                                 bytes: formatBytes(
                                                     operationBytes
@@ -373,7 +408,9 @@ export function ModsPage() {
                                         {t(
                                             operationKind === 'add'
                                                 ? 'mods.added'
-                                                : 'mods.updated'
+                                                : operationKind === 'import'
+                                                  ? 'mods.imported'
+                                                  : 'mods.updated'
                                         )}
                                     </span>
                                     <Button
@@ -396,11 +433,10 @@ export function ModsPage() {
                                 busy={busy}
                                 onRetry={() => void manifestQuery.refetch()}
                                 onExplore={() => changeTab('explore')}
+                                canImport={installedVersions.length > 1}
+                                onImport={() => setShowImport(true)}
                                 onCheck={() => void checkCompatibility()}
-                                onReview={(id) => {
-                                    changeTab('explore')
-                                    setSelected(id)
-                                }}
+                                onReview={setSelected}
                                 onUpdate={(modId, releaseId) =>
                                     void updateMods([{ modId, releaseId }])
                                 }
@@ -413,11 +449,7 @@ export function ModsPage() {
                             <ExplorePanel
                                 catalog={catalog}
                                 staged={manifestQuery.data?.mods ?? []}
-                                gameVersion={version}
                                 onAdd={add}
-                                onUpdate={(modId, releaseId) =>
-                                    void updateMods([{ modId, releaseId }])
-                                }
                                 adding={busy}
                             />
                         )}
@@ -436,6 +468,35 @@ export function ModsPage() {
                     }
                 }}
             />
+            <ModDetailsDialog
+                detail={catalog.detailQuery.data}
+                selectedMod={manifestQuery.data?.mods.find(
+                    (mod) => mod.modDbId === catalog.selected
+                )}
+                selected={catalog.selected !== null}
+                gameVersion={version}
+                loading={catalog.detailQuery.isPending}
+                failed={catalog.detailQuery.isError}
+                adding={busy}
+                onRetry={() => void catalog.detailQuery.refetch()}
+                onClose={() => setSelected(null)}
+                onAdd={add}
+                onUpdate={(modId, releaseId) =>
+                    void updateMods([{ modId, releaseId }])
+                }
+            />
+            {showImport && manifestQuery.data && (
+                <ImportModsDialog
+                    target={version}
+                    targetRevision={manifestQuery.data.revision}
+                    assigned={assignedQuery.data?.version ?? null}
+                    onClose={() => setShowImport(false)}
+                    onStarted={(job) => {
+                        setShowImport(false)
+                        startOperation(job, 'import')
+                    }}
+                />
+            )}
         </Page>
     )
 }

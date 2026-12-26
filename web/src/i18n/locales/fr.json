@@ -257,6 +257,7 @@
         "noSearchResultsHint": "Essayez un autre nom, identifiant ou rôle."
     },
     "config": {
+        "manageMods": "Gérer les mods",
         "title": "Configuration",
         "serverVersionTitle": "Version du serveur",
         "channelLabel": "Canal",
@@ -356,6 +357,7 @@
         "versionNotDownloaded": "Cette version n'est pas encore téléchargée",
         "versionNotInstalled": "Cette version n'est pas encore extraite",
         "versionInUse": "Cette version est utilisée et ne peut pas être supprimée",
+        "modsNotApplied": "Impossible de changer de version avec des mods actifs avant la prise en charge de leur application.",
         "serverRunning": "Le serveur est en marche — arrêtez-le d’abord",
         "serverNotRunning": "Le serveur n'est pas en marche",
         "serverNotConfigured": "Aucune version n'est assignée au serveur",
@@ -433,6 +435,17 @@
         "entryTruncated": "Entrée longue : le texte brut affiché est tronqué."
     },
     "mods": {
+        "importAction": "Importer depuis un autre serveur",
+        "importTitle": "Importer des mods",
+        "importDescription": "Copiez les versions exactes des mods d’une autre version installée. Certains mods devront peut-être être mis à jour ou supprimés. La source et le serveur actif ne changent pas.",
+        "importSource": "Version source",
+        "importSourceOption": "{{version}} · {{count}} mods",
+        "importNoSources": "Aucune autre version installée ne contient de mods à importer.",
+        "importSourcesFailed": "Impossible de charger les versions sources.",
+        "importFailed": "Impossible de démarrer l’import. Vérifiez la source et réessayez.",
+        "importing": "Démarrage de l’import…",
+        "importingProgress": "Import des mods… {{bytes}} copiés",
+        "imported": "Mods importés",
         "title": "Mods",
         "subtitle": "Créez une collection de mods propre à chaque version depuis le catalogue Vintage Story.",
         "notAppliedTitle": "Les modifications ne sont pas appliquées au serveur.",
@@ -512,6 +525,9 @@
         "viewMyMods": "Voir mes mods",
         "actionFailed": "Impossible de terminer cette action. Vérifiez la liste actualisée et réessayez.",
         "operationErrors": {
+            "empty_source": "La version source ne contient aucun mod.",
+            "nonempty_target": "La version cible contient déjà des mods.",
+            "version_not_installed": "Une version n’est plus installée.",
             "revision_conflict": "La liste a changé lors d’une autre requête. Vérifiez-la et réessayez.",
             "already_added": "Ce mod figure déjà dans Mes mods.",
             "no_compatible_release": "Cette version ne déclare pas de compatibilité avec cette version du jeu.",
