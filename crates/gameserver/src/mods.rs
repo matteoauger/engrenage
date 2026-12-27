@@ -19,7 +19,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 const MAX_METADATA: u64 = 64 * 1024;
-const MAX_ARCHIVE_ENTRIES: usize = 1024;
+// ZIPs remain capped at 64 MiB; this bounds metadata scans without rejecting asset-heavy mods.
+const MAX_ARCHIVE_ENTRIES: usize = 32_768;
 mod compatibility;
 mod import;
 mod update;
@@ -1155,14 +1156,20 @@ mod tests {
     }
 
     #[test]
-    fn archive_with_1024_entries_is_accepted() {
-        let (_tmp, path, release) = archive_with_entries(1024);
+    fn archive_with_thousands_of_entries_is_accepted() {
+        let (_tmp, path, release) = archive_with_entries(4096);
         assert!(inspect_archive(&path, &release).is_ok());
     }
 
     #[test]
-    fn archive_with_1025_entries_is_rejected() {
-        let (_tmp, path, release) = archive_with_entries(1025);
+    fn archive_at_entry_limit_is_accepted() {
+        let (_tmp, path, release) = archive_with_entries(MAX_ARCHIVE_ENTRIES);
+        assert!(inspect_archive(&path, &release).is_ok());
+    }
+
+    #[test]
+    fn archive_above_entry_limit_is_rejected() {
+        let (_tmp, path, release) = archive_with_entries(MAX_ARCHIVE_ENTRIES + 1);
         assert!(matches!(
             inspect_archive(&path, &release),
             Err(ModError::InvalidArchive(message)) if message == "too many entries"
