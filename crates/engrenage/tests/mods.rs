@@ -429,6 +429,494 @@ async fn fixture_add(app: &common::TestApp, cookie: &str) {
     assert_eq!(job["state"], "done", "{job}");
 }
 
+#[tokio::test]
+async fn deployment_reviews_applies_and_detects_external_drift() {
+    let base = mock_moddb().await;
+    let (app, cookie) = app_with_installed_version(&base).await;
+    fixture_add(&app, &cookie).await;
+    let assigned = send(
+        app.router.clone(),
+        "PUT",
+        "/api/server/version",
+        Some(r#"{"version":"1.22.7"}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(assigned.status(), StatusCode::CONFLICT);
+
+    let review = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/preview",
+        Some(r#"{"targetVersion":"1.22.7","expectedRevision":1}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(review.status(), StatusCode::OK);
+    let review: serde_json::Value = serde_json::from_str(&body_string(review).await).unwrap();
+    assert_eq!(review["added"][0]["modId"], "fixture");
+    assert_eq!(review["blockers"], serde_json::json!([]));
+    let token = review["token"].as_str().unwrap();
+
+    let stale = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/apply",
+        Some(
+            serde_json::json!({
+                "targetVersion":"1.22.7", "expectedRevision":1,
+                "previewToken":"stale"
+            })
+            .to_string(),
+        ),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(stale.status(), StatusCode::ACCEPTED);
+    let stale = wait_for_mod_job(&app, &cookie, stale).await;
+    assert_eq!(stale["state"], "failed");
+    assert_eq!(stale["error"], "revision_conflict");
+    let applied = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/apply",
+        Some(
+            serde_json::json!({
+                "targetVersion":"1.22.7", "expectedRevision":1,
+                "previewToken":token
+            })
+            .to_string(),
+        ),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(applied.status(), StatusCode::ACCEPTED);
+    let applied = wait_for_mod_job(&app, &cookie, applied).await;
+    assert_eq!(applied["state"], "done", "{applied}");
+    let live = app.config.server_data_dir().join("Mods");
+    assert_eq!(
+        std::fs::read(live.join("fixture-1.0.0.zip")).unwrap(),
+        std::fs::read(
+            app.config
+                .staged_mods_dir("1.22.7")
+                .join("mods/fixture-1.0.0.zip")
+        )
+        .unwrap()
+    );
+    let status = send(
+        app.router.clone(),
+        "GET",
+        "/api/mods/deployment",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    let status: serde_json::Value = serde_json::from_str(&body_string(status).await).unwrap();
+    assert_eq!(status["liveState"], "clean");
+    assert_eq!(status["activeVersion"], "1.22.7");
+
+    std::fs::write(live.join("unexpected.zip"), b"outside").unwrap();
+    let status = send(
+        app.router.clone(),
+        "GET",
+        "/api/mods/deployment",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    let status: serde_json::Value = serde_json::from_str(&body_string(status).await).unwrap();
+    assert_eq!(status["liveState"], "drift");
+    let review = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/preview",
+        Some(r#"{"targetVersion":"1.22.7","expectedRevision":1}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    let review: serde_json::Value = serde_json::from_str(&body_string(review).await).unwrap();
+    assert!(
+        review["blockers"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("drift"))
+    );
+}
+
+#[tokio::test]
+async fn unmanaged_live_mods_block_deployment_without_deleting_files() {
+    let base = mock_moddb().await;
+    let (app, cookie) = app_with_installed_version(&base).await;
+    let live = app.config.server_data_dir().join("Mods");
+    std::fs::create_dir_all(&live).unwrap();
+    std::fs::write(live.join("keep.zip"), b"unmanaged").unwrap();
+    let review = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/preview",
+        Some(r#"{"targetVersion":"1.22.7","expectedRevision":0}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(review.status(), StatusCode::OK);
+    let review: serde_json::Value = serde_json::from_str(&body_string(review).await).unwrap();
+    assert!(
+        review["blockers"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("unmanaged"))
+    );
+    assert_eq!(std::fs::read(live.join("keep.zip")).unwrap(), b"unmanaged");
+}
+
+#[tokio::test]
+async fn deployment_replaces_and_removes_old_archives_after_review() {
+    let base = mock_moddb().await;
+    let (app, cookie) = app_with_installed_version(&base).await;
+    let assigned = send(
+        app.router.clone(),
+        "PUT",
+        "/api/server/version",
+        Some(r#"{"version":"1.22.7"}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(assigned.status(), StatusCode::OK);
+    fixture_add(&app, &cookie).await;
+
+    for (revision, warnings) in [(1, vec![]), (2, vec![]), (3, vec!["remove_all"])] {
+        if revision == 2 {
+            std::fs::create_dir_all(app.config.server_data_dir().join("Saves")).unwrap();
+            std::fs::write(
+                app.config.server_data_dir().join("serverconfig.json"),
+                b"{}",
+            )
+            .unwrap();
+            let update = send(
+                app.router.clone(),
+                "POST",
+                "/api/mods/versions/1.22.7/entries/fixture/update",
+                Some(r#"{"releaseId":45,"expectedRevision":1}"#.into()),
+                Some(&cookie),
+            )
+            .await;
+            assert_eq!(update.status(), StatusCode::ACCEPTED);
+            assert_eq!(
+                wait_for_mod_job(&app, &cookie, update).await["state"],
+                "done"
+            );
+        }
+        if revision == 3 {
+            let remove = send(
+                app.router.clone(),
+                "DELETE",
+                "/api/mods/versions/1.22.7/entries/fixture",
+                Some(r#"{"expectedRevision":2}"#.into()),
+                Some(&cookie),
+            )
+            .await;
+            assert_eq!(remove.status(), StatusCode::OK);
+        }
+        let preview = send(
+            app.router.clone(),
+            "POST",
+            "/api/mods/deployment/preview",
+            Some(
+                serde_json::json!({"targetVersion":"1.22.7","expectedRevision":revision})
+                    .to_string(),
+            ),
+            Some(&cookie),
+        )
+        .await;
+        assert_eq!(preview.status(), StatusCode::OK);
+        let preview: serde_json::Value = serde_json::from_str(&body_string(preview).await).unwrap();
+        assert_eq!(preview["blockers"], serde_json::json!([]));
+        assert_eq!(preview["warnings"], serde_json::json!(warnings));
+        let apply = send(
+            app.router.clone(),
+            "POST",
+            "/api/mods/deployment/apply",
+            Some(
+                serde_json::json!({
+                    "targetVersion":"1.22.7","expectedRevision":revision,
+                    "previewToken":preview["token"]
+                })
+                .to_string(),
+            ),
+            Some(&cookie),
+        )
+        .await;
+        assert_eq!(apply.status(), StatusCode::ACCEPTED);
+        assert_eq!(
+            wait_for_mod_job(&app, &cookie, apply).await["state"],
+            "done"
+        );
+    }
+    let live = app.config.server_data_dir().join("Mods");
+    assert_eq!(std::fs::read_dir(live).unwrap().count(), 0);
+    let snapshot: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(app.data_dir.join("mod-deployment.json")).unwrap())
+            .unwrap();
+    assert_eq!(snapshot["mods"], serde_json::json!([]));
+}
+
+#[tokio::test]
+async fn server_start_requires_applied_mods_and_rejects_live_drift() {
+    let base = mock_moddb().await;
+    let (app, cookie) = app_with_installed_version(&base).await;
+    let assigned = send(
+        app.router.clone(),
+        "PUT",
+        "/api/server/version",
+        Some(r#"{"version":"1.22.7"}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(assigned.status(), StatusCode::OK);
+    fixture_add(&app, &cookie).await;
+
+    let start = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(start.status(), StatusCode::CONFLICT);
+    let error: serde_json::Value = serde_json::from_str(&body_string(start).await).unwrap();
+    assert_eq!(error["code"], "mods_not_applied");
+
+    let preview = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/preview",
+        Some(r#"{"targetVersion":"1.22.7","expectedRevision":1}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    let preview: serde_json::Value = serde_json::from_str(&body_string(preview).await).unwrap();
+    let apply = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/apply",
+        Some(
+            serde_json::json!({
+                "targetVersion":"1.22.7","expectedRevision":1,
+                "previewToken":preview["token"]
+            })
+            .to_string(),
+        ),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(
+        wait_for_mod_job(&app, &cookie, apply).await["state"],
+        "done"
+    );
+    let mut config = app.state.config.get();
+    config.server.child_command = Some(vec![
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/fixtures/fake-vs-server.sh"
+        )
+        .into(),
+    ]);
+    config.server.port = common::available_tcp_port();
+    app.state.config.set(config).unwrap();
+    let start = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(start.status(), StatusCode::OK);
+    let stop = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/stop",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(stop.status(), StatusCode::OK);
+
+    std::fs::write(
+        app.config.server_data_dir().join("Mods/extra.zip"),
+        b"external",
+    )
+    .unwrap();
+    let start = send(
+        app.router.clone(),
+        "POST",
+        "/api/server/start",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(start.status(), StatusCode::CONFLICT);
+    let error: serde_json::Value = serde_json::from_str(&body_string(start).await).unwrap();
+    assert_eq!(error["code"], "mods_not_applied");
+}
+
+#[tokio::test]
+async fn activating_a_clean_prepared_version_keeps_old_staging_intact() {
+    let base = mock_moddb().await;
+    let (app, cookie) = app_with_installed_version(&base).await;
+    let assigned = send(
+        app.router.clone(),
+        "PUT",
+        "/api/server/version",
+        Some(r#"{"version":"1.22.7"}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(assigned.status(), StatusCode::OK);
+    fixture_add(&app, &cookie).await;
+    seed_import_target(&app).await;
+
+    let preview = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/preview",
+        Some(r#"{"targetVersion":"1.22.7","expectedRevision":1}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    let preview: serde_json::Value = serde_json::from_str(&body_string(preview).await).unwrap();
+    let apply = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/apply",
+        Some(
+            serde_json::json!({
+                "targetVersion":"1.22.7","expectedRevision":1,
+                "previewToken":preview["token"]
+            })
+            .to_string(),
+        ),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(
+        wait_for_mod_job(&app, &cookie, apply).await["state"],
+        "done"
+    );
+    std::fs::create_dir_all(app.config.server_data_dir().join("Saves")).unwrap();
+    std::fs::write(
+        app.config.server_data_dir().join("serverconfig.json"),
+        b"{}",
+    )
+    .unwrap();
+
+    let preview = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/preview",
+        Some(r#"{"targetVersion":"1.22.8","expectedRevision":0}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    let preview: serde_json::Value = serde_json::from_str(&body_string(preview).await).unwrap();
+    assert_eq!(preview["removed"].as_array().unwrap().len(), 1);
+    assert_eq!(preview["blockers"], serde_json::json!([]));
+    let apply = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/apply",
+        Some(
+            serde_json::json!({
+                "targetVersion":"1.22.8","expectedRevision":0,
+                "previewToken":preview["token"]
+            })
+            .to_string(),
+        ),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(
+        wait_for_mod_job(&app, &cookie, apply).await["state"],
+        "done"
+    );
+    let status = send(
+        app.router.clone(),
+        "GET",
+        "/api/mods/deployment",
+        None,
+        Some(&cookie),
+    )
+    .await;
+    let status: serde_json::Value = serde_json::from_str(&body_string(status).await).unwrap();
+    assert_eq!(status["activeVersion"], "1.22.8");
+    assert_eq!(status["applied"]["gameVersion"], "1.22.8");
+    assert_eq!(
+        std::fs::read_dir(app.config.server_data_dir().join("Mods"))
+            .unwrap()
+            .count(),
+        0
+    );
+    assert!(
+        app.config
+            .staged_mods_dir("1.22.7")
+            .join("mods/fixture-1.0.0.zip")
+            .exists()
+    );
+}
+
+#[tokio::test]
+async fn offline_compatibility_is_visible_but_does_not_require_a_checkbox() {
+    let (base, unavailable) = mock_moddb_with_toggle().await;
+    let (app, cookie) = app_with_installed_version(&base).await;
+    let assigned = send(
+        app.router.clone(),
+        "PUT",
+        "/api/server/version",
+        Some(r#"{"version":"1.22.7"}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(assigned.status(), StatusCode::OK);
+    fixture_add(&app, &cookie).await;
+    unavailable.store(true, Ordering::Relaxed);
+
+    let preview = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/preview",
+        Some(r#"{"targetVersion":"1.22.7","expectedRevision":1}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    let preview: serde_json::Value = serde_json::from_str(&body_string(preview).await).unwrap();
+    assert_eq!(preview["unknown"].as_array().unwrap().len(), 1);
+    assert!(
+        preview["unknown"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("fixture:")
+    );
+    let apply = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/deployment/apply",
+        Some(
+            serde_json::json!({
+                "targetVersion":"1.22.7","expectedRevision":1,
+                "previewToken":preview["token"]
+            })
+            .to_string(),
+        ),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(
+        wait_for_mod_job(&app, &cookie, apply).await["state"],
+        "done"
+    );
+}
+
 async fn seed_import_target(app: &common::TestApp) {
     std::fs::create_dir_all(app.config.runner_folder("1.22.8")).expect("target runner");
     app.db
@@ -659,12 +1147,6 @@ async fn deleting_inactive_runner_cleans_only_its_mod_set() {
     let base = mock_moddb().await;
     let (app, cookie) = app_with_installed_version(&base).await;
     seed_import_target(&app).await;
-    fixture_add(&app, &cookie).await;
-    let import = request_import(&app, &cookie, "1.22.8", "1.22.7", 1, 0).await;
-    assert_eq!(
-        wait_for_mod_job(&app, &cookie, import).await["state"],
-        "done"
-    );
     let assign = send(
         app.router.clone(),
         "PUT",
@@ -674,6 +1156,12 @@ async fn deleting_inactive_runner_cleans_only_its_mod_set() {
     )
     .await;
     assert_eq!(assign.status(), StatusCode::OK);
+    fixture_add(&app, &cookie).await;
+    let import = request_import(&app, &cookie, "1.22.8", "1.22.7", 1, 0).await;
+    assert_eq!(
+        wait_for_mod_job(&app, &cookie, import).await["state"],
+        "done"
+    );
     let delete_active = send(
         app.router.clone(),
         "DELETE",
@@ -948,7 +1436,6 @@ async fn assignment_refuses_different_runner_while_live_mods_exist() {
     let base = mock_moddb().await;
     let (app, cookie) = app_with_installed_version(&base).await;
     seed_import_target(&app).await;
-    fixture_add(&app, &cookie).await;
     let assign = send(
         app.router.clone(),
         "PUT",
@@ -958,6 +1445,7 @@ async fn assignment_refuses_different_runner_while_live_mods_exist() {
     )
     .await;
     assert_eq!(assign.status(), StatusCode::OK);
+    fixture_add(&app, &cookie).await;
     let live = app.config.server_data_dir().join("Mods");
     std::fs::create_dir_all(&live).expect("live Mods");
     std::fs::write(live.join("keep.zip"), b"old live mod").expect("live archive");

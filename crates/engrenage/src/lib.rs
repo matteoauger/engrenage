@@ -95,6 +95,12 @@ pub async fn run(args: Args) -> anyhow::Result<()> {
         .recover_interrupted()
         .await
         .context("recovering interrupted mod downloads")?;
+    state
+        .services
+        .mods
+        .recover_deployment()
+        .await
+        .context("recovering interrupted live mod deployment")?;
 
     // Queued/running downloads and installations can only be leftovers
     // from a previous process; release their slots before anything can

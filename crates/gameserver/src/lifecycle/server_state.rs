@@ -62,10 +62,29 @@ pub async fn assign_version(state: &GameServer, version_name: &str) -> Result<St
         Err(error) => return Err(error.into()),
     };
     if current.as_deref() != Some(version.name().as_str())
-        && has_live_mods
-        && (current.is_some() || state.config.get().staging_dir().is_dir())
+        && (state
+            .config
+            .get()
+            .data_dir
+            .join(".mod-deployment-journal.json")
+            .exists()
+            || state
+                .config
+                .get()
+                .data_dir
+                .join("mod-deployment.json")
+                .exists()
+            || (has_live_mods && (current.is_some() || state.config.get().staging_dir().is_dir())))
     {
         return Err(AssignError::ModsNotApplied);
+    }
+    if current.as_deref() != Some(version.name().as_str()) {
+        let config = state.config.get();
+        let target = version.name();
+        tokio::task::spawn_blocking(move || crate::mods::verify_launch(&config, &target))
+            .await
+            .map_err(|_| AssignError::ModsNotApplied)?
+            .map_err(|_| AssignError::ModsNotApplied)?;
     }
 
     server_settings::assign(&state.db, version.name()).await?;

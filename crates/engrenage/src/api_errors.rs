@@ -36,6 +36,15 @@ impl From<gameserver::mods::ModError> for AppError {
             ModError::InvalidSelection => {
                 AppError::BadRequest(ErrorCode::BadRequest, "invalid update selection".into())
             }
+            ModError::LiveDrift => AppError::Conflict(
+                ErrorCode::ModsNotApplied,
+                "live mods require reconciliation".into(),
+            ),
+            ModError::StalePreview => AppError::Conflict(
+                ErrorCode::RevisionConflict,
+                "deployment preview changed".into(),
+            ),
+            ModError::DeploymentBlocked(reason) => AppError::Conflict(ErrorCode::Conflict, reason),
             ModError::InvalidArchive(message) => AppError::Internal(anyhow::anyhow!(message)),
             ModError::Download(message) => {
                 AppError::Unavailable(ErrorCode::DownloadFailed, message)
@@ -134,6 +143,10 @@ impl From<gameserver::lifecycle::error::ManagerError> for AppError {
             ManagerError::ShuttingDown => AppError::Conflict(
                 ErrorCode::Conflict,
                 "the server is shutting down".to_owned(),
+            ),
+            ManagerError::ModsNotApplied => AppError::Conflict(
+                ErrorCode::ModsNotApplied,
+                "applied mods do not match the assigned runner".to_owned(),
             ),
         }
     }

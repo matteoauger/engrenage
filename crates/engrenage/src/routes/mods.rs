@@ -70,6 +70,67 @@ pub struct ImportRequest {
     expected_target_revision: u64,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewRequest {
+    target_version: String,
+    expected_revision: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyRequest {
+    target_version: String,
+    expected_revision: u64,
+    preview_token: String,
+}
+
+pub async fn deployment(
+    State(state): State<AppState>,
+) -> Result<Json<gameserver::mods::DeploymentStatus>, AppError> {
+    Ok(Json(
+        state
+            .services
+            .mods
+            .deployment(&state.services.server)
+            .await?,
+    ))
+}
+
+pub async fn preview_deployment(
+    State(state): State<AppState>,
+    Json(input): Json<PreviewRequest>,
+) -> Result<Json<gameserver::mods::DeploymentPreview>, AppError> {
+    Ok(Json(
+        state
+            .services
+            .mods
+            .preview(
+                &state.services.server,
+                &input.target_version,
+                input.expected_revision,
+            )
+            .await?,
+    ))
+}
+
+pub async fn apply_deployment(
+    State(state): State<AppState>,
+    Json(input): Json<ApplyRequest>,
+) -> Result<Response, AppError> {
+    let job = state
+        .services
+        .mods
+        .start_apply(
+            &state.services.server,
+            &input.target_version,
+            input.expected_revision,
+            &input.preview_token,
+        )
+        .await?;
+    Ok((StatusCode::ACCEPTED, Json(job)).into_response())
+}
+
 pub async fn import_sources(
     State(state): State<AppState>,
     Path(version): Path<String>,

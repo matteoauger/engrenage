@@ -22,9 +22,12 @@ const MAX_METADATA: u64 = 64 * 1024;
 // ZIPs remain capped at 64 MiB; this bounds metadata scans without rejecting asset-heavy mods.
 const MAX_ARCHIVE_ENTRIES: usize = 32_768;
 mod compatibility;
+mod deployment;
 mod import;
 mod update;
 pub use compatibility::{CompatibilitySnapshot, ModEvidence};
+pub(crate) use deployment::verify_launch;
+pub use deployment::{AppliedDeployment, DeploymentPreview, DeploymentStatus};
 static NEXT_JOB: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, thiserror::Error)]
@@ -47,6 +50,12 @@ pub enum ModError {
     NonemptyTarget,
     #[error("invalid update selection")]
     InvalidSelection,
+    #[error("live mods are unmanaged or have changed outside Engrenage")]
+    LiveDrift,
+    #[error("deployment preview is stale")]
+    StalePreview,
+    #[error("deployment is blocked: {0}")]
+    DeploymentBlocked(String),
     #[error("invalid mod archive: {0}")]
     InvalidArchive(String),
     #[error("download failed: {0}")]
@@ -71,6 +80,9 @@ impl ModError {
             Self::EmptySource => "empty_source",
             Self::NonemptyTarget => "nonempty_target",
             Self::InvalidVersion => "version_not_installed",
+            Self::LiveDrift => "live_drift",
+            Self::StalePreview => "revision_conflict",
+            Self::DeploymentBlocked(_) => "deployment_blocked",
             Self::Remote(_) | Self::Download(_) => "download_failed",
             _ => "unknown",
         }

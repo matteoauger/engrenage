@@ -525,6 +525,14 @@ async fn resolve_launch_config(state: &GameServer) -> Result<LaunchConfig, Manag
     if !install::installed_present(&config, &version) {
         return Err(ManagerError::NotInstalled(version_name));
     }
+    tokio::task::spawn_blocking({
+        let config = config.clone();
+        let version_name = version_name.clone();
+        move || crate::mods::verify_launch(&config, &version_name)
+    })
+    .await
+    .map_err(|_| ManagerError::ModsNotApplied)?
+    .map_err(|_| ManagerError::ModsNotApplied)?;
 
     Ok(build_launch_config(&config, &version))
 }

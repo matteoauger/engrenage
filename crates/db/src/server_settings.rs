@@ -29,6 +29,11 @@ pub async fn current_version(db: &Db) -> Result<Option<String>, DbError> {
 
 /// Assign (or overwrite) the server version, stamping `updated_at`.
 pub async fn assign(db: &Db, version: String) -> Result<(), DbError> {
+    set_version(db, Some(version)).await
+}
+
+/// Restore an assignment, including the initially unassigned state.
+pub async fn set_version(db: &Db, version: Option<String>) -> Result<(), DbError> {
     let now = unix_now();
     db.with_conn(move |conn| {
         conn.execute(

@@ -25,6 +25,8 @@ pub enum ManagerError {
     /// refused while the shutdown converges.
     #[error("the server is shutting down")]
     ShuttingDown,
+    #[error("the applied mods do not match the selected runner or live files have changed")]
+    ModsNotApplied,
 }
 
 /// Why a version could not be assigned.

@@ -70,6 +70,12 @@ pub fn build_router_with_assets(state: AppState, dir: PathBuf) -> Router {
             "/mods",
             Router::new()
                 .route("/catalog", get(mods_handlers::catalog))
+                .route("/deployment", get(mods_handlers::deployment))
+                .route(
+                    "/deployment/preview",
+                    post(mods_handlers::preview_deployment),
+                )
+                .route("/deployment/apply", post(mods_handlers::apply_deployment))
                 .route("/catalog/{id}", get(mods_handlers::detail))
                 .route("/versions/{version}", get(mods_handlers::list))
                 .route(
