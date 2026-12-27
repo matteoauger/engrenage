@@ -116,7 +116,7 @@ struct DetailMod {
     assetid: Option<i64>,
     name: String,
     #[serde(default)]
-    text: String,
+    text: Option<String>,
     #[serde(default)]
     side: String,
     #[serde(default)]
@@ -376,7 +376,7 @@ impl ModDb {
             mod_db_id: id,
             asset_id: mod_.assetid.filter(|asset_id| *asset_id > 0),
             name: mod_.name,
-            description: strip_html(&mod_.text),
+            description: strip_html(mod_.text.as_deref().unwrap_or("")),
             side: mod_.side,
             thumbnail: mod_
                 .logofile
@@ -627,7 +627,20 @@ mod tests {
         assert_eq!(dto.assetid, Some(68592));
         assert_eq!(release.modidstr, "fixture");
         assert_eq!(release.tags, ["1.22.7"]);
-        assert_eq!(strip_html(&dto.text), "Safe & sound");
+        assert_eq!(
+            strip_html(dto.text.as_deref().unwrap_or("")),
+            "Safe & sound"
+        );
+    }
+
+    #[test]
+    fn mod_detail_fixture_accepts_null_description() {
+        let body: Envelope = serde_json::from_str(
+            r#"{"statuscode":"200","mod":{"modid":12,"name":"Fixture","text":null}}"#,
+        )
+        .expect("fixture parses");
+
+        assert_eq!(body.r#mod.expect("detail exists").text, None);
     }
 
     #[test]

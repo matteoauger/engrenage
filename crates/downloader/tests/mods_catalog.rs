@@ -52,7 +52,7 @@ async fn catalog_pages_bounded_details_and_reuses_the_listing() {
                 Json(json!({
                     "statuscode": "200",
                     "mod": {
-                        "modid": id, "name": format!("Mod {id}"), "side": "both",
+                        "modid": id, "name": format!("Mod {id}"), "text": null, "side": "both",
                         "releases": [{
                             "releaseid": id, "mainfile": "https://mods.vintagestory.at/download/test",
                             "filename": "test.zip", "modidstr": format!("mod{id}"),
