@@ -145,6 +145,41 @@ export interface ModImportSources {
     sources: { version: string; revision: number; modCount: number }[]
 }
 
+export interface AppliedMod {
+    modId: string
+    version: string
+    fileName: string
+    sha256: string
+}
+
+export interface AppliedDeployment {
+    schemaVersion: number
+    gameVersion: string
+    revision: number
+    mods: AppliedMod[]
+    operationId: string
+    appliedAt: number
+}
+
+export interface DeploymentStatus {
+    activeVersion: string | null
+    applied: AppliedDeployment | null
+    liveState: 'empty' | 'unmanaged' | 'clean' | 'drift'
+}
+
+export interface DeploymentPreview {
+    targetVersion: string
+    expectedRevision: number
+    token: string
+    added: AppliedMod[]
+    updated: AppliedMod[]
+    removed: AppliedMod[]
+    blockers: string[]
+    unknown: string[]
+    warnings: string[]
+    serverRunning: boolean
+}
+
 /** Player-data snapshot returned by `GET /api/players`. */
 export interface PlayersResponse {
     players: PlayerInfo[]

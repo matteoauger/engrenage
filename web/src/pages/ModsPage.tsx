@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 
 import { apiDelete, apiGet, apiPost } from '../api/client'
 import { endpoints } from '../api/endpoints'
-import type { ModManifest, ModOperation } from '../api/types'
+import type { DeploymentStatus, ModManifest, ModOperation } from '../api/types'
 import { Page } from '../components/layout/Page'
 import { PageStack } from '../components/layout/PageStack'
 import { Alert } from '../components/ui/Alert'
@@ -17,6 +17,7 @@ import { ImportModsDialog } from './mods/ImportModsDialog'
 import { ExplorePanel } from './mods/ExplorePanel'
 import { ModDetailsDialog } from './mods/ModDetailsDialog'
 import { ModsVersionSelect } from './mods/ModsVersionSelect'
+import { DeploymentPanel } from './mods/DeploymentPanel'
 import { ModsConfirmation } from './mods/ModsConfirmation'
 import type { PendingConfirmation } from './mods/ModsConfirmation'
 import { useModCatalog } from './mods/useModCatalog'
@@ -61,6 +62,11 @@ export function ModsPage() {
         queryKey: ['mods', 'manifest', version],
         queryFn: () => apiGet<ModManifest>(endpoints.mods.version(version)),
         enabled: !!version,
+    })
+    const deploymentQuery = useQuery({
+        queryKey: ['mods', 'deployment'],
+        queryFn: () => apiGet<DeploymentStatus>(endpoints.mods.deployment),
+        refetchInterval: 10000,
     })
     const isJobRunning =
         currentOperation?.state === 'queued' ||
@@ -257,12 +263,11 @@ export function ModsPage() {
     return (
         <Page title={t('mods.title')} subtitle={t('mods.subtitle')}>
             <PageStack>
-                <Alert tone="info">
-                    <span className="font-medium">
-                        {t('mods.notAppliedTitle')}
-                    </span>{' '}
-                    {t('mods.notAppliedBody')}
-                </Alert>
+                {deploymentQuery.isError && (
+                    <Alert tone="danger">
+                        {t('mods.deployment.loadFailed')}
+                    </Alert>
+                )}
 
                 {hasErrors && (
                     <Alert tone="danger">
@@ -297,6 +302,13 @@ export function ModsPage() {
 
                 {hasVersion && (
                     <>
+                        <DeploymentPanel
+                            key={version}
+                            version={version}
+                            manifest={manifestQuery.data}
+                            status={deploymentQuery.data}
+                            busy={busy}
+                        />
                         <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
                             <ModsVersionSelect
                                 value={version}

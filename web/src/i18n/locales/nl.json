@@ -357,7 +357,7 @@
         "versionNotDownloaded": "Deze versie is nog niet gedownload",
         "versionNotInstalled": "Deze versie is nog niet uitgepakt",
         "versionInUse": "Deze versie is in gebruik en kan niet worden verwijderd",
-        "modsNotApplied": "Wisselen van versie met actieve mods kan pas wanneer mods toegepast kunnen worden.",
+        "modsNotApplied": "Controleer en pas de mods van de doelversie toe op de Mods-pagina voordat je wisselt.",
         "serverRunning": "De server is actief — stop deze eerst",
         "serverNotRunning": "De server is niet actief",
         "serverNotConfigured": "Er is geen versie aan de server toegewezen",
@@ -435,6 +435,41 @@
         "entryTruncated": "Deze regel is lang; de getoonde ruwe tekst is afgekapt."
     },
     "mods": {
+        "deployment": {
+            "loadFailed": "De geplaatste mods konden niet worden gelezen.",
+            "pending": "De gewenste mods verschillen van de serverbestanden.",
+            "success": "Mods toegepast. De server blijft gestopt.",
+            "unmanaged": "Mods bevat onbeheerde bestanden. Neem ze eerst over voordat je wijzigingen toepast.",
+            "drift": "De actieve mods zijn buiten Engrenage gewijzigd.",
+            "activeHint": "Controleer wijzigingen voordat je ze op de gestopte server toepast.",
+            "preparation": "Voorbereiden activeert deze versie niet. Controleer de activering als deze klaar is.",
+            "reviewApply": "Controleren en toepassen",
+            "reviewActivate": "Controleren en activeren",
+            "reviewTitle": "Mod-plaatsing controleren",
+            "reviewDescription": "De actieve Mods-map wordt vervangen. Stop eerst de server.",
+            "target": "Doelversie: {{version}}",
+            "added_one": "{{count}} mod toegevoegd",
+            "added_other": "{{count}} mods toegevoegd",
+            "updated_one": "{{count}} mod bijgewerkt",
+            "updated_other": "{{count}} mods bijgewerkt",
+            "removed_one": "{{count}} mod verwijderd",
+            "removed_other": "{{count}} mods verwijderd",
+            "noChanges": "Geen bestandswijzigingen. Activeren vereist toch bevestiging.",
+            "unknown": "Compatibiliteit van {{mod}} onbekend.",
+            "warnings": {
+                "version_change": "Een andere spelversie kan bestaande werelden onbruikbaar maken.",
+                "remove_all": "Alle actieve mods verwijderen."
+            },
+            "blockers": {
+                "unmanaged": "Onbeheerde actieve bestanden kunnen niet worden overschreven.",
+                "drift": "Actieve bestanden zijn buiten Engrenage gewijzigd.",
+                "server_running": "Stop de server voordat je toepast.",
+                "integrity": "Integriteitscontrole mislukt voor {{mod}}.",
+                "compatibility": "{{mod}} heeft een bekend compatibiliteitsprobleem."
+            },
+            "applying": "Toepassen…",
+            "confirm": "Wijzigingen toepassen"
+        },
         "importAction": "Importeren uit een andere runner",
         "importTitle": "Mods importeren",
         "importDescription": "Kopieer exact dezelfde modversies uit een andere geïnstalleerde versie. Sommige moeten mogelijk worden bijgewerkt of verwijderd. De bron en draaiende server blijven ongewijzigd.",
@@ -448,8 +483,6 @@
         "imported": "Mods geïmporteerd",
         "title": "Mods",
         "subtitle": "Stel per Vintage Story-versie een modpakket samen uit de catalogus.",
-        "notAppliedTitle": "Wijzigingen worden niet op de server toegepast.",
-        "notAppliedBody": "Je modpakket wordt alleen voor deze versie opgeslagen. Toepassen op de server is nog niet beschikbaar.",
         "loadFailed": "Geïnstalleerde gameversies of modgegevens konden niet worden geladen.",
         "detailFailed": "De details van deze mod konden niet worden geladen.",
         "noRunnerTitle": "Installeer eerst een gameversie",
@@ -525,6 +558,8 @@
         "viewMyMods": "Mijn mods bekijken",
         "actionFailed": "De modactie kon niet worden voltooid. Controleer de vernieuwde lijst en probeer het opnieuw.",
         "operationErrors": {
+            "live_drift": "Actieve mods zijn gewijzigd of onbeheerd. Controleer de bestanden.",
+            "deployment_blocked": "Plaatsing geblokkeerd. Controleer de server en vraag een nieuwe voorbeeldweergave op.",
             "empty_source": "De bronversie bevat geen mods.",
             "nonempty_target": "De doelversie bevat al mods.",
             "version_not_installed": "Een versie is niet meer geïnstalleerd.",

@@ -357,7 +357,7 @@
         "versionNotDownloaded": "This version is not downloaded yet",
         "versionNotInstalled": "This version is not extracted yet",
         "versionInUse": "This version is in use and cannot be removed",
-        "modsNotApplied": "Switching versions with live mods is unavailable until mod application is supported.",
+        "modsNotApplied": "Review and apply the target version’s mods on the Mods page before switching versions.",
         "serverRunning": "The server is running — stop it first",
         "serverNotRunning": "The server is not running",
         "serverNotConfigured": "No version is assigned to the server",
@@ -395,10 +395,43 @@
         "errorToast": "Console error"
     },
     "mods": {
+        "deployment": {
+            "loadFailed": "Could not read the live mod deployment.",
+            "pending": "The active mod set differs from the live server files.",
+            "success": "Mods applied. The server remains stopped.",
+            "unmanaged": "Live Mods contain unmanaged files. Applying is unavailable until they can be adopted.",
+            "drift": "Live Mods changed outside Engrenage. Resolve the drift before applying.",
+            "activeHint": "Review changes before applying them to the stopped server.",
+            "preparation": "Preparing this version does not activate it. Review activation when ready.",
+            "reviewApply": "Review & apply",
+            "reviewActivate": "Review & activate",
+            "reviewTitle": "Review mod deployment",
+            "reviewDescription": "This replaces the live Mods directory. Stop the server before applying.",
+            "target": "Target version: {{version}}",
+            "added_one": "{{count}} mod added",
+            "added_other": "{{count}} mods added",
+            "updated_one": "{{count}} mod updated",
+            "updated_other": "{{count}} mods updated",
+            "removed_one": "{{count}} mod removed",
+            "removed_other": "{{count}} mods removed",
+            "noChanges": "No file changes. Activating still requires confirmation.",
+            "unknown": "Compatibility for {{mod}} is unknown.",
+            "warnings": {
+                "version_change": "Changing game versions may make existing worlds incompatible.",
+                "remove_all": "Remove all live mods."
+            },
+            "blockers": {
+                "unmanaged": "Unmanaged live files cannot be overwritten.",
+                "drift": "Live files changed outside Engrenage.",
+                "server_running": "Stop the server before applying.",
+                "integrity": "The archive for {{mod}} failed integrity checks.",
+                "compatibility": "{{mod}} has a known compatibility problem."
+            },
+            "applying": "Applying…",
+            "confirm": "Apply changes"
+        },
         "title": "Mods",
         "subtitle": "Build a version-specific mod set from the Vintage Story catalog.",
-        "notAppliedTitle": "Changes are not applied.",
-        "notAppliedBody": "Your mod set is saved for this version only. Applying it to the server is not available yet.",
         "loadFailed": "Could not load installed game versions or mod data.",
         "detailFailed": "Could not load this mod’s details.",
         "noRunnerTitle": "Install a game version first",
@@ -485,6 +518,8 @@
         "viewMyMods": "View My mods",
         "actionFailed": "Could not complete the mod action. Review the refreshed list and try again.",
         "operationErrors": {
+            "live_drift": "Live Mods changed or are unmanaged. Review the current files before trying again.",
+            "deployment_blocked": "Deployment is blocked. Review the current server state and request a new preview.",
             "empty_source": "The source version has no mods.",
             "nonempty_target": "The target already has mods. Import into an empty version.",
             "version_not_installed": "One of the runners is no longer installed.",

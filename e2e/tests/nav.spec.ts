@@ -754,9 +754,6 @@ test('Mods page keeps version selection separate from activation', async ({
     await expect.poll(() => catalogRequests).toHaveLength(3)
     expect(catalogRequests[2].searchParams.get('q')).toBe('fixture')
     expect(catalogRequests[2].searchParams.get('compatibleOnly')).toBe('false')
-    await expect(
-        page.getByText('Applying it to the server is not available yet.')
-    ).toBeVisible()
     await expect(page.getByRole('button', { name: 'Add' })).toBeVisible()
 
     const assigned = await page.request.get('/api/server/version')

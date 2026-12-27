@@ -9,6 +9,8 @@ import { ApiError, apiGet, apiPost, apiPut } from '../../api/client'
 import { endpoints } from '../../api/endpoints'
 import type {
     AssignedVersionResponse,
+    DeploymentStatus,
+    ModManifest,
     VersionJobState,
     VersionsResponse,
 } from '../../api/types'
@@ -241,10 +243,38 @@ export function ServerVersionPanel() {
         selection.reset()
     }
 
-    function assign() {
+    async function needsDeploymentReview(version: string) {
+        const [deployment, manifest] = await Promise.all([
+            apiGet<DeploymentStatus>(endpoints.mods.deployment),
+            apiGet<ModManifest>(endpoints.mods.version(version)),
+        ])
+        if (
+            deployment.applied ||
+            deployment.liveState !== 'empty' ||
+            manifest.mods.length > 0
+        ) {
+            navigate(
+                `/mods?${new URLSearchParams({ tab: 'my-mods', version })}`
+            )
+            return true
+        }
+        return false
+    }
+
+    async function assign() {
         if (!selectedVersion) return
         // Both dialog paths (confirm and the direct save) must close it.
         setConfirmDowngrade(false)
+        try {
+            if (await needsDeploymentReview(selectedVersion)) return
+        } catch (error) {
+            push({
+                variant: 'error',
+                title: t('config.saveErrorToast'),
+                detail: localizeKnownApiError(t, error),
+            })
+            return
+        }
         if (statusLink.snapshot().status?.state === 'running') {
             setRestartVersion(selectedVersion)
             setConfirmRestart(true)
@@ -256,6 +286,20 @@ export function ServerVersionPanel() {
     async function restartAndAssign() {
         const version = restartVersion
         if (!version) return
+        try {
+            if (await needsDeploymentReview(version)) {
+                setConfirmRestart(false)
+                setRestartVersion(null)
+                return
+            }
+        } catch (error) {
+            push({
+                variant: 'error',
+                title: t('config.saveErrorToast'),
+                detail: localizeKnownApiError(t, error),
+            })
+            return
+        }
 
         setConfirmRestart(false)
         setRestartVersion(null)

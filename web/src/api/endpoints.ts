@@ -30,6 +30,9 @@ export const endpoints = {
             `/api/versions/${encodeURIComponent(version)}/download`,
     },
     mods: {
+        deployment: '/api/mods/deployment',
+        deploymentPreview: '/api/mods/deployment/preview',
+        deploymentApply: '/api/mods/deployment/apply',
         catalog: (
             version: string,
             q: string,

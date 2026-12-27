@@ -357,7 +357,7 @@
         "versionNotDownloaded": "Diese Version ist noch nicht heruntergeladen",
         "versionNotInstalled": "Diese Version ist noch nicht entpackt",
         "versionInUse": "Diese Version wird verwendet und kann nicht entfernt werden",
-        "modsNotApplied": "Ein Versionswechsel mit aktiven Mods ist erst möglich, wenn Mods angewendet werden können.",
+        "modsNotApplied": "Prüfe und wende die Mods der Zielversion auf der Mods-Seite an, bevor du wechselst.",
         "serverRunning": "Der Server läuft — zuerst stoppen",
         "serverNotRunning": "Der Server läuft nicht",
         "serverNotConfigured": "Dem Server ist keine Version zugewiesen",
@@ -435,6 +435,41 @@
         "entryTruncated": "Der Eintrag ist lang; der angezeigte Rohtext wurde gekürzt."
     },
     "mods": {
+        "deployment": {
+            "loadFailed": "Die bereitgestellten Mods konnten nicht geladen werden.",
+            "pending": "Die gewünschten Mods unterscheiden sich von den Serverdateien.",
+            "success": "Mods angewendet. Der Server bleibt gestoppt.",
+            "unmanaged": "Der Mods-Ordner enthält nicht verwaltete Dateien. Eine Übernahme ist zuerst erforderlich.",
+            "drift": "Die aktiven Mods wurden außerhalb von Engrenage verändert.",
+            "activeHint": "Änderungen vor der Anwendung auf den gestoppten Server prüfen.",
+            "preparation": "Die Vorbereitung aktiviert diese Version nicht. Aktivierung vorher prüfen.",
+            "reviewApply": "Prüfen und anwenden",
+            "reviewActivate": "Prüfen und aktivieren",
+            "reviewTitle": "Mod-Bereitstellung prüfen",
+            "reviewDescription": "Der aktive Mods-Ordner wird ersetzt. Stoppe zuerst den Server.",
+            "target": "Zielversion: {{version}}",
+            "added_one": "{{count}} Mod hinzugefügt",
+            "added_other": "{{count}} Mods hinzugefügt",
+            "updated_one": "{{count}} Mod aktualisiert",
+            "updated_other": "{{count}} Mods aktualisiert",
+            "removed_one": "{{count}} Mod entfernt",
+            "removed_other": "{{count}} Mods entfernt",
+            "noChanges": "Keine Dateiänderungen. Die Aktivierung muss trotzdem bestätigt werden.",
+            "unknown": "Kompatibilität von {{mod}} unbekannt.",
+            "warnings": {
+                "version_change": "Ein Versionswechsel kann bestehende Welten unbrauchbar machen.",
+                "remove_all": "Alle aktiven Mods entfernen."
+            },
+            "blockers": {
+                "unmanaged": "Nicht verwaltete Dateien können nicht überschrieben werden.",
+                "drift": "Aktive Dateien wurden außerhalb von Engrenage geändert.",
+                "server_running": "Stoppe den Server vor der Anwendung.",
+                "integrity": "Die Integritätsprüfung für {{mod}} ist fehlgeschlagen.",
+                "compatibility": "{{mod}} hat ein bekanntes Kompatibilitätsproblem."
+            },
+            "applying": "Wird angewendet…",
+            "confirm": "Änderungen anwenden"
+        },
         "importAction": "Von einem anderen Runner importieren",
         "importTitle": "Mods importieren",
         "importDescription": "Die exakten Mod-Versionen eines anderen installierten Runners kopieren. Einige müssen möglicherweise aktualisiert oder entfernt werden. Quelle und laufender Server bleiben unverändert.",
@@ -448,8 +483,6 @@
         "imported": "Mods importiert",
         "title": "Mods",
         "subtitle": "Erstelle eine versionsspezifische Mod-Sammlung aus dem Vintage-Story-Katalog.",
-        "notAppliedTitle": "Änderungen werden nicht angewendet.",
-        "notAppliedBody": "Deine Mod-Sammlung wird nur für diese Version gespeichert. Das Anwenden auf den Server ist noch nicht verfügbar.",
         "loadFailed": "Installierte Spielversionen oder Mod-Daten konnten nicht geladen werden.",
         "detailFailed": "Die Details dieser Mod konnten nicht geladen werden.",
         "noRunnerTitle": "Installiere zuerst eine Spielversion",
@@ -525,6 +558,8 @@
         "viewMyMods": "Meine Mods ansehen",
         "actionFailed": "Die Mod-Aktion konnte nicht abgeschlossen werden. Prüfe die aktualisierte Liste und versuche es erneut.",
         "operationErrors": {
+            "live_drift": "Aktive Mods wurden verändert oder werden nicht verwaltet. Prüfe die Dateien erneut.",
+            "deployment_blocked": "Bereitstellung blockiert. Prüfe den Serverzustand und fordere eine neue Vorschau an.",
             "empty_source": "Die Quelle enthält keine Mods.",
             "nonempty_target": "Der Ziel-Runner enthält bereits Mods.",
             "version_not_installed": "Ein Runner ist nicht mehr installiert.",

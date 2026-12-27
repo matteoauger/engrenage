@@ -357,7 +357,7 @@
         "versionNotDownloaded": "Cette version n'est pas encore téléchargée",
         "versionNotInstalled": "Cette version n'est pas encore extraite",
         "versionInUse": "Cette version est utilisée et ne peut pas être supprimée",
-        "modsNotApplied": "Impossible de changer de version avec des mods actifs avant la prise en charge de leur application.",
+        "modsNotApplied": "Vérifiez et appliquez les mods de la version cible sur la page Mods avant de changer de version.",
         "serverRunning": "Le serveur est en marche — arrêtez-le d’abord",
         "serverNotRunning": "Le serveur n'est pas en marche",
         "serverNotConfigured": "Aucune version n'est assignée au serveur",
@@ -435,6 +435,41 @@
         "entryTruncated": "Entrée longue : le texte brut affiché est tronqué."
     },
     "mods": {
+        "deployment": {
+            "loadFailed": "Impossible de lire les mods déployés.",
+            "pending": "Les mods de la version active diffèrent des fichiers du serveur.",
+            "success": "Mods appliqués. Le serveur reste arrêté.",
+            "unmanaged": "Le dossier Mods contient des fichiers non gérés. L’application attend leur adoption.",
+            "drift": "Les mods du serveur ont été modifiés hors d’Engrenage. Résolvez cet écart avant d’appliquer.",
+            "activeHint": "Vérifiez les changements avant de les appliquer au serveur arrêté.",
+            "preparation": "Préparer cette version ne l’active pas. Vérifiez l’activation quand elle est prête.",
+            "reviewApply": "Vérifier et appliquer",
+            "reviewActivate": "Vérifier et activer",
+            "reviewTitle": "Vérifier le déploiement des mods",
+            "reviewDescription": "Le dossier Mods sera remplacé. Arrêtez le serveur avant d’appliquer.",
+            "target": "Version cible : {{version}}",
+            "added_one": "{{count}} mod ajouté",
+            "added_other": "{{count}} mods ajoutés",
+            "updated_one": "{{count}} mod mis à jour",
+            "updated_other": "{{count}} mods mis à jour",
+            "removed_one": "{{count}} mod supprimé",
+            "removed_other": "{{count}} mods supprimés",
+            "noChanges": "Aucun fichier modifié. L’activation exige quand même une confirmation.",
+            "unknown": "La compatibilité de {{mod}} est inconnue.",
+            "warnings": {
+                "version_change": "Changer la version du jeu peut rendre les mondes existants incompatibles.",
+                "remove_all": "Supprimer tous les mods actifs."
+            },
+            "blockers": {
+                "unmanaged": "Impossible de remplacer des fichiers actifs non gérés.",
+                "drift": "Les fichiers actifs ont changé hors d’Engrenage.",
+                "server_running": "Arrêtez le serveur avant d’appliquer.",
+                "integrity": "L’archive de {{mod}} a échoué au contrôle d’intégrité.",
+                "compatibility": "{{mod}} présente un problème de compatibilité connu."
+            },
+            "applying": "Application…",
+            "confirm": "Appliquer les changements"
+        },
         "importAction": "Importer depuis un autre serveur",
         "importTitle": "Importer des mods",
         "importDescription": "Copiez les versions exactes des mods d’une autre version installée. Certains mods devront peut-être être mis à jour ou supprimés. La source et le serveur actif ne changent pas.",
@@ -448,8 +483,6 @@
         "imported": "Mods importés",
         "title": "Mods",
         "subtitle": "Créez une collection de mods propre à chaque version depuis le catalogue Vintage Story.",
-        "notAppliedTitle": "Les modifications ne sont pas appliquées au serveur.",
-        "notAppliedBody": "La collection de mods est enregistrée uniquement pour cette version. Son application au serveur n’est pas encore disponible.",
         "loadFailed": "Impossible de charger les versions du jeu installées ou les données des mods.",
         "detailFailed": "Impossible de charger les détails de ce mod.",
         "noRunnerTitle": "Installez d’abord une version du jeu",
@@ -525,6 +558,8 @@
         "viewMyMods": "Voir mes mods",
         "actionFailed": "Impossible de terminer cette action. Vérifiez la liste actualisée et réessayez.",
         "operationErrors": {
+            "live_drift": "Les mods actifs ont changé ou ne sont pas gérés. Vérifiez les fichiers avant de réessayer.",
+            "deployment_blocked": "Le déploiement est bloqué. Vérifiez l’état du serveur et recommencez la vérification.",
             "empty_source": "La version source ne contient aucun mod.",
             "nonempty_target": "La version cible contient déjà des mods.",
             "version_not_installed": "Une version n’est plus installée.",
