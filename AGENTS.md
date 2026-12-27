@@ -1,72 +1,91 @@
-# AGENTS.md
+# Engrenage project guidance
 
-Vintage Story server dashboard: a Rust binary (axum REST + WebSocket) serving an on-disk vanilla React SPA. Releases ship one tar.gz archive containing the binary and compiled frontend. Admin-only tool.
+Engrenage is an admin-only Vintage Story server dashboard. A Rust binary provides an axum REST/WebSocket API and serves an on-disk React SPA. Releases ship one tar.gz containing the binary and compiled frontend.
 
-## Layout
+## Instruction scope
 
-- `crates/*` — Cargo workspace (edition 2024, `resolver = "3"`):
-    - `engrenage` — API/webserver adapter and composition root: axum routes, auth, WebSocket framing, app state, config/DB boot, and service wiring. Lib + thin bin so `run()` and `build_router` are integration-testable in-process.
-    - `gameserver` — framework-independent server services: process lifecycle, version assignment/discovery, downloads, extraction/install, recovery, and server-domain errors. Depends on `system`, `downloader`, `config`, and `db`; never on `engrenage` or axum.
-    - `system` — OS child-process control: spawn/wait, stdin, capture-file creation, and signal-based graceful/forced shutdown. It knows process configuration, not assigned versions or application config.
-    - `bridge` — framework-independent WebSocket protocol, console log tail/history, and status broadcast. Status polling consumes protocol snapshots; it does not depend on `engrenage`, `gameserver`, or `system`.
-    - `downloader` — upstream I/O for Vintage Story assets: generic download `engine` (streaming, SHA-256, atomic placement), generic `extract` (tar.gz into a destination dir, placed atomically) + domain submodules on top (`server` tarballs implemented; `mods` planned, reuses the engine — see docs/references.md).
-    - A server version download auto-extracts its tarball into `runners/<version>/` and consumes the archive either way — success or failure; repair is re-download (`gameserver::install`; lifecycle rows in `db::installations`, folder size recorded at extraction). Assigning a version is a pure switch, gated on the extracted folder (`version_not_installed` otherwise); the Download button re-downloads already-acquired versions (retry for failed downloads/extractions); housekeeping deletes tarball + runner folder together.
-- `web/` — React 19 + Vite + TypeScript + Tailwind SPA. npm workspace.
-- `e2e/` — Playwright suite. npm workspace.
-- `data/` — runtime state dir (SQLite db), not source.
+This file owns the overall architecture, cross-project contracts, and shared workflow. Read the relevant area guidance before working there; cross-cutting changes require all affected guides.
 
-## Dev environment
+- [`crates/AGENTS.md`](crates/AGENTS.md) — Rust architecture, quality, security, async lifecycle, and tests. Also applies when changing root Cargo manifests or the Rust toolchain.
+- [`web/AGENTS.md`](web/AGENTS.md) — React/TypeScript, design-system reuse, mobile-first UI, accessibility, performance, and frontend verification.
+- [`e2e/AGENTS.md`](e2e/AGENTS.md) — Playwright, test-server setup, shared-state constraints, browser assertions, and full-stack verification.
 
-- Use `nix develop` — it pins the Rust toolchain from `rust-toolchain.toml` (1.100.0) and provides node, sqlite, chromium, bacon, git-cliff.
-- Backend defaults to `127.0.0.1:8080`; config file is `engrenage.toml` (optional, `--config`/`--listen` override).
-- Dev flow needs **two** processes: `npm run dev:backend` (bacon) and `npm run dev:frontend` (Vite proxies `/api` and `/health` to the backend). Debug builds can run without on-disk SPA assets.
+Keep area-specific details in those files rather than duplicating them here. Keep the guidance consistent when changing architecture, commands, or contracts.
 
-## Commands
+## Overall architecture
 
-Root npm scripts wrap everything:
+```text
+Browser: React SPA
+    ↕ REST requests and WebSocket messages
+engrenage: axum adapters, auth, boot, service wiring, static assets
+    ├── gameserver: server use cases and lifecycle coordination
+    │   ├── system: OS process control
+    │   └── downloader: upstream assets and archive extraction
+    ├── bridge: protocol, console history, status broadcasting
+    ├── config: validated TOML configuration and file storage
+    └── db: typed SQLite repositories and migrations
+```
 
-- `npm run lint` — web ESLint + `cargo clippy --all-targets -- -D warnings`
-- `npm run test` — `cargo test` (unit + integration)
-- `npm run build` — **builds web first, then cargo** (order matters, see gotcha below)
-- `npm run test:e2e` — Playwright
-- `npm run prettier` / `prettier:check` — formats the whole repo (no semicolons, single quotes)
-- `cargo fmt --check` — must pass; CI gates on it
+This is a responsibility map, not an exhaustive dependency graph: services also use configuration and persistence. Dependencies point toward lower-level capabilities; domain services do not depend on HTTP adapters. `engrenage` wires the services and translates between transport and domain types.
 
-Focused runs:
+- `crates/*` — Cargo workspace, edition 2024, resolver 3.
+- `web/` — React 19, Vite, TypeScript, Tailwind; private npm workspace. Pages compose feature UI and shared design-system components.
+- `e2e/` — private npm workspace running Playwright against the built SPA and actual backend, with a controlled fake game-server process.
+- `scripts/` — development/release automation and test fixtures.
+- `.github/workflows/` — CI and release gates; consult these and package scripts for exact commands.
+- `docs/references.md` — verified upstream references. Consult before implementing server-domain behavior.
+- `data/` — runtime state, including SQLite and managed server files; not source. Build output such as `target/` and `web/dist/` is generated.
 
-- One Rust crate: `cargo test -p engrenage` (or `gameserver` / `system` / `bridge` / `downloader`)
-- One Playwright test: `npm run test:e2e -- -g "<test name>"` (from repo root) or run inside `e2e/`
+## Global engineering guidelines
 
-CI parity (`.github/workflows/ci.yml`): Rust side = fmt → clippy → `cargo test --workspace`; web side = `prettier:check` → vitest (`npm run test -w web`) → eslint → `tsc -b && vite build`. Match all of these locally before pushing. E2E only runs on PRs to `main` and on `v*` tags (it's a merge/release gate, not a push gate).
+- Prefer small, coherent changes with clear ownership and explicit failures. Split by responsibility and reuse existing abstractions before introducing new ones; optimize measured bottlenecks rather than adding speculative complexity.
+- Follow surrounding conventions, but do not replicate known flaws. Keep unrelated refactors out of feature/fix work and preserve existing user changes.
+- Keep contracts aligned across Rust routes, `web/src/api/`, WebSocket messages, UI states, and e2e fixtures. The TypeScript client is hand-written; there is no code generation.
+- Validate and authorize on the backend. UI guards are usability features, not security boundaries. Keep credentials and session data out of source, logs, and browser-visible configuration.
+- Preserve user data through migrations and explicit recovery paths. Treat filesystem/process effects and persistent state as one workflow with failure handling, not as independently successful operations.
+- Prefer useful, concise diagnostics and UI feedback. Record technical context with backend `tracing`; present actionable messages to users without leaking internals.
+- Keep code comments concise and plain: explain non-obvious intent, constraints, or trade-offs rather than restating the code. Avoid verbose narratives and unnecessarily complex wording.
+- Test observable behavior at the lowest useful layer: Rust unit/integration tests for services and adapters, Vitest for frontend logic/contracts, and Playwright for browser/full-stack flows. Add regression coverage for substantive bugs.
+- Update relevant documentation and fixtures with behavior changes. Report what changed, checks actually run, and unresolved blockers; do not claim verification that was not performed.
 
-## Gotchas
+## Cross-project contracts
 
-- **The SPA is loaded from disk.** The packaged binary expects `web/dist` next to it; use `--assets-dir web/dist` when running the debug binary locally without the archive (or run Vite separately). `cargo build` does not depend on the web build. `npm run package:release` packages the release binary and built SPA.
-- E2E launches the full stack itself via Playwright's `webServer` (temp config file, `ENGRENAGE_BOOTSTRAP_PASSWORD=engrenage-e2e-password` for a known admin). It prefers a `chromium` on `PATH` locally — required on NixOS, where the Playwright-bundled browser can't launch. `E2E_CHROMIUM_PATH` overrides.
-- Rust tests: unit tests inline (`#[cfg(test)]`), integration tests in `tests/` per crate against the public API. No black-box binary tests — the Playwright layer covers the real artifact.
-- **SQL lives only in the `db` module** (`db::accounts`, `db::sessions`, `db::audit`, `db::migrate`) as typed repository functions over `rusqlite`. Feature modules (`auth`, routes) must not contain SQL — they call repositories.
-- Auth details to preserve when touching auth code: argon2id passwords, session tokens stored **hashed** (SHA-256), opaque token in HttpOnly cookie `engrenage_session`, audit log rows for login/logout/password events.
-- After bumping the toolchain channel in `rust-toolchain.toml`, run `nix flake update rust-overlay`.
+- **Static assets are loaded from disk, not embedded.** The packaged binary expects `web/dist` next to it. Use `--assets-dir web/dist` with the debug binary or run Vite separately. `cargo build` does not build the frontend.
+- **Installation and assignment are separate.** A version download extracts into `runners/<version>/` and consumes the archive on success or failure; repair is re-download. Assignment is a pure switch gated on an extracted folder (`version_not_installed` otherwise). The Download action supports retries for acquired versions; housekeeping removes tarball and runner folder together.
+- **Authentication is shared across HTTP and WebSocket flows.** Preserve login, forced-password-change, logout, session invalidation, and audit behavior when changing either side of the API.
+- **The project version lives only in the Cargo workspace.** npm packages are private and version-less; never add package versions for release bookkeeping.
 
-## External references
+## Development and commands
 
-- `docs/references.md` — official Vintage Story docs (dedicated server hosting, server commands). Consult before implementing server-domain features.
+Use `nix develop` for the pinned Rust toolchain from `rust-toolchain.toml` and the provided node, sqlite, chromium, bacon, and git-cliff tools. Run the following from the repository root.
 
-## Workflow
+- `npm ci` — install npm workspace dependencies from the lockfile.
+- `npm run dev:backend` — backend via bacon; defaults to `127.0.0.1:8080`.
+- `npm run dev:frontend` — Vite with `/api` and `/health` proxied to the backend. Development needs both processes; debug builds can run without on-disk SPA assets.
+- `npm run build` — build the SPA first, then the Rust binary.
+- `npm run test` — Rust unit/integration/doc tests, then web Vitest tests.
+- `npm run lint` — web ESLint, then Rust Clippy with warnings denied.
+- `npm run test:e2e` — Playwright; its `webServer` builds and launches the full stack. Setup constraints and Chromium selection are in `e2e/AGENTS.md`.
+- `npm run prettier` / `npm run prettier:check` — format/check supported repository files.
+- `cargo fmt --check` — check Rust formatting separately.
 
-- Trunk-based: short-lived `feat/<name>` branches, squash-merge PRs into `main`.
-- **Conventional commits** (`feat:`, `fix:`, `chore:` …) — the changelog and release notes are generated from them by git-cliff at tag time; there is no `CHANGELOG.md`. Preview: `git cliff --current --strip all`.
-- Semantic-ish versioning from milestone tags (`v0.x`); commits must be structured for changelog extraction.
-- **The project version lives only in the Cargo workspace.** npm packages are private and version-less (never publish; nothing reads their version). Bump everything with `npm run bump -- <version>` (`scripts/bump.sh`: rewrites `^version` in every `crates/*/Cargo.toml`, refreshes member versions in `Cargo.lock`).
-- **Pre-releases: trunk RCs, no branch.** Tag `vX.Y.Z-rc.N` directly on `main` (via a `chore: bump version to X.Y.Z-rc.N` commit); `release.yml` runs e2e, packages the binary and SPA, and attaches the archive as a GitHub **pre-release** with auto-generated notes. Keep fixing on `main` via normal branches; iterate `-rc.N` or cut the final `vX.Y.Z` when green. Final release notes aggregate all RC content (`cliff.toml` `ignore_tags`).
-- **Release = commit → tag.** `npm run bump -- <ver>` → commit `chore: bump version to <ver>` → `git tag vX.Y.Z` → push the tag. `release.yml` runs e2e first, then builds the SPA + release binary and attaches the archive to the GitHub Release with git-cliff notes. No pre-release branch for ordinary tags.
+Backend configuration is in optional `engrenage.toml`; `--config` and `--listen` provide overrides. Toolchain changes also require `nix flake update rust-overlay`.
 
-## Code quality expectations
+## Verification gates
 
-- Small reusable components, clear separation of responsibilities, robust to errors, clear `tracing` logging on the backend.
-- **UI work is responsive by default**: mobile-first Tailwind (base styles target phones; `sm:`/`lg:`/`xl:` scale up). Check layouts at ~375px and desktop widths before shipping — the drawer-style sidebar in `AppLayout` is the reference pattern.
-- **Use the web design system first**: check `web/src/components/ui/` for an existing primitive before building one-off UI. Shared, reusable patterns belong in the design system and should be completed in the same change (API, accessibility semantics, responsive defaults, tests, and consumer migration); avoid parallel bespoke versions.
-- **Use `Title` for web headings and subtitles**: `web/src/components/ui/Title.tsx` maps `level="h1"` through `"h6"` to matching semantic heading elements and `level="sub"` to supporting paragraph text. Base typography comes from the level; use its `className` override only for intentional exceptions. Do not add raw `<h1>`–`<h6>` elements elsewhere in the SPA.
-- Keep components focused: pages should compose feature components, and components over 500 lines should be split by responsibility rather than extended further.
-- Library code must not use `unwrap`/`expect`/`unwrap_or_default`: propagate typed errors instead. Tests may use them (a panicking test is the point).
-- Keep the hand-written TypeScript API client in `web/src/api/` consistent with the axum routes (no codegen).
+- Rust: `cargo fmt --check` → `cargo clippy --all-targets -- -D warnings` → `cargo test --workspace`.
+- Web: `npm run prettier:check` → `npm run test -w web` → `npm run lint -w web` → `npm run build -w web` (TypeScript check + Vite build).
+- E2E: relevant focused tests while iterating; full `npm run test:e2e` for harness changes and cross-cutting browser/backend flows.
+- Run affected-area checks before handoff and match CI gates before pushing. Documentation-only changes need formatting and reference review rather than rebuilding the application.
+- `.github/workflows/ci.yml` runs backend/web checks on configured pushes and PRs; e2e is a PR-to-`main` gate. `release.yml` also runs e2e for `v*` tags and manual dispatch, before packaging tagged releases.
+
+## Git and releases
+
+- Trunk-based workflow: short-lived `feat/<name>` branches, squash-merge PRs into `main`.
+- Commits must follow Conventional Commits (`feat:`, `fix:`, `chore:`, etc.) with a clear, concise subject. Add a description/body only when necessary to explain non-obvious context or consequences; avoid verbose summaries, redundant detail, and unnecessary complexity.
+- git-cliff generates release notes from commits; there is no `CHANGELOG.md`. Preview with `git cliff --current --strip all`.
+- Bump versions with `npm run bump -- <version>` (`scripts/bump.sh` updates crate manifests and workspace member versions in `Cargo.lock`).
+- Release sequence: bump → commit `chore: bump version to <version>` → tag `v<version>` → push the commit and tag. `release.yml` runs e2e, builds the SPA and release binary, and attaches the archive and release notes.
+- Release candidates stay on trunk: tag `vX.Y.Z-rc.N` on `main`, continue fixes through normal branches, and iterate RCs or cut the final tag when green. No release-candidate branch.
+- RCs use GitHub-generated pre-release notes; final git-cliff notes aggregate RC content via `cliff.toml` `ignore_tags`.
+- `npm run package:release` packages the already-built release binary and SPA; it does not replace the build or verification steps.
