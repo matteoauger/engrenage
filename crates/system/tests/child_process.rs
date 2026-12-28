@@ -158,6 +158,58 @@ async fn configured_log_path_should_be_passed_to_child() {
 }
 
 #[tokio::test]
+async fn runner_placeholder_and_absolute_data_path_reach_the_child() {
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let runner_dir = tmp.path().join("runners/1.22.8");
+    std::fs::create_dir_all(&runner_dir).expect("runner directory");
+    let args_path = tmp.path().join("child-args.txt");
+    let executable = runner_dir.join("launcher.sh");
+    std::fs::write(
+        &executable,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$0\" \"$@\" > '{}'\n",
+            args_path.display()
+        ),
+    )
+    .expect("write launcher");
+    let mut permissions = std::fs::metadata(&executable)
+        .expect("launcher metadata")
+        .permissions();
+    use std::os::unix::fs::PermissionsExt;
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&executable, permissions).expect("make launcher executable");
+
+    let config = ProcessConfig {
+        port: Some(0),
+        runner_dir: runner_dir.clone(),
+        data_dir: tmp.path().join("server_data"),
+        log_path: None,
+        stop_timeout: Duration::from_secs(2),
+        child_command: Some(vec!["{runner_dir}/launcher.sh".to_owned()]),
+    };
+    let mut process = ChildServerProcess::new(config);
+    process.start().await.expect("start configured launcher");
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !args_path.exists() {
+        assert!(Instant::now() < deadline, "launcher did not write its args");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let args = std::fs::read_to_string(args_path).expect("read child args");
+    let args: Vec<_> = args.lines().collect();
+    assert_eq!(
+        args[0],
+        runner_dir.join("launcher.sh").to_string_lossy().as_ref()
+    );
+    assert_eq!(args[1], "--dataPath");
+    assert_eq!(
+        args[2],
+        tmp.path().join("server_data").to_string_lossy().as_ref()
+    );
+    assert!(std::path::Path::new(args[2]).is_absolute());
+}
+
+#[tokio::test]
 async fn stop_should_be_graceful_and_clear_state() {
     let (tmp, mut process) = make_server(None, Duration::from_secs(2));
     process.start().await.expect("start");

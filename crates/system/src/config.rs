@@ -18,9 +18,10 @@ pub struct ProcessConfig {
     pub log_path: Option<PathBuf>,
 
     /// Launch argv override (program + arguments). When set, the manager
-    /// launches exactly this instead of the runner's `VintagestoryServer`
-    /// (tests, unusual layouts). The manager appends `--dataPath` and
-    /// `--port`, plus `--logPath` for the unique directory of this run.
+    /// launches this instead of the runner's `VintagestoryServer` (tests,
+    /// unusual layouts). Any argument may contain `{runner_dir}`, which is
+    /// replaced with the selected runner's absolute directory. The manager
+    /// appends `--dataPath` and `--port`, plus `--logPath` for this run.
     pub child_command: Option<Vec<String>>,
 
     /// How long a graceful shutdown is allowed to take before the process is

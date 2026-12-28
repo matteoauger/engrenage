@@ -374,25 +374,30 @@ impl ServerManager {
             let _coordination = state.lock_version_state().await;
             resolve_launch_config(state).await
         };
-        self.run_phased(Phase::Starting, config, async move |manager, mut config| {
-            let mut slot = manager.lock_slot().await;
-            // A finalized session is replaced; a live one is refused.
-            if let Some(existing) = slot.as_mut() {
-                match existing.status()? {
-                    ProcessStatus::Stopped | ProcessStatus::Failed { .. } => {}
-                    _ => return Err(ManagerError::Running),
+        self.run_phased(
+            Phase::Starting,
+            config,
+            async move |manager, (mut launch, app_config)| {
+                let mut slot = manager.lock_slot().await;
+                // A finalized session is replaced; a live one is refused.
+                if let Some(existing) = slot.as_mut() {
+                    match existing.status()? {
+                        ProcessStatus::Stopped | ProcessStatus::Failed { .. } => {}
+                        _ => return Err(ManagerError::Running),
+                    }
                 }
-            }
-            let mut log_directory = manager.lock_log_directory().await;
-            let log_path = create_run_log_dir(&config.data_dir)?;
-            config.log_path = Some(log_path.clone());
-            manager.begin_start();
-            let mut process = ChildServerProcess::new(config);
-            process.start().await?;
-            *slot = Some(process);
-            *log_directory = Some(log_path);
-            Ok(())
-        })
+                prepare_launch_data(app_config).await?;
+                let mut log_directory = manager.lock_log_directory().await;
+                let log_path = create_run_log_dir(&launch.data_dir)?;
+                launch.log_path = Some(log_path.clone());
+                manager.begin_start();
+                let mut process = ChildServerProcess::new(launch);
+                process.start().await?;
+                *slot = Some(process);
+                *log_directory = Some(log_path);
+                Ok(())
+            },
+        )
         .await
     }
 
@@ -477,31 +482,36 @@ impl ServerManager {
             let _coordination = state.lock_version_state().await;
             resolve_launch_config(state).await
         };
-        self.run_phased(Phase::Stopping, config, async move |manager, mut config| {
-            let mut slot = manager.lock_slot().await;
-            let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
-            match process.status()? {
-                ProcessStatus::Running { .. } => {}
-                // Starting / stopping: refuse rather than race the phase.
-                ProcessStatus::Stopping => {
-                    return Err(ManagerError::Running);
+        self.run_phased(
+            Phase::Stopping,
+            config,
+            async move |manager, (mut launch, app_config)| {
+                let mut slot = manager.lock_slot().await;
+                let process = slot.as_mut().ok_or(ManagerError::NotRunning)?;
+                match process.status()? {
+                    ProcessStatus::Running { .. } => {}
+                    // Starting / stopping: refuse rather than race the phase.
+                    ProcessStatus::Stopping => {
+                        return Err(ManagerError::Running);
+                    }
+                    ProcessStatus::Stopped | ProcessStatus::Failed { .. } => {
+                        return Err(ManagerError::NotRunning);
+                    }
                 }
-                ProcessStatus::Stopped | ProcessStatus::Failed { .. } => {
-                    return Err(ManagerError::NotRunning);
-                }
-            }
-            process.stop().await?;
-            manager.set_phase(Phase::Starting);
-            let mut log_directory = manager.lock_log_directory().await;
-            let log_path = create_run_log_dir(&config.data_dir)?;
-            config.log_path = Some(log_path.clone());
-            manager.begin_start();
-            let mut fresh = ChildServerProcess::new(config);
-            fresh.start().await?;
-            *slot = Some(fresh);
-            *log_directory = Some(log_path);
-            Ok(())
-        })
+                process.stop().await?;
+                prepare_launch_data(app_config).await?;
+                manager.set_phase(Phase::Starting);
+                let mut log_directory = manager.lock_log_directory().await;
+                let log_path = create_run_log_dir(&launch.data_dir)?;
+                launch.log_path = Some(log_path.clone());
+                manager.begin_start();
+                let mut fresh = ChildServerProcess::new(launch);
+                fresh.start().await?;
+                *slot = Some(fresh);
+                *log_directory = Some(log_path);
+                Ok(())
+            },
+        )
         .await
     }
 }
@@ -515,7 +525,9 @@ impl Default for ServerManager {
 /// Resolve the launch configuration from the application config and the
 /// currently assigned version. Fails when nothing is assigned or the runner
 /// folder is not on disk.
-async fn resolve_launch_config(state: &GameServer) -> Result<LaunchConfig, ManagerError> {
+async fn resolve_launch_config(
+    state: &GameServer,
+) -> Result<(LaunchConfig, config::Config), ManagerError> {
     let version_name = server_state::assigned_version(state)
         .await?
         .ok_or(ManagerError::NotConfigured)?;
@@ -534,7 +546,22 @@ async fn resolve_launch_config(state: &GameServer) -> Result<LaunchConfig, Manag
     .map_err(|_| ManagerError::ModsNotApplied)?
     .map_err(|_| ManagerError::ModsNotApplied)?;
 
-    Ok(build_launch_config(&config, &version))
+    Ok((build_launch_config(&config, &version), config))
+}
+
+async fn prepare_launch_data(config: config::Config) -> Result<(), ManagerError> {
+    tokio::task::spawn_blocking(move || crate::mods::prepare_server_config(&config))
+        .await
+        .map_err(|error| {
+            ManagerError::Process(system::error::ProcessError::RuntimeError(format!(
+                "server configuration preparation task failed: {error}"
+            )))
+        })?
+        .map_err(|error| {
+            ManagerError::Process(system::error::ProcessError::RuntimeError(format!(
+                "could not prepare server configuration for managed mods: {error}"
+            )))
+        })
 }
 
 fn build_launch_config(config: &config::Config, version: &GameVersion) -> LaunchConfig {

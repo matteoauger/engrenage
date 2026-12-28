@@ -33,19 +33,24 @@ impl ChildServerProcess {
             return Err(ProcessError::AlreadyRunning);
         }
 
+        let runner_dir = std::path::absolute(&self.config.runner_dir)?;
+        let data_dir = std::path::absolute(&self.config.data_dir)?;
+
         // Launch argv: either the configured override (tests, unusual
-        // layouts) or the runner's `VintagestoryServer` executable.
+        // layouts) or the selected runner's `VintagestoryServer` executable.
         let mut command = match &self.config.child_command {
             Some(argv) => {
                 let (program, args) = argv.split_first().ok_or_else(|| {
                     ProcessError::RuntimeError("child_command is empty".to_owned())
                 })?;
-                let mut command = Command::new(program);
-                command.args(args);
+                let runner_dir = runner_dir.to_string_lossy();
+                let resolve = |value: &str| value.replace("{runner_dir}", &runner_dir);
+                let mut command = Command::new(resolve(program));
+                command.args(args.iter().map(|arg| resolve(arg)));
                 command
             }
             _ => {
-                let mut runner_path = self.config.runner_dir.clone();
+                let mut runner_path = runner_dir;
                 runner_path.push("VintagestoryServer"); // Name of the executable
 
                 if !runner_path.exists() {
@@ -77,8 +82,6 @@ impl ChildServerProcess {
         }
         let console_out = File::create(&console_path)?;
         let console_err = console_out.try_clone()?;
-
-        let data_dir = &self.config.data_dir;
 
         command
             .arg("--dataPath")

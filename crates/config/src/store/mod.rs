@@ -58,7 +58,8 @@ impl ConfigStore {
         };
         match fs_read(&path) {
             Ok(raw) => {
-                let config = Config::parse(&raw)?;
+                let mut config = Config::parse(&raw)?;
+                config.resolve_server_data_dir()?;
                 Ok(Self {
                     path: Some(path),
                     inner: RwLock::new(config),
@@ -73,6 +74,8 @@ impl ConfigStore {
                         ConfigError::Serialize(format!("serializing default config: {e}"))
                     })?,
                 )?;
+                let mut config = config;
+                config.resolve_server_data_dir()?;
                 Ok(Self {
                     path: Some(path),
                     inner: RwLock::new(config),
@@ -112,7 +115,8 @@ impl ConfigStore {
     /// new value first. Only for overrides that must not persist (CLI
     /// `--listen`).
     pub fn set(&self, config: Config) -> Result<(), ConfigError> {
-        config.validate()?;
+        let mut config = config;
+        config.resolve_server_data_dir()?;
         let mut guard = self.inner.write().map_err(|_| ConfigError::Lock)?;
         *guard = config;
         Ok(())
@@ -171,7 +175,8 @@ impl ConfigStore {
         }
 
         let rendered = doc.to_string();
-        let updated = Config::parse(&rendered)?;
+        let mut updated = Config::parse(&rendered)?;
+        updated.resolve_server_data_dir()?;
         Self::guard_runtime_constants(&guard, &updated)?;
         if let Some(path) = &self.path {
             write_atomic(path, &rendered)?;
@@ -198,6 +203,14 @@ impl ConfigStore {
             return Err(ConfigError::Validate(format!(
                 "data_dir is runtime-constant (manager runs with '{}'); changing it requires a restart",
                 current.data_dir.display()
+            )));
+        }
+        let current_server_data_dir = std::path::absolute(current.server_data_dir())?;
+        let updated_server_data_dir = std::path::absolute(updated.server_data_dir())?;
+        if current_server_data_dir != updated_server_data_dir {
+            return Err(ConfigError::Validate(format!(
+                "server_data_dir is runtime-constant (manager runs with '{}'); changing it requires a restart",
+                current_server_data_dir.display()
             )));
         }
         Ok(())
@@ -249,14 +262,22 @@ mod tests {
         let path = dir.join("engrenage.toml");
 
         let store = ConfigStore::load(Some(&path)).expect("must create and load");
-        assert_eq!(store.get(), Config::default());
+        let config = store.get();
+        let mut expected = Config::default();
+        expected
+            .resolve_server_data_dir()
+            .expect("default server data path resolves");
+        assert_eq!(config, expected);
+        assert!(config.server_data_dir().is_absolute());
         assert_eq!(store.path(), Some(path.as_path()));
 
         let on_disk = std::fs::read_to_string(&path).expect("file must exist");
-        assert_eq!(
-            Config::parse(&on_disk).expect("created file must parse"),
-            store.get()
-        );
+        let mut parsed = Config::parse(&on_disk).expect("created file must parse");
+        parsed
+            .resolve_server_data_dir()
+            .expect("server data path resolves");
+        assert_eq!(parsed, store.get());
+        assert!(!on_disk.contains("server_data_dir"));
         assert!(on_disk.contains("autostart_gameserver = false"));
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -545,6 +566,26 @@ mod tests {
         let err = store
             .edit("data_dir", "./other")
             .expect_err("data_dir is runtime-constant");
+        assert!(matches!(err, ConfigError::Validate(_)));
+        assert_eq!(store.get(), before);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn edit_rejects_server_data_dir_change_until_restart() {
+        let dir = tmp_dir("server-data-dir-change");
+        let path = dir.join("engrenage.toml");
+        std::fs::create_dir_all(&dir).unwrap();
+        let original = "server_data_dir = \"/srv/engrenage/server-data\"\n";
+        std::fs::write(&path, original).expect("writing fixture");
+
+        let store = ConfigStore::load(Some(&path)).expect("must load");
+        let before = store.get();
+        let err = store
+            .edit("server_data_dir", "/srv/other/server-data")
+            .expect_err("server_data_dir is runtime-constant");
         assert!(matches!(err, ConfigError::Validate(_)));
         assert_eq!(store.get(), before);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);

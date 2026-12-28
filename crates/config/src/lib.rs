@@ -23,21 +23,20 @@ pub struct Config {
     /// Address the dashboard listens on.
     #[serde(default = "default_listen_addr")]
     pub listen_addr: String,
-    /// Root directory for all manager state (SQLite db, downloads,
-    /// runner folders, server data, later runtimes and mods). This is the
-    /// only path setting: every other location is derived from it.
+    /// Root directory for manager state (SQLite db, downloads, runner
+    /// folders, staging, and default server data).
     #[serde(default = "default_data_dir")]
     pub data_dir: PathBuf,
+    /// Dedicated-server data path (`--dataPath`). An explicit path must be
+    /// absolute; when omitted, it resolves to `<data_dir>/server_data`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_data_dir: Option<PathBuf>,
     /// Server-side settings (game server lifecycle).
     #[serde(default)]
     pub server: ServerConfig,
 }
 
-/// `[server]` settings. Paths default to locations under `data_dir`
-/// (resolved in `install`) and are deliberately not overridable: `data_dir`
-/// is the single root the admin controls. We assume the `engrenage`
-/// data_dir contains everything. Therefore, we fix the server data_dir to
-/// `data_dir/server_data`.
+/// `[server]` settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerConfig {
     /// Port of the vintage story server.
@@ -51,8 +50,9 @@ pub struct ServerConfig {
     pub log_retention_months: u8,
 
     /// Launch argv override (program + arguments) for the game server
-    /// process. When set, the manager launches exactly this instead of the
-    /// assigned runner's `VintagestoryServer` (tests, unusual layouts).
+    /// process. When set, the manager launches this instead of the assigned
+    /// runner's `VintagestoryServer` (tests, unusual layouts). Use
+    /// `{runner_dir}` in an argument to follow the currently assigned runner.
     /// `--dataPath` and `--port` are always appended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_command: Option<Vec<String>>,
@@ -86,6 +86,7 @@ impl Default for Config {
         Self {
             listen_addr: default_listen_addr(),
             data_dir: default_data_dir(),
+            server_data_dir: None,
             server: ServerConfig::default(),
         }
     }
@@ -135,6 +136,15 @@ impl Config {
                 "data_dir must not be empty".to_owned(),
             ));
         }
+        if self
+            .server_data_dir
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute())
+        {
+            return Err(ConfigError::Validate(
+                "server_data_dir must be an absolute path when configured".to_owned(),
+            ));
+        }
         if self.server.port == 0 {
             return Err(ConfigError::Validate(
                 "server.port must not be 0 (an OS-random port cannot be tracked)".to_owned(),
@@ -149,9 +159,18 @@ impl Config {
     }
 
     /// The game server's own data directory (`--dataPath`): worlds,
-    /// `serverconfig.json`, `Logs/`. Fixed under the manager's data dir.
+    /// `serverconfig.json`, `Logs/`. An absent override defaults to
+    /// `<data_dir>/server_data`.
     pub fn server_data_dir(&self) -> PathBuf {
-        self.data_dir.join("server_data")
+        self.server_data_dir
+            .clone()
+            .unwrap_or_else(|| self.data_dir.join("server_data"))
+    }
+
+    pub(crate) fn resolve_server_data_dir(&mut self) -> Result<(), ConfigError> {
+        self.validate()?;
+        self.server_data_dir = Some(std::path::absolute(self.server_data_dir())?);
+        Ok(())
     }
 
     /// Directory server tarballs are downloaded into: `data_dir/downloads`.
@@ -242,6 +261,31 @@ mod tests {
             config.server_data_dir(),
             PathBuf::from("./data").join("server_data")
         );
+    }
+
+    #[test]
+    fn explicitly_configured_server_data_dir_must_be_absolute() {
+        let config = Config {
+            server_data_dir: Some(PathBuf::from("./server-data")),
+            ..Config::default()
+        };
+
+        assert!(matches!(
+            config.validate(),
+            Err(ConfigError::Validate(message)) if message.contains("absolute path")
+        ));
+    }
+
+    #[test]
+    fn configured_server_data_dir_overrides_the_default() {
+        let expected = std::env::temp_dir().join("engrenage-custom-server-data");
+        let config = Config::parse(&format!(
+            "server_data_dir = {:?}",
+            expected.to_string_lossy()
+        ))
+        .expect("absolute server data path parses");
+
+        assert_eq!(config.server_data_dir(), expected);
     }
 
     #[test]

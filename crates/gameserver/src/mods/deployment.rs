@@ -78,6 +78,92 @@ fn live_path(config: &config::Config) -> PathBuf {
     config.server_data_dir().join("Mods")
 }
 
+pub(crate) fn prepare_server_config(config: &config::Config) -> Result<(), ModError> {
+    let path = config.server_data_dir().join("serverconfig.json");
+    if !no_symlink(&path)? {
+        let managed_mods = std::path::absolute(config.server_data_dir().join("Mods"))?;
+        let server_config = serde_json::json!({
+            "ModPaths": ["Mods", managed_mods.to_string_lossy()]
+        });
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        return write_json(&path, &server_config);
+    }
+
+    let mut server_config: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let object = server_config.as_object_mut().ok_or_else(|| {
+        ModError::InvalidArchive("serverconfig.json must contain a JSON object".into())
+    })?;
+    let mod_paths = object
+        .entry("ModPaths")
+        .or_insert_with(|| serde_json::json!(["Mods"]));
+    let mod_paths = mod_paths.as_array_mut().ok_or_else(|| {
+        ModError::InvalidArchive("serverconfig.json ModPaths must be an array".into())
+    })?;
+
+    let original_paths = mod_paths.clone();
+    let managed_mods = std::path::absolute(config.server_data_dir().join("Mods"))?;
+    let managed_mods_text = managed_mods.to_string_lossy().into_owned();
+    let legacy_paths = [
+        config.data_dir.join("server_data/Mods"),
+        PathBuf::from("./data/server_data/Mods"),
+    ];
+    let mut updated_paths = Vec::with_capacity(mod_paths.len() + 1);
+    let mut managed_path_seen = false;
+    for path in mod_paths.drain(..) {
+        let value = path.as_str().ok_or_else(|| {
+            ModError::InvalidArchive("serverconfig.json ModPaths entries must be strings".into())
+        })?;
+        let is_managed = Path::new(value) == managed_mods
+            || legacy_paths
+                .iter()
+                .any(|legacy| same_path_components(Path::new(value), legacy));
+        if is_managed {
+            if !managed_path_seen {
+                updated_paths.push(serde_json::Value::String(managed_mods_text.clone()));
+                managed_path_seen = true;
+            }
+        } else {
+            updated_paths.push(path);
+        }
+    }
+    if !managed_path_seen {
+        let insertion = updated_paths
+            .iter()
+            .position(|path| path.as_str() == Some("Mods"))
+            .map_or(0, |index| index + 1);
+        updated_paths.insert(insertion, serde_json::Value::String(managed_mods_text));
+    }
+
+    let changed = updated_paths != original_paths;
+    *mod_paths = updated_paths;
+    if changed {
+        write_json(&path, &server_config)?;
+    }
+    Ok(())
+}
+
+fn same_path_components(left: &Path, right: &Path) -> bool {
+    fn relative_components(path: &Path) -> Option<Vec<std::ffi::OsString>> {
+        let mut result = Vec::new();
+        for component in path.components() {
+            match component {
+                std::path::Component::CurDir => {}
+                std::path::Component::Normal(value) => result.push(value.to_os_string()),
+                std::path::Component::ParentDir
+                | std::path::Component::RootDir
+                | std::path::Component::Prefix(_) => return None,
+            }
+        }
+        Some(result)
+    }
+
+    relative_components(left)
+        .zip(relative_components(right))
+        .is_some_and(|(left, right)| left == right)
+}
+
 fn candidate_path(config: &config::Config) -> PathBuf {
     config.server_data_dir().join(".Mods.candidate")
 }
@@ -664,6 +750,88 @@ mod tests {
             data_dir: temp.path().to_owned(),
             ..config::Config::default()
         }
+    }
+
+    #[test]
+    fn launch_preparation_replaces_legacy_mod_path_and_keeps_custom_entries() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut config = config(&temp);
+        config.server_data_dir = Some(temp.path().join("custom-server-data"));
+        let server_data = config.server_data_dir();
+        fs::create_dir_all(&server_data).unwrap();
+        let server_config_path = server_data.join("serverconfig.json");
+        fs::write(
+            &server_config_path,
+            r#"{"ServerName":"keep me","ModPaths":["Mods","./data/server_data/Mods","/srv/custom/Mods"]}"#,
+        )
+        .unwrap();
+
+        prepare_server_config(&config).expect("server config preparation");
+
+        let server_config: serde_json::Value =
+            serde_json::from_slice(&fs::read(server_config_path).unwrap()).unwrap();
+        assert_eq!(server_config["ServerName"], "keep me");
+        assert_eq!(
+            server_config["ModPaths"],
+            serde_json::json!([
+                "Mods",
+                std::path::absolute(server_data.join("Mods"))
+                    .unwrap()
+                    .to_string_lossy(),
+                "/srv/custom/Mods"
+            ])
+        );
+    }
+
+    #[test]
+    fn launch_preparation_adds_managed_mod_path_without_removing_custom_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = config(&temp);
+        let server_data = config.server_data_dir();
+        fs::create_dir_all(&server_data).unwrap();
+        let server_config_path = server_data.join("serverconfig.json");
+        fs::write(
+            &server_config_path,
+            r#"{"ModPaths":["Mods","/srv/custom/Mods"]}"#,
+        )
+        .unwrap();
+
+        prepare_server_config(&config).expect("server config preparation");
+
+        let server_config: serde_json::Value =
+            serde_json::from_slice(&fs::read(server_config_path).unwrap()).unwrap();
+        assert_eq!(
+            server_config["ModPaths"],
+            serde_json::json!([
+                "Mods",
+                std::path::absolute(server_data.join("Mods"))
+                    .unwrap()
+                    .to_string_lossy(),
+                "/srv/custom/Mods"
+            ])
+        );
+    }
+
+    #[test]
+    fn launch_preparation_creates_config_with_absolute_managed_mod_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = config(&temp);
+        let server_data = config.server_data_dir();
+
+        prepare_server_config(&config).expect("server config preparation");
+
+        let server_config: serde_json::Value =
+            serde_json::from_slice(&fs::read(server_data.join("serverconfig.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            server_config["ModPaths"],
+            serde_json::json!([
+                "Mods",
+                std::path::absolute(server_data.join("Mods"))
+                    .unwrap()
+                    .to_string_lossy()
+            ])
+        );
     }
 
     fn fixture_entry(id: &str, data: &[u8]) -> ModEntry {

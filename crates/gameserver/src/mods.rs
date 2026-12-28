@@ -26,7 +26,7 @@ mod deployment;
 mod import;
 mod update;
 pub use compatibility::{CompatibilitySnapshot, ModEvidence};
-pub(crate) use deployment::verify_launch;
+pub(crate) use deployment::{prepare_server_config, verify_launch};
 pub use deployment::{AppliedDeployment, DeploymentPreview, DeploymentStatus};
 static NEXT_JOB: AtomicU64 = AtomicU64::new(1);
 
