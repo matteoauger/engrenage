@@ -13,6 +13,7 @@ import { endpoints } from '../../api/endpoints'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { Title } from '../../components/ui/Title'
+import { isCompatibilityStale } from './compatibilityFreshness'
 
 type Evidence = NonNullable<ModManifest['check']>['entries'][string]
 
@@ -73,10 +74,7 @@ export function MyModsPanel({
         return () => window.clearInterval(timer)
     }, [])
     const entries = manifest?.mods ?? []
-    const stale =
-        !!manifest?.checkUnavailable ||
-        !!manifest?.check?.stale ||
-        (!!manifest?.check && now - manifest.check.checkedAt > 3600)
+    const stale = isCompatibilityStale(manifest, now)
     const updates = entries.flatMap((mod) => {
         const candidate = manifest?.check?.entries[mod.modId]?.candidate
         return candidate && !stale
@@ -175,13 +173,9 @@ export function MyModsPanel({
                     </div>
                 </div>
             )}
-            {stale && (
+            {manifest?.checkUnavailable && (
                 <p role="status" className="mb-3 text-sm text-warning">
-                    {t(
-                        manifest?.checkUnavailable
-                            ? 'mods.checkUnavailable'
-                            : 'mods.checkStale'
-                    )}
+                    {t('mods.checkUnavailable')}
                 </p>
             )}
             {loading ? (

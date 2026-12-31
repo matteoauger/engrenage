@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
@@ -25,6 +25,10 @@ import type { PendingConfirmation } from './mods/ModsConfirmation'
 import { useModCatalog } from './mods/useModCatalog'
 import { useModOperation } from './mods/useModOperation'
 import { useModVersion } from './mods/useModVersion'
+import {
+    COMPATIBILITY_MAX_AGE_SECONDS,
+    isCompatibilityStale,
+} from './mods/compatibilityFreshness'
 
 const TABS = ['my-mods', 'explore'] as const
 type Tab = (typeof TABS)[number]
@@ -56,7 +60,9 @@ export function ModsPage() {
     const [showImport, setShowImport] = useState(false)
     const [showAdopt, setShowAdopt] = useState(false)
     const [showUpload, setShowUpload] = useState(false)
-    const checkedImport = useRef<string | null>(null)
+    const checkedOperation = useRef<string | null>(null)
+    const autoCheckAttempts = useRef(new Map<string, number>())
+    const checksInFlight = useRef(new Map<string, Promise<void>>())
     const submittingRef = useRef(false)
     const [submitting, setSubmitting] = useState(false)
     const [confirmation, setConfirmation] =
@@ -79,29 +85,6 @@ export function ModsPage() {
     const operationDialogOpen =
         (operationKind === 'upload' && showUpload) ||
         (operationKind === 'import' && showImport)
-
-    useEffect(() => {
-        if (
-            currentOperation?.state !== 'done' ||
-            operationKind !== 'import' ||
-            currentOperation.gameVersion !== version ||
-            checkedImport.current === currentOperation.id
-        )
-            return
-        checkedImport.current = currentOperation.id
-        void apiPost<ModManifest>(endpoints.mods.check(version), undefined)
-            .then((manifest) =>
-                queryClient.setQueryData(
-                    ['mods', 'manifest', version],
-                    manifest
-                )
-            )
-            .catch(() =>
-                queryClient.invalidateQueries({
-                    queryKey: ['mods', 'manifest', version],
-                })
-            )
-    }, [currentOperation, operationKind, queryClient, version])
 
     async function add(
         modDbId: number,
@@ -137,21 +120,83 @@ export function ModsPage() {
         }
     }
 
-    async function checkCompatibility() {
-        setChecking(true)
-        setRequestError(false)
-        try {
-            const result = await apiPost<ModManifest>(
-                endpoints.mods.check(version),
+    const checkCompatibility = useCallback(
+        async (targetVersion = version, afterCurrent = false) => {
+            let pending = checksInFlight.current.get(targetVersion)
+            if (pending && !afterCurrent) return pending
+            while (pending) {
+                await pending
+                pending = checksInFlight.current.get(targetVersion)
+            }
+
+            setRequestError(false)
+            const request = apiPost<ModManifest>(
+                endpoints.mods.check(targetVersion),
                 undefined
             )
-            queryClient.setQueryData(['mods', 'manifest', version], result)
-        } catch {
-            setRequestError(true)
-        } finally {
-            setChecking(false)
-        }
-    }
+                .then((manifest) => {
+                    queryClient.setQueryData(
+                        ['mods', 'manifest', targetVersion],
+                        manifest
+                    )
+                })
+                .catch(() => {
+                    setRequestError(true)
+                })
+            checksInFlight.current.set(targetVersion, request)
+            setChecking(true)
+            try {
+                await request
+            } finally {
+                if (checksInFlight.current.get(targetVersion) === request)
+                    checksInFlight.current.delete(targetVersion)
+                setChecking(checksInFlight.current.size > 0)
+            }
+        },
+        [queryClient, version]
+    )
+
+    useEffect(() => {
+        if (
+            currentOperation?.state !== 'done' ||
+            checkedOperation.current === currentOperation.id
+        )
+            return
+        checkedOperation.current = currentOperation.id
+        void checkCompatibility(currentOperation.gameVersion, true)
+    }, [checkCompatibility, currentOperation])
+
+    useEffect(() => {
+        const manifest = manifestQuery.data
+        if (
+            tab !== 'my-mods' ||
+            manifestQuery.isPending ||
+            manifestQuery.isError ||
+            !manifest ||
+            manifest.mods.length === 0 ||
+            manifest.checkUnavailable ||
+            !isCompatibilityStale(manifest)
+        )
+            return
+
+        const lastAttempt = autoCheckAttempts.current.get(version)
+        const now = Date.now() / 1000
+        if (
+            lastAttempt !== undefined &&
+            now - lastAttempt < COMPATIBILITY_MAX_AGE_SECONDS
+        )
+            return
+
+        autoCheckAttempts.current.set(version, now)
+        void checkCompatibility(version)
+    }, [
+        checkCompatibility,
+        manifestQuery.data,
+        manifestQuery.isError,
+        manifestQuery.isPending,
+        tab,
+        version,
+    ])
 
     async function removeMod(modId: string) {
         const current = manifestQuery.data
