@@ -10,6 +10,7 @@ pub mod ws;
 
 use axum::{
     Json, Router,
+    extract::DefaultBodyLimit,
     http::Uri,
     routing::{get, post},
 };
@@ -72,6 +73,11 @@ pub fn build_router_with_assets(state: AppState, dir: PathBuf) -> Router {
                 .route("/catalog", get(mods_handlers::catalog))
                 .route("/deployment", get(mods_handlers::deployment))
                 .route(
+                    "/deployment/adoption-preview",
+                    get(mods_handlers::adoption_preview),
+                )
+                .route("/deployment/adopt", post(mods_handlers::adopt))
+                .route(
                     "/deployment/preview",
                     post(mods_handlers::preview_deployment),
                 )
@@ -89,6 +95,11 @@ pub fn build_router_with_assets(state: AppState, dir: PathBuf) -> Router {
                     post(mods_handlers::update_all),
                 )
                 .route("/versions/{version}/entries", post(mods_handlers::add))
+                .route(
+                    "/versions/{version}/upload",
+                    post(mods_handlers::upload)
+                        .layer(DefaultBodyLimit::max(128 * 1024 * 1024 + 2 * 1024 * 1024)),
+                )
                 .route(
                     "/versions/{version}/entries/{mod_id}",
                     axum::routing::delete(mods_handlers::remove),

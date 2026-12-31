@@ -19,15 +19,23 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 const MAX_METADATA: u64 = 64 * 1024;
+const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 // ZIPs remain capped at 64 MiB; this bounds metadata scans without rejecting asset-heavy mods.
 const MAX_ARCHIVE_ENTRIES: usize = 32_768;
+mod adoption;
 mod compatibility;
 mod deployment;
 mod import;
+mod local;
 mod update;
+pub use adoption::{
+    AdoptionChoice, AdoptionConflict, AdoptionDecision, AdoptionMod, AdoptionPreview,
+    AdoptionResult,
+};
 pub use compatibility::{CompatibilitySnapshot, ModEvidence};
-pub(crate) use deployment::{prepare_server_config, verify_launch};
 pub use deployment::{AppliedDeployment, DeploymentPreview, DeploymentStatus};
+pub(crate) use deployment::{prepare_server_config, verify_launch};
+pub use local::LocalModUpload;
 static NEXT_JOB: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, thiserror::Error)]
@@ -58,6 +66,8 @@ pub enum ModError {
     DeploymentBlocked(String),
     #[error("invalid mod archive: {0}")]
     InvalidArchive(String),
+    #[error("invalid mod upload: {0}")]
+    InvalidUpload(String),
     #[error("download failed: {0}")]
     Download(String),
     #[error(transparent)]
@@ -77,6 +87,7 @@ impl ModError {
             Self::AlreadyAdded => "already_added",
             Self::NoCompatibleRelease => "no_compatible_release",
             Self::InvalidArchive(_) => "invalid_archive",
+            Self::InvalidUpload(_) => "invalid_archive",
             Self::EmptySource => "empty_source",
             Self::NonemptyTarget => "nonempty_target",
             Self::InvalidVersion => "version_not_installed",
@@ -89,14 +100,38 @@ impl ModError {
     }
 }
 
+pub(crate) fn archive_failure_reason(error: &ModError) -> Option<ArchiveFailureReason> {
+    let message = match error {
+        ModError::InvalidArchive(message) | ModError::InvalidUpload(message) => message.as_str(),
+        ModError::AlreadyAdded => return Some(ArchiveFailureReason::AlreadyPresent),
+        _ => return None,
+    };
+    Some(if message.starts_with("client-only archive") {
+        ArchiveFailureReason::ClientOnly
+    } else if message.starts_with("missing root modinfo.json") {
+        ArchiveFailureReason::MissingModInfo
+    } else if message.starts_with("archive too large") {
+        ArchiveFailureReason::TooLarge
+    } else if message.starts_with("invalid mod identifier")
+        || message.starts_with("invalid mod version")
+        || message.starts_with("invalid modinfo.json")
+    {
+        ArchiveFailureReason::InvalidMetadata
+    } else {
+        ArchiveFailureReason::InvalidArchive
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModEntry {
     pub mod_id: String,
     pub name: String,
     pub source: String,
-    pub mod_db_id: i64,
-    pub release_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mod_db_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_id: Option<i64>,
     pub version: String,
     pub file_name: String,
     pub sha256: String,
@@ -141,6 +176,42 @@ pub struct ModJob {
     pub state: ModJobState,
     pub bytes: u64,
     pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_result: Option<ArchiveBatchResult>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveBatchResult {
+    pub processed: usize,
+    pub imported: usize,
+    pub skipped: usize,
+    pub failures: Vec<ArchiveFailure>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveFailure {
+    pub file_name: String,
+    pub mod_id: Option<String>,
+    pub reason: ArchiveFailureReason,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArchiveFailureReason {
+    InvalidArchive,
+    ClientOnly,
+    MissingModInfo,
+    InvalidMetadata,
+    DuplicateModId,
+    DuplicateFileName,
+    InvalidFileName,
+    AlreadyPresent,
+    IntegrityMismatch,
+    MissingThumbnail,
+    UnsupportedFile,
+    TooLarge,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -301,7 +372,29 @@ impl ModManager {
         }
         let mut entries = HashMap::new();
         for entry in &current.mods {
-            let detail = match self.remote.detail(entry.mod_db_id).await {
+            let Some(mod_db_id) = entry.mod_db_id else {
+                let issues = compatibility::issues(entry, &current);
+                let status = if issues.iter().any(|issue| {
+                    !matches!(
+                        issue,
+                        compatibility::CompatibilityIssue::UnknownConstraint { .. }
+                    )
+                }) {
+                    compatibility::CompatibilityStatus::NeedsAttention
+                } else {
+                    compatibility::CompatibilityStatus::Unknown
+                };
+                entries.insert(
+                    entry.mod_id.clone(),
+                    ModEvidence {
+                        status,
+                        candidate: None,
+                        issues,
+                    },
+                );
+                continue;
+            };
+            let detail = match self.remote.detail(mod_db_id).await {
                 Ok(detail) => detail,
                 Err(error) => {
                     tracing::warn!(%error, version, mod_id = %entry.mod_id, "mod compatibility unavailable");
@@ -498,6 +591,7 @@ impl ModManager {
             state: ModJobState::Queued,
             bytes: 0,
             error: None,
+            archive_result: None,
         };
         let mut jobs = self.jobs.lock().await;
         if jobs.len() >= 256
@@ -524,9 +618,14 @@ impl ModManager {
         }
     }
 
+    pub(crate) async fn set_archive_result(&self, id: &str, result: ArchiveBatchResult) {
+        if let Some(job) = self.jobs.lock().await.get_mut(id) {
+            job.archive_result = Some(result);
+        }
+    }
+
     async fn prepare_release(
         &self,
-        version: &str,
         mod_db_id: i64,
         release_id: i64,
         archive: &Path,
@@ -536,13 +635,7 @@ impl ModManager {
         let release = detail
             .releases
             .iter()
-            .find(|release| {
-                release.release_id == release_id
-                    && release
-                        .compatible_game_versions
-                        .iter()
-                        .any(|tag| tag == version)
-            })
+            .find(|release| release.release_id == release_id)
             .ok_or(ModError::NoCompatibleRelease)?;
         if detail.side.eq_ignore_ascii_case("client") {
             return Err(ModError::NoCompatibleRelease);
@@ -586,8 +679,8 @@ impl ModManager {
             mod_id: info.id,
             name: detail.name,
             source: "moddb".into(),
-            mod_db_id,
-            release_id,
+            mod_db_id: Some(mod_db_id),
+            release_id: Some(release_id),
             version: release.version.clone(),
             file_name: release.file_name.clone(),
             sha256: sha,
@@ -621,7 +714,7 @@ impl ModManager {
         let id = job_id.to_owned();
         let result = async {
             let (entry, thumbnail) = self
-                .prepare_release(version, mod_db_id, release_id, &download, move |bytes| {
+                .prepare_release(mod_db_id, release_id, &download, move |bytes| {
                     if let Ok(mut jobs) = service.jobs.try_lock()
                         && let Some(job) = jobs.get_mut(&id)
                     {
@@ -664,12 +757,70 @@ struct ModInfo {
     id: String,
     version: String,
     #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
     side: String,
     #[serde(default)]
     dependencies: HashMap<String, String>,
 }
 
+fn parse_mod_info(bytes: &[u8]) -> Result<ModInfo, serde_json::Error> {
+    // Vintage Story accepts trailing commas in modinfo.json although strict JSON does not.
+    let mut normalized = Vec::with_capacity(bytes.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut index = 0;
+
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if in_string {
+            normalized.push(byte);
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            index += 1;
+            continue;
+        }
+
+        if byte == b'"' {
+            in_string = true;
+            normalized.push(byte);
+        } else if byte == b',' {
+            let mut next = index + 1;
+            while bytes.get(next).is_some_and(u8::is_ascii_whitespace) {
+                next += 1;
+            }
+            if !matches!(bytes.get(next), Some(b'}' | b']')) {
+                normalized.push(byte);
+            }
+        } else {
+            normalized.push(byte);
+        }
+        index += 1;
+    }
+
+    serde_json::from_slice(&normalized)
+}
+
 fn inspect_archive(path: &Path, release: &Release) -> Result<ModInfo, ModError> {
+    inspect_archive_with_release(path, Some(release))
+}
+
+fn inspect_local_archive(path: &Path) -> Result<ModInfo, ModError> {
+    inspect_archive_with_release(path, None)
+}
+
+fn inspect_archive_with_release(
+    path: &Path,
+    release: Option<&Release>,
+) -> Result<ModInfo, ModError> {
+    if fs::metadata(path)?.len() > MAX_ARCHIVE_BYTES {
+        return Err(ModError::InvalidArchive("archive too large".into()));
+    }
     let file = fs::File::open(path)?;
     let mut zip =
         zip::ZipArchive::new(file).map_err(|e| ModError::InvalidArchive(e.to_string()))?;
@@ -706,20 +857,21 @@ fn inspect_archive(path: &Path, release: &Release) -> Result<ModInfo, ModError> 
             if buf.len() as u64 > MAX_METADATA {
                 return Err(ModError::InvalidArchive("oversized metadata".into()));
             }
-            metadata = Some(
-                serde_json::from_slice::<ModInfo>(&buf)
-                    .map_err(|e| ModError::InvalidArchive(e.to_string()))?,
-            );
+            metadata =
+                Some(parse_mod_info(&buf).map_err(|e| ModError::InvalidArchive(e.to_string()))?);
         }
     }
     let info =
         metadata.ok_or_else(|| ModError::InvalidArchive("missing root modinfo.json".into()))?;
-    if info.id != release.mod_id
-        || info.version != release.version
-        || info.side.eq_ignore_ascii_case("client")
-    {
+    if info.side.eq_ignore_ascii_case("client") {
+        return Err(ModError::InvalidArchive("client-only archive".into()));
+    }
+    if info.version.trim().is_empty() || info.version.len() > 128 {
+        return Err(ModError::InvalidArchive("invalid mod version".into()));
+    }
+    if release.is_some_and(|release| info.id != release.mod_id || info.version != release.version) {
         return Err(ModError::InvalidArchive(
-            "mod identity, version or side mismatch".into(),
+            "mod identity or version mismatch".into(),
         ));
     }
     validate_mod_id(&info.id)?;
@@ -1159,6 +1311,33 @@ mod tests {
             serde_json::to_vec(&manifest).unwrap(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn modinfo_accepts_trailing_commas_in_objects_and_arrays() {
+        let info = parse_mod_info(
+            br#"{
+                "modid": "fixture",
+                "version": "1.0.0",
+                "dependencies": {
+                    "jaunt": "3.0.0-rc.3",
+                },
+                "ignored": ["one", "two",],
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(info.id, "fixture");
+        assert_eq!(info.dependencies["jaunt"], "3.0.0-rc.3");
+    }
+
+    #[test]
+    fn modinfo_keeps_commas_inside_strings() {
+        let info =
+            parse_mod_info(br#"{"modid":"fixture","version":"1.0.0","name":"comma, inside"}"#)
+                .unwrap();
+
+        assert_eq!(info.name.as_deref(), Some("comma, inside"));
     }
 
     #[test]

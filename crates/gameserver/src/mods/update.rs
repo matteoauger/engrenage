@@ -21,7 +21,8 @@ impl ModManager {
             if !unique.insert(choice.mod_id.to_ascii_lowercase())
                 || !current.mods.iter().any(|entry| {
                     entry.mod_id.eq_ignore_ascii_case(&choice.mod_id)
-                        && entry.release_id != choice.release_id
+                        && entry.release_id != Some(choice.release_id)
+                        && entry.mod_db_id.is_some()
                 })
             {
                 return Err(ModError::InvalidSelection);
@@ -75,6 +76,7 @@ impl ModManager {
                     .iter()
                     .find(|entry| entry.mod_id.eq_ignore_ascii_case(&choice.mod_id))
                     .ok_or(ModError::MissingMod)?;
+                let mod_db_id = old.mod_db_id.ok_or(ModError::InvalidSelection)?;
                 let archive = root.join(format!(".{job_id}-{index}.zip"));
                 temporary.push(archive.clone());
                 let service = self.clone();
@@ -86,19 +88,13 @@ impl ModManager {
                     .get(job_id)
                     .map_or(0, |job| job.bytes);
                 let (mut replacement, thumbnail) = self
-                    .prepare_release(
-                        version,
-                        old.mod_db_id,
-                        choice.release_id,
-                        &archive,
-                        move |bytes| {
-                            if let Ok(mut jobs) = service.jobs.try_lock()
-                                && let Some(job) = jobs.get_mut(&id)
-                            {
-                                job.bytes = completed + bytes;
-                            }
-                        },
-                    )
+                    .prepare_release(mod_db_id, choice.release_id, &archive, move |bytes| {
+                        if let Ok(mut jobs) = service.jobs.try_lock()
+                            && let Some(job) = jobs.get_mut(&id)
+                        {
+                            job.bytes = completed + bytes;
+                        }
+                    })
                     .await?;
                 if !replacement.mod_id.eq_ignore_ascii_case(&old.mod_id) {
                     return Err(ModError::InvalidArchive("mod identity changed".into()));

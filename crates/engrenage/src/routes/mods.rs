@@ -1,7 +1,7 @@
 //! Authenticated HTTP adapter for ModDB discovery and version-scoped desired sets.
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Multipart, Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
 };
@@ -127,6 +127,121 @@ pub async fn apply_deployment(
             input.expected_revision,
             &input.preview_token,
         )
+        .await?;
+    Ok((StatusCode::ACCEPTED, Json(job)).into_response())
+}
+
+pub async fn adoption_preview(
+    State(state): State<AppState>,
+) -> Result<Json<gameserver::mods::AdoptionPreview>, AppError> {
+    Ok(Json(
+        state
+            .services
+            .mods
+            .adoption_preview(&state.services.server)
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdoptRequest {
+    live_fingerprint: String,
+    expected_target_revision: u64,
+    decisions: Vec<gameserver::mods::AdoptionDecision>,
+}
+
+pub async fn adopt(
+    State(state): State<AppState>,
+    Json(input): Json<AdoptRequest>,
+) -> Result<Json<gameserver::mods::AdoptionResult>, AppError> {
+    Ok(Json(
+        state
+            .services
+            .mods
+            .adopt(
+                &state.services.server,
+                &input.live_fingerprint,
+                input.expected_target_revision,
+                input.decisions,
+            )
+            .await?,
+    ))
+}
+
+pub async fn upload(
+    State(state): State<AppState>,
+    Path(version): Path<String>,
+    mut multipart: Multipart,
+) -> Result<Response, AppError> {
+    const MAX_UPLOAD_FILES: usize = 500;
+    let mut expected_revision = None;
+    let mut uploads = Vec::new();
+    while let Some(field) = multipart.next_field().await.map_err(|error| {
+        AppError::BadRequest(
+            crate::error::ErrorCode::BadRequest,
+            format!("invalid multipart upload: {error}"),
+        )
+    })? {
+        match field.name() {
+            Some("expectedRevision") => {
+                let value = field.text().await.map_err(|error| {
+                    AppError::BadRequest(
+                        crate::error::ErrorCode::BadRequest,
+                        format!("invalid expected revision: {error}"),
+                    )
+                })?;
+                expected_revision = Some(value.parse::<u64>().map_err(|_| {
+                    AppError::BadRequest(
+                        crate::error::ErrorCode::BadRequest,
+                        "invalid expected revision".into(),
+                    )
+                })?);
+            }
+            Some("file") => {
+                if uploads.len() >= MAX_UPLOAD_FILES {
+                    return Err(AppError::BadRequest(
+                        crate::error::ErrorCode::BadRequest,
+                        "too many uploaded files".into(),
+                    ));
+                }
+                let file_name = field.file_name().map(str::to_owned).ok_or_else(|| {
+                    AppError::BadRequest(
+                        crate::error::ErrorCode::BadRequest,
+                        "file must include a filename".into(),
+                    )
+                })?;
+                let bytes = field.bytes().await.map_err(|error| {
+                    AppError::BadRequest(
+                        crate::error::ErrorCode::BadRequest,
+                        format!("could not read uploaded archive: {error}"),
+                    )
+                })?;
+                uploads.push((bytes.to_vec(), file_name));
+            }
+            _ => {}
+        }
+    }
+    let expected_revision = expected_revision.ok_or_else(|| {
+        AppError::BadRequest(
+            crate::error::ErrorCode::BadRequest,
+            "expectedRevision is required".into(),
+        )
+    })?;
+    if uploads.is_empty() {
+        return Err(AppError::BadRequest(
+            crate::error::ErrorCode::BadRequest,
+            "at least one file is required".into(),
+        ));
+    }
+    let uploads = uploads
+        .into_iter()
+        .map(|(bytes, file_name)| gameserver::mods::LocalModUpload { bytes, file_name })
+        .collect();
+    let job = state
+        .services
+        .mods
+        .start_uploads(version, expected_revision, uploads)
         .await?;
     Ok((StatusCode::ACCEPTED, Json(job)).into_response())
 }

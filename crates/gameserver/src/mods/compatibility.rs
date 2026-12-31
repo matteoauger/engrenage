@@ -67,6 +67,16 @@ fn minimum_satisfied(actual: &str, required: &str) -> Option<bool> {
     Some(actual >= required)
 }
 
+fn newer_version(candidate: &str, current: &str) -> bool {
+    match (
+        semver::Version::parse(candidate),
+        semver::Version::parse(current),
+    ) {
+        (Ok(candidate), Ok(current)) => candidate > current,
+        _ => false,
+    }
+}
+
 pub fn issues(entry: &ModEntry, manifest: &Manifest) -> Vec<CompatibilityIssue> {
     let mut issues = Vec::new();
     if entry.side.eq_ignore_ascii_case("client") {
@@ -127,11 +137,11 @@ pub fn evaluate(entry: &ModEntry, manifest: &Manifest, detail: &ModDetail) -> Mo
         issues.push(CompatibilityIssue::ClientOnly);
     }
     let current = detail.releases.iter().find(|release| {
-        release.release_id == entry.release_id
+        Some(release.release_id) == entry.release_id
             && release.mod_id.eq_ignore_ascii_case(&entry.mod_id)
             && release.version == entry.version
     });
-    if current.is_none() {
+    if entry.release_id.is_some() && current.is_none() {
         issues.push(CompatibilityIssue::Withdrawn);
     }
     let supported = current.is_some_and(|release| {
@@ -150,8 +160,9 @@ pub fn evaluate(entry: &ModEntry, manifest: &Manifest, detail: &ModDetail) -> Mo
         &manifest.game_version,
     )
     .filter(|release| {
-        release.release_id != entry.release_id
+        Some(release.release_id) != entry.release_id
             && minimum_satisfied(&release.version, &entry.version) == Some(true)
+            && (entry.release_id.is_some() || newer_version(&release.version, &entry.version))
     });
     let blocking = issues
         .iter()
@@ -163,6 +174,12 @@ pub fn evaluate(entry: &ModEntry, manifest: &Manifest, detail: &ModDetail) -> Mo
         CompatibilityStatus::NeedsAttention
     } else if unknown {
         CompatibilityStatus::Unknown
+    } else if entry.release_id.is_none() {
+        if candidate.is_some() {
+            CompatibilityStatus::UpdateAvailable
+        } else {
+            CompatibilityStatus::Unknown
+        }
     } else if !supported {
         if candidate.is_some() {
             CompatibilityStatus::UpdateRequired
@@ -190,8 +207,8 @@ mod tests {
             mod_id: id.into(),
             name: id.into(),
             source: "moddb".into(),
-            mod_db_id: 1,
-            release_id: 1,
+            mod_db_id: Some(1),
+            release_id: Some(1),
             version: version.into(),
             file_name: "test.zip".into(),
             sha256: String::new(),
@@ -289,6 +306,33 @@ mod tests {
         };
         let evidence = evaluate(&current, &set, &detail);
         assert_eq!(evidence.status, CompatibilityStatus::UpdateAvailable);
+        assert_eq!(
+            evidence.candidate.map(|release| release.release_id),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn linked_local_mod_without_release_identity_can_offer_a_newer_release() {
+        let mut current = entry("fixture", "1.0.0", &[]);
+        current.source = "local".into();
+        current.release_id = None;
+        let set = manifest(vec![current.clone()]);
+        let detail = ModDetail {
+            mod_db_id: 1,
+            asset_id: None,
+            name: "fixture".into(),
+            description: String::new(),
+            side: "universal".into(),
+            thumbnail: None,
+            releases: vec![
+                release(1, "1.0.0", &["1.22.7"]),
+                release(2, "2.0.0", &["1.22.7"]),
+            ],
+        };
+        let evidence = evaluate(&current, &set, &detail);
+        assert_eq!(evidence.status, CompatibilityStatus::UpdateAvailable);
+        assert!(!evidence.issues.contains(&CompatibilityIssue::Withdrawn));
         assert_eq!(
             evidence.candidate.map(|release| release.release_id),
             Some(2)

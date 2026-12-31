@@ -45,6 +45,9 @@ impl From<gameserver::mods::ModError> for AppError {
                 "deployment preview changed".into(),
             ),
             ModError::DeploymentBlocked(reason) => AppError::Conflict(ErrorCode::Conflict, reason),
+            ModError::InvalidUpload(message) => {
+                AppError::BadRequest(ErrorCode::InvalidArchive, message)
+            }
             ModError::InvalidArchive(message) => AppError::Internal(anyhow::anyhow!(message)),
             ModError::Download(message) => {
                 AppError::Unavailable(ErrorCode::DownloadFailed, message)

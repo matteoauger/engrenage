@@ -74,7 +74,7 @@ fn journal_path(config: &config::Config) -> PathBuf {
     config.data_dir.join(".mod-deployment-journal.json")
 }
 
-fn live_path(config: &config::Config) -> PathBuf {
+pub(super) fn live_path(config: &config::Config) -> PathBuf {
     config.server_data_dir().join("Mods")
 }
 
@@ -172,7 +172,9 @@ fn old_path(config: &config::Config) -> PathBuf {
     config.server_data_dir().join(".Mods.previous")
 }
 
-fn read_snapshot(config: &config::Config) -> Result<Option<AppliedDeployment>, ModError> {
+pub(super) fn read_snapshot(
+    config: &config::Config,
+) -> Result<Option<AppliedDeployment>, ModError> {
     let path = snapshot_path(config);
     if !no_symlink(&path)? {
         return Ok(None);
@@ -211,12 +213,11 @@ fn sync_directory(path: &Path) -> Result<(), ModError> {
 }
 
 fn fingerprint(config: &config::Config) -> Result<(String, &'static str), ModError> {
-    if no_symlink(&config.server_data_dir())? && !fs::metadata(config.server_data_dir())?.is_dir() {
-        return Err(ModError::LiveDrift);
-    }
     let snapshot = read_snapshot(config)?;
-    let files = inventory(&live_path(config))?;
+    let scan = scan_live(&live_path(config))?;
+    let files = &scan.archives;
     let state = match &snapshot {
+        _ if !scan.unsupported.is_empty() => "unsupported",
         None if files.is_empty() => "empty",
         None => "unmanaged",
         Some(applied) => {
@@ -226,52 +227,127 @@ fn fingerprint(config: &config::Config) -> Result<(String, &'static str), ModErr
                 .map(|entry| (entry.file_name.clone(), entry.sha256.clone()))
                 .collect();
             expected.sort();
-            if files == expected { "clean" } else { "drift" }
+            if *files == expected { "clean" } else { "drift" }
         }
     };
     let mut hash = Sha256::new();
-    hash.update(serde_json::to_vec(&files)?);
+    hash.update(scan.fingerprint.as_bytes());
     hash.update(serde_json::to_vec(&snapshot)?);
     Ok((hex_digest(&hash.finalize()), state))
 }
 
-fn inventory(live: &Path) -> Result<Vec<(String, String)>, ModError> {
-    let mut files = Vec::new();
-    if no_symlink(live)? {
-        if !fs::metadata(live)?.is_dir() {
-            return Err(ModError::LiveDrift);
+#[derive(Debug)]
+pub(super) struct LiveScan {
+    pub(super) archives: Vec<(String, String)>,
+    pub(super) unsupported: Vec<String>,
+    pub(super) fingerprint: String,
+}
+
+pub(super) fn scan_live(live: &Path) -> Result<LiveScan, ModError> {
+    let mut archives = Vec::new();
+    let mut unsupported = Vec::new();
+    let mut records = Vec::new();
+    match fs::symlink_metadata(live) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            unsupported.push("Mods (symlink)".to_owned());
+            records.push("Mods:symlink".to_owned());
         }
-        for item in fs::read_dir(live)? {
-            let item = item?;
-            if files.len() >= 2048 {
-                return Err(ModError::LiveDrift);
-            }
-            let name = item
-                .file_name()
-                .into_string()
-                .map_err(|_| ModError::LiveDrift)?;
-            let metadata = fs::symlink_metadata(item.path())?;
-            if !metadata.is_file()
-                || metadata.file_type().is_symlink()
-                || metadata.len() > 64 * 1024 * 1024
-            {
-                return Err(ModError::LiveDrift);
-            }
-            let mut reader = fs::File::open(item.path())?;
-            let mut hasher = Sha256::new();
-            let mut buffer = [0u8; 8192];
-            loop {
-                let count = reader.read(&mut buffer)?;
-                if count == 0 {
-                    break;
+        Ok(metadata) if !metadata.is_dir() => {
+            unsupported.push("Mods (not a directory)".to_owned());
+            records.push("Mods:not-directory".to_owned());
+        }
+        Ok(_) => {
+            let mut count = 0usize;
+            for item in fs::read_dir(live)? {
+                let item = item?;
+                count += 1;
+                if count > 2048 {
+                    return Err(ModError::LiveDrift);
                 }
-                hasher.update(&buffer[..count]);
+                let name = item
+                    .file_name()
+                    .into_string()
+                    .unwrap_or_else(|_| "<non-UTF-8 filename>".to_owned());
+                let metadata = fs::symlink_metadata(item.path())?;
+                let path = item.path();
+                if metadata.file_type().is_symlink() {
+                    unsupported.push(format!("{name} (symlink)"));
+                    records.push(format!("{name}:symlink"));
+                    continue;
+                }
+                if !metadata.is_file() {
+                    unsupported.push(format!("{name} (not a regular file)"));
+                    records.push(format!("{name}:not-file:{}", metadata.len()));
+                    continue;
+                }
+                if metadata.len() > MAX_ARCHIVE_BYTES {
+                    unsupported.push(format!("{name} (over 64 MiB)"));
+                    records.push(format!("{name}:too-large:{}", metadata.len()));
+                    continue;
+                }
+                let sha256 = hash_file(&path)?;
+                records.push(format!("{name}:{}:{sha256}", metadata.len()));
+                if !name.to_ascii_lowercase().ends_with(".zip") {
+                    unsupported.push(format!("{name} (not a ZIP archive)"));
+                    continue;
+                }
+                archives.push((name, sha256));
             }
-            files.push((name, hex_digest(&hasher.finalize())));
         }
     }
-    files.sort();
-    Ok(files)
+    archives.sort();
+    unsupported.sort();
+    records.sort();
+    Ok(LiveScan {
+        archives,
+        unsupported,
+        fingerprint: hex_digest(&Sha256::digest(serde_json::to_vec(&records)?)),
+    })
+}
+
+fn hash_file(path: &Path) -> Result<String, ModError> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        hasher.update(&buffer[..count]);
+    }
+    Ok(hex_digest(&hasher.finalize()))
+}
+
+fn inventory(live: &Path) -> Result<Vec<(String, String)>, ModError> {
+    let scan = scan_live(live)?;
+    if !scan.unsupported.is_empty() {
+        return Err(ModError::LiveDrift);
+    }
+    Ok(scan.archives)
+}
+
+pub(super) fn record_adopted_snapshot(
+    config: &config::Config,
+    game_version: &str,
+    revision: u64,
+    mods: Vec<AppliedMod>,
+) -> Result<AppliedDeployment, ModError> {
+    let snapshot = AppliedDeployment {
+        schema_version: 1,
+        game_version: game_version.to_owned(),
+        revision,
+        mods,
+        operation_id: format!("adopt-{}", std::process::id()),
+        applied_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| ModError::InvalidArchive(error.to_string()))?
+            .as_secs(),
+    };
+    write_json(&snapshot_path(config), &snapshot)?;
+    Ok(snapshot)
 }
 
 fn preview_token(active: &Option<String>, fingerprint: &str, manifest: &Manifest) -> String {
@@ -296,7 +372,7 @@ fn build_preview(
     let (fingerprint, state) = fingerprint(config)?;
     let old = read_snapshot(config)?;
     let mut blockers = Vec::new();
-    if state == "unmanaged" || state == "drift" {
+    if matches!(state, "unmanaged" | "drift" | "unsupported") {
         blockers.push(state.to_owned());
     }
     if running {
@@ -736,7 +812,7 @@ pub(crate) fn verify_launch(config: &config::Config, version: &str) -> Result<()
         }
         // Existing unmanaged installations may keep running their own live files,
         // but cannot be modified by the deployment coordinator until adoption.
-        (None, "unmanaged") if !config.staged_mods_dir(version).exists() => Ok(()),
+        (None, "unmanaged" | "unsupported") if !config.staged_mods_dir(version).exists() => Ok(()),
         _ => Err(ModError::LiveDrift),
     }
 }
@@ -839,8 +915,8 @@ mod tests {
             mod_id: id.into(),
             name: id.into(),
             source: "moddb".into(),
-            mod_db_id: 1,
-            release_id: 1,
+            mod_db_id: Some(1),
+            release_id: Some(1),
             version: "1.0.0".into(),
             file_name: format!("{id}.zip"),
             sha256: hex_digest(&Sha256::digest(data)),
