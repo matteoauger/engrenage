@@ -435,6 +435,28 @@
         "entryTruncated": "Der Eintrag ist lang; der angezeigte Rohtext wurde gekürzt."
     },
     "mods": {
+        "adoption": {
+            "title": "Vorhandene aktive Mods prüfen",
+            "description": "Unterstützte ZIP-Dateien in diese Mod-Sammlung kopieren. Aktive Dateien bleiben unverändert und der Server wird nicht neu gestartet.",
+            "noLiveChanges": "Die Übernahme ändert keine Serverdateien. Änderungen können später angewendet werden.",
+            "loadFailed": "Der aktive Mods-Ordner konnte nicht geprüft werden.",
+            "stopFirst": "Für eine konsistente Übernahme zuerst den Server stoppen.",
+            "unsupported": "Diese Einträge können nicht automatisch übernommen werden:",
+            "detected_one": "{{count}} aktiver Mod gefunden",
+            "detected_other": "{{count}} aktive Mods gefunden",
+            "conflict": "{{mod}} ist bereits vorbereitet. Version auswählen.",
+            "choose": "Version auswählen",
+            "useLive": "Aktive Version {{version}} verwenden",
+            "keepStaged": "Vorbereitete Version {{version}} behalten",
+            "adopting": "Wird übernommen…",
+            "confirm": "Mods übernehmen",
+            "review": "Vorhandene Mods prüfen",
+            "liveState": {
+                "unmanaged": "Vorhandene aktive Mods wurden noch nicht übernommen.",
+                "drift": "Aktive Mods unterscheiden sich von der letzten Bereitstellung.",
+                "unsupported": "Der Mods-Ordner enthält nicht unterstützte Dateien."
+            }
+        },
         "upload": {
             "action": "Mod hochladen",
             "title": "Lokalen Mod hochladen",
@@ -456,6 +478,7 @@
             "success": "Mods angewendet. Der Server bleibt gestoppt.",
             "unmanaged": "Der Mods-Ordner enthält nicht verwaltete Dateien. Eine Übernahme ist zuerst erforderlich.",
             "drift": "Die aktiven Mods wurden außerhalb von Engrenage verändert.",
+            "unsupported": "Diese Einträge können nicht automatisch übernommen werden:",
             "activeHint": "Änderungen vor der Anwendung auf den gestoppten Server prüfen.",
             "preparation": "Die Vorbereitung aktiviert diese Version nicht. Aktivierung vorher prüfen.",
             "reviewApply": "Prüfen und anwenden",

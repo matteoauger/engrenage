@@ -435,6 +435,28 @@
         "entryTruncated": "La voce è lunga; il testo originale visualizzato è troncato."
     },
     "mods": {
+        "adoption": {
+            "title": "Rivedi le mod attive esistenti",
+            "description": "Copia gli ZIP supportati nell’elenco mod di questa versione senza modificare i file attivi né riavviare il server.",
+            "noLiveChanges": "L’adozione mantiene invariati i file attuali del server. Potrai applicare le modifiche in seguito.",
+            "loadFailed": "Impossibile esaminare la cartella Mods attiva.",
+            "stopFirst": "Arresta il server per adottare un inventario coerente.",
+            "unsupported": "Queste voci non possono essere adottate automaticamente:",
+            "detected_one": "Trovata {{count}} mod attiva",
+            "detected_other": "Trovate {{count}} mod attive",
+            "conflict": "{{mod}} è già preparata. Scegli quale versione mantenere.",
+            "choose": "Scegli una versione",
+            "useLive": "Usa la versione attiva {{version}}",
+            "keepStaged": "Mantieni la versione preparata {{version}}",
+            "adopting": "Adozione…",
+            "confirm": "Adotta le mod attive",
+            "review": "Rivedi le mod esistenti",
+            "liveState": {
+                "unmanaged": "Le mod attive esistenti non sono ancora state adottate.",
+                "drift": "Le mod attive differiscono dall’ultimo deployment registrato.",
+                "unsupported": "Mods contiene file non supportati."
+            }
+        },
         "upload": {
             "action": "Carica mod",
             "title": "Carica una mod locale",
@@ -456,6 +478,7 @@
             "success": "Mod applicati. Il server rimane fermo.",
             "unmanaged": "Mods contiene file non gestiti. Adottali prima di applicare modifiche.",
             "drift": "I mod attivi sono stati modificati fuori da Engrenage.",
+            "unsupported": "Queste voci non possono essere adottate automaticamente:",
             "activeHint": "Controlla le modifiche prima di applicarle al server fermo.",
             "preparation": "Preparare questa versione non la attiva. Controlla l’attivazione quando è pronta.",
             "reviewApply": "Controlla e applica",

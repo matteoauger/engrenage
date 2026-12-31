@@ -18,6 +18,7 @@ import { ExplorePanel } from './mods/ExplorePanel'
 import { ModDetailsDialog } from './mods/ModDetailsDialog'
 import { ModsVersionSelect } from './mods/ModsVersionSelect'
 import { DeploymentPanel } from './mods/DeploymentPanel'
+import { AdoptModsDialog } from './mods/AdoptModsDialog'
 import { UploadLocalModDialog } from './mods/UploadLocalModDialog'
 import { ModsConfirmation } from './mods/ModsConfirmation'
 import type { PendingConfirmation } from './mods/ModsConfirmation'
@@ -53,6 +54,7 @@ export function ModsPage() {
     const [requestError, setRequestError] = useState(false)
     const [checking, setChecking] = useState(false)
     const [showImport, setShowImport] = useState(false)
+    const [showAdopt, setShowAdopt] = useState(false)
     const [showUpload, setShowUpload] = useState(false)
     const checkedImport = useRef<string | null>(null)
     const submittingRef = useRef(false)
@@ -458,6 +460,7 @@ export function ModsPage() {
                         {tab === 'my-mods' ? (
                             <MyModsPanel
                                 manifest={manifestQuery.data}
+                                deployment={deploymentQuery.data}
                                 loading={manifestQuery.isPending}
                                 failed={manifestQuery.isError}
                                 checking={checking}
@@ -466,6 +469,7 @@ export function ModsPage() {
                                 onExplore={() => changeTab('explore')}
                                 canImport={installedVersions.length > 1}
                                 onImport={() => setShowImport(true)}
+                                onAdopt={() => setShowAdopt(true)}
                                 onUpload={() => setShowUpload(true)}
                                 onCheck={() => void checkCompatibility()}
                                 onReview={setSelected}
@@ -545,6 +549,21 @@ export function ModsPage() {
                     }}
                 />
             )}
+            <AdoptModsDialog
+                open={showAdopt}
+                onClose={(manifest) => {
+                    setShowAdopt(false)
+                    if (manifest) {
+                        queryClient.setQueryData(
+                            ['mods', 'manifest', manifest.gameVersion],
+                            manifest
+                        )
+                    }
+                    void queryClient.invalidateQueries({
+                        queryKey: ['mods', 'deployment'],
+                    })
+                }}
+            />
             {showUpload && manifestQuery.data && (
                 <UploadLocalModDialog
                     open

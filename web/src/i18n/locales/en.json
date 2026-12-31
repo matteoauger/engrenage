@@ -395,6 +395,28 @@
         "errorToast": "Console error"
     },
     "mods": {
+        "adoption": {
+            "title": "Review existing live mods",
+            "description": "Copy supported live ZIPs into this version’s mod set. Live files are not changed and the server is not restarted.",
+            "noLiveChanges": "Adoption preserves the current server files. You can apply staged changes later.",
+            "loadFailed": "Could not inspect the live Mods directory.",
+            "stopFirst": "Stop the server before adopting a consistent inventory.",
+            "unsupported": "These entries cannot be adopted automatically. Keep them in place and resolve them before applying:",
+            "detected_one": "{{count}} live mod found",
+            "detected_other": "{{count}} live mods found",
+            "conflict": "{{mod}} is already staged. Choose which release to keep.",
+            "choose": "Choose a release",
+            "useLive": "Use live {{version}}",
+            "keepStaged": "Keep staged {{version}}",
+            "adopting": "Adopting…",
+            "confirm": "Adopt live mods",
+            "review": "Review existing mods",
+            "liveState": {
+                "unmanaged": "Existing live mods have not been adopted yet.",
+                "drift": "Live Mods differ from the last recorded deployment.",
+                "unsupported": "Live Mods contain files Engrenage cannot manage yet."
+            }
+        },
         "upload": {
             "action": "Upload mod",
             "title": "Upload a local mod",
@@ -416,6 +438,7 @@
             "success": "Mods applied. The server remains stopped.",
             "unmanaged": "Live Mods contain unmanaged files. Applying is unavailable until they can be adopted.",
             "drift": "Live Mods changed outside Engrenage. Resolve the drift before applying.",
+            "unsupported": "These entries cannot be adopted automatically. Keep them in place and resolve them before applying:",
             "activeHint": "Review changes before applying them to the stopped server.",
             "preparation": "Preparing this version does not activate it. Review activation when ready.",
             "reviewApply": "Review & apply",

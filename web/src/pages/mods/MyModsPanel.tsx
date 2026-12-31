@@ -5,10 +5,12 @@ import { faBoxOpen, faPuzzlePiece } from '@fortawesome/free-solid-svg-icons'
 
 import type {
     ModCompatibilityIssue,
+    DeploymentStatus,
     ModManifest,
     StagedMod,
 } from '../../api/types'
 import { endpoints } from '../../api/endpoints'
+import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { Title } from '../../components/ui/Title'
 
@@ -16,6 +18,7 @@ type Evidence = NonNullable<ModManifest['check']>['entries'][string]
 
 interface MyModsPanelProps {
     manifest?: ModManifest
+    deployment?: DeploymentStatus
     loading: boolean
     failed: boolean
     checking: boolean
@@ -23,6 +26,7 @@ interface MyModsPanelProps {
     onRetry: () => void
     onExplore: () => void
     onImport: () => void
+    onAdopt: () => void
     onUpload: () => void
     canImport: boolean
     onCheck: () => void
@@ -41,6 +45,7 @@ function isAttention(evidence?: Evidence) {
 
 export function MyModsPanel({
     manifest,
+    deployment,
     loading,
     failed,
     checking,
@@ -48,6 +53,7 @@ export function MyModsPanel({
     onRetry,
     onExplore,
     onImport,
+    onAdopt,
     onUpload,
     canImport,
     onCheck,
@@ -94,6 +100,27 @@ export function MyModsPanel({
             <Title id="my-mods-heading" level="h2" className="sr-only">
                 {t('mods.myMods')}
             </Title>
+            {deployment &&
+                ['unmanaged', 'drift', 'unsupported'].includes(
+                    deployment.liveState
+                ) && (
+                    <Alert tone="danger">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <span>
+                                {t(
+                                    `mods.adoption.liveState.${deployment.liveState}`
+                                )}
+                            </span>
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={onAdopt}
+                            >
+                                {t('mods.adoption.review')}
+                            </Button>
+                        </div>
+                    </Alert>
+                )}
             <div className="flex justify-end">
                 <Button
                     variant="secondary"

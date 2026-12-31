@@ -435,6 +435,28 @@
         "entryTruncated": "Entrée longue : le texte brut affiché est tronqué."
     },
     "mods": {
+        "adoption": {
+            "title": "Examiner les mods actifs existants",
+            "description": "Copier les ZIP pris en charge dans la liste de mods de cette version sans modifier les fichiers actifs ni redémarrer le serveur.",
+            "noLiveChanges": "L’adoption conserve les fichiers actuels du serveur. Les changements pourront être appliqués ensuite.",
+            "loadFailed": "Impossible d’inspecter le dossier Mods actif.",
+            "stopFirst": "Arrêtez le serveur pour adopter un inventaire cohérent.",
+            "unsupported": "Ces éléments ne peuvent pas être adoptés automatiquement :",
+            "detected_one": "{{count}} mod actif détecté",
+            "detected_other": "{{count}} mods actifs détectés",
+            "conflict": "{{mod}} est déjà préparé. Choisissez la version à conserver.",
+            "choose": "Choisir une version",
+            "useLive": "Utiliser la version active {{version}}",
+            "keepStaged": "Conserver la version préparée {{version}}",
+            "adopting": "Adoption…",
+            "confirm": "Adopter les mods actifs",
+            "review": "Examiner les mods existants",
+            "liveState": {
+                "unmanaged": "Les mods actifs existants n’ont pas encore été adoptés.",
+                "drift": "Les mods actifs diffèrent du dernier déploiement enregistré.",
+                "unsupported": "Mods contient des fichiers non pris en charge."
+            }
+        },
         "upload": {
             "action": "Importer un mod",
             "title": "Importer un mod local",
@@ -456,6 +478,7 @@
             "success": "Mods appliqués. Le serveur reste arrêté.",
             "unmanaged": "Le dossier Mods contient des fichiers non gérés. L’application attend leur adoption.",
             "drift": "Les mods du serveur ont été modifiés hors d’Engrenage. Résolvez cet écart avant d’appliquer.",
+            "unsupported": "Ces éléments ne peuvent pas être adoptés automatiquement :",
             "activeHint": "Vérifiez les changements avant de les appliquer au serveur arrêté.",
             "preparation": "Préparer cette version ne l’active pas. Vérifiez l’activation quand elle est prête.",
             "reviewApply": "Vérifier et appliquer",

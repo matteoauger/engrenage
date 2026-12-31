@@ -435,6 +435,28 @@
         "entryTruncated": "La entrada es larga; el texto original mostrado está truncado."
     },
     "mods": {
+        "adoption": {
+            "title": "Revisar mods activos existentes",
+            "description": "Copiar los ZIP compatibles a la lista de mods de esta versión sin cambiar los archivos activos ni reiniciar el servidor.",
+            "noLiveChanges": "La adopción conserva los archivos actuales del servidor. Puedes aplicar los cambios después.",
+            "loadFailed": "No se pudo inspeccionar la carpeta Mods activa.",
+            "stopFirst": "Detén el servidor para adoptar un inventario coherente.",
+            "unsupported": "Estas entradas no se pueden adoptar automáticamente:",
+            "detected_one": "Se encontró {{count}} mod activo",
+            "detected_other": "Se encontraron {{count}} mods activos",
+            "conflict": "{{mod}} ya está preparado. Elige qué versión conservar.",
+            "choose": "Elegir versión",
+            "useLive": "Usar la versión activa {{version}}",
+            "keepStaged": "Conservar la versión preparada {{version}}",
+            "adopting": "Adoptando…",
+            "confirm": "Adoptar mods activos",
+            "review": "Revisar mods existentes",
+            "liveState": {
+                "unmanaged": "Los mods activos existentes aún no se han adoptado.",
+                "drift": "Los mods activos difieren de la última implementación registrada.",
+                "unsupported": "Mods contiene archivos no compatibles."
+            }
+        },
         "upload": {
             "action": "Subir mod",
             "title": "Subir un mod local",
@@ -456,6 +478,7 @@
             "success": "Mods aplicados. El servidor permanece detenido.",
             "unmanaged": "Mods contiene archivos no administrados. Deben adoptarse antes de aplicar cambios.",
             "drift": "Los mods activos cambiaron fuera de Engrenage.",
+            "unsupported": "Estas entradas no se pueden adoptar automáticamente:",
             "activeHint": "Revisa los cambios antes de aplicarlos al servidor detenido.",
             "preparation": "Preparar esta versión no la activa. Revisa la activación cuando esté lista.",
             "reviewApply": "Revisar y aplicar",

@@ -435,6 +435,28 @@
         "entryTruncated": "Deze regel is lang; de getoonde ruwe tekst is afgekapt."
     },
     "mods": {
+        "adoption": {
+            "title": "Bestaande actieve mods controleren",
+            "description": "Ondersteunde ZIP-bestanden kopiëren naar de modset van deze versie zonder actieve bestanden te wijzigen of de server opnieuw te starten.",
+            "noLiveChanges": "Overnemen laat de huidige serverbestanden ongemoeid. Wijzigingen kunnen later worden toegepast.",
+            "loadFailed": "De actieve Mods-map kon niet worden gecontroleerd.",
+            "stopFirst": "Stop de server om een consistente inventaris over te nemen.",
+            "unsupported": "Deze items kunnen niet automatisch worden overgenomen:",
+            "detected_one": "{{count}} actieve mod gevonden",
+            "detected_other": "{{count}} actieve mods gevonden",
+            "conflict": "{{mod}} is al voorbereid. Kies welke versie behouden blijft.",
+            "choose": "Kies een versie",
+            "useLive": "Actieve versie {{version}} gebruiken",
+            "keepStaged": "Voorbereide versie {{version}} behouden",
+            "adopting": "Overnemen…",
+            "confirm": "Actieve mods overnemen",
+            "review": "Bestaande mods controleren",
+            "liveState": {
+                "unmanaged": "Bestaande actieve mods zijn nog niet overgenomen.",
+                "drift": "Actieve mods wijken af van de laatst vastgelegde implementatie.",
+                "unsupported": "Mods bevat niet-ondersteunde bestanden."
+            }
+        },
         "upload": {
             "action": "Mod uploaden",
             "title": "Lokale mod uploaden",
@@ -456,6 +478,7 @@
             "success": "Mods toegepast. De server blijft gestopt.",
             "unmanaged": "Mods bevat onbeheerde bestanden. Neem ze eerst over voordat je wijzigingen toepast.",
             "drift": "De actieve mods zijn buiten Engrenage gewijzigd.",
+            "unsupported": "Deze items kunnen niet automatisch worden overgenomen:",
             "activeHint": "Controleer wijzigingen voordat je ze op de gestopte server toepast.",
             "preparation": "Voorbereiden activeert deze versie niet. Controleer de activering als deze klaar is.",
             "reviewApply": "Controleren en toepassen",
