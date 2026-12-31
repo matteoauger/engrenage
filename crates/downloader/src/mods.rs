@@ -482,7 +482,12 @@ impl ModDb {
             if is_client_only(&item.side) || is_client_only(&detail.side) {
                 continue;
             }
-            let selected_release = choose_release(&detail.releases, version);
+            let selected_release = if compatible_only {
+                choose_release(&detail.releases, version)
+            } else {
+                choose_release(&detail.releases, version)
+                    .or_else(|| newest_stable_release(&detail.releases))
+            };
             if compatible_only && selected_release.is_none() {
                 continue;
             }
@@ -502,6 +507,55 @@ impl ModDb {
             items,
             next_offset,
         })
+    }
+
+    /// Find a unique ModDB entry whose release metadata declares this exact mod ID.
+    ///
+    /// The search query is only candidate discovery; release IDs are checked from
+    /// mod details before a link is returned.
+    pub async fn find_by_mod_id(&self, mod_id: &str) -> Result<Option<i64>, ModDbError> {
+        let mut url = self
+            .base
+            .join("mods")
+            .map_err(|error| ModDbError::Invalid(error.to_string()))?;
+        url.query_pairs_mut()
+            .append_pair("text", mod_id)
+            .append_pair("orderby", "lastreleased");
+        let mut candidates: Vec<_> = self
+            .get(url)
+            .await?
+            .mods
+            .into_iter()
+            .filter(|candidate| !is_client_only(&candidate.side))
+            .collect();
+        rank_search_results(&mut candidates, mod_id);
+        if candidates.len() > CATALOG_PAGE_SIZE {
+            return Ok(None);
+        }
+        let details = stream::iter(candidates.into_iter().map(|candidate| async move {
+            let id = candidate.modid;
+            self.detail(id).await.map(|detail| (id, detail))
+        }))
+        .buffered(4)
+        .collect::<Vec<_>>()
+        .await;
+
+        let mut matches = std::collections::HashSet::new();
+        for result in details {
+            let (id, detail) = result?;
+            if !is_client_only(&detail.side)
+                && detail
+                    .releases
+                    .iter()
+                    .any(|release| release.mod_id.eq_ignore_ascii_case(mod_id))
+            {
+                matches.insert(id);
+                if matches.len() > 1 {
+                    return Ok(None);
+                }
+            }
+        }
+        Ok(matches.into_iter().next())
     }
 
     pub async fn download(
@@ -572,15 +626,25 @@ pub fn choose_release(releases: &[Release], version: &str) -> Option<Release> {
                 .any(|tag| tag == version)
                 && !release.version.contains('-')
         })
-        .max_by(|a, b| {
-            let a_version = semver::Version::parse(&a.version);
-            let b_version = semver::Version::parse(&b.version);
-            a_version
-                .ok()
-                .cmp(&b_version.ok())
-                .then(a.release_id.cmp(&b.release_id))
-        })
+        .max_by(compare_releases)
         .cloned()
+}
+
+fn newest_stable_release(releases: &[Release]) -> Option<Release> {
+    releases
+        .iter()
+        .filter(|release| !release.version.contains('-'))
+        .max_by(compare_releases)
+        .cloned()
+}
+
+fn compare_releases(a: &&Release, b: &&Release) -> std::cmp::Ordering {
+    let a_version = semver::Version::parse(&a.version);
+    let b_version = semver::Version::parse(&b.version);
+    a_version
+        .ok()
+        .cmp(&b_version.ok())
+        .then(a.release_id.cmp(&b.release_id))
 }
 
 fn is_client_only(side: &str) -> bool {

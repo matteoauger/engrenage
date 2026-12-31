@@ -535,6 +535,8 @@
         "releases": "Releases",
         "compatible": "Compatible",
         "unavailable": "Not confirmed for this version",
+        "unconfirmedTitle": "Install unconfirmed release?",
+        "unconfirmedBody": "This release has not been confirmed for this game version. It may not work. Install it anyway?",
         "openModDb": "Open on ModDB"
     },
     "logs": {

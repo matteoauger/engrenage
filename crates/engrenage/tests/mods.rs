@@ -250,6 +250,23 @@ async fn mod_routes_require_authentication() {
 }
 
 #[tokio::test]
+async fn mod_add_accepts_a_release_without_version_confirmation() {
+    let base = mock_moddb().await;
+    let (app, cookie) = app_with_installed_version(&base).await;
+    let response = send(
+        app.router.clone(),
+        "POST",
+        "/api/mods/versions/1.22.7/entries",
+        Some(r#"{"modDbId":12,"releaseId":50,"expectedRevision":0}"#.into()),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let job = wait_for_mod_job(&app, &cookie, response).await;
+    assert_eq!(job["state"], "done", "{job}");
+}
+
+#[tokio::test]
 async fn mod_add_persists_verified_archive_without_touching_live_mods() {
     let base = mock_moddb().await;
     let (app, cookie) = app_with_installed_version(&base).await;

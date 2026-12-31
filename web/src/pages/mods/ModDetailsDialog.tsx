@@ -32,7 +32,7 @@ export function ModDetailsDialog({
     adding: boolean
     onRetry: () => void
     onClose: () => void
-    onAdd: (modDbId: number, releaseId: number) => void
+    onAdd: (modDbId: number, releaseId: number, compatible: boolean) => void
     onUpdate: (modId: string, releaseId: number) => void
 }) {
     const { t } = useTranslation()
@@ -124,7 +124,7 @@ function ReleaseList({
     selectedMod?: StagedMod
     gameVersion: string
     adding: boolean
-    onAdd: (modDbId: number, releaseId: number) => void
+    onAdd: (modDbId: number, releaseId: number, compatible: boolean) => void
     onUpdate: (modId: string, releaseId: number) => void
 }) {
     const { t } = useTranslation()
@@ -164,7 +164,7 @@ function ReleaseList({
                                 <Button
                                     size="sm"
                                     variant="secondary"
-                                    disabled={!compatible || adding || selected}
+                                    disabled={adding || selected}
                                     onClick={() =>
                                         selectedMod
                                             ? onUpdate(
@@ -173,7 +173,8 @@ function ReleaseList({
                                               )
                                             : onAdd(
                                                   detail.modDbId,
-                                                  release.releaseId
+                                                  release.releaseId,
+                                                  compatible
                                               )
                                     }
                                 >

@@ -96,7 +96,16 @@ export function ModsPage() {
             )
     }, [currentOperation, operationKind, queryClient, version])
 
-    async function add(modDbId: number, releaseId: number) {
+    async function add(
+        modDbId: number,
+        releaseId: number,
+        compatible = true,
+        confirmed = false
+    ) {
+        if (!compatible && !confirmed) {
+            setConfirmation({ kind: 'unconfirmed', modDbId, releaseId })
+            return
+        }
         if (submittingRef.current || isJobRunning) return
         submittingRef.current = true
         setSubmitting(true)
@@ -461,6 +470,7 @@ export function ModsPage() {
                             <ExplorePanel
                                 catalog={catalog}
                                 staged={manifestQuery.data?.mods ?? []}
+                                gameVersion={version}
                                 onAdd={add}
                                 adding={busy}
                             />
@@ -475,8 +485,15 @@ export function ModsPage() {
                     setConfirmation(null)
                     if (pending.kind === 'remove') {
                         void performRemoval(pending.modId)
-                    } else {
+                    } else if (pending.kind === 'update-all') {
                         void updateMods(pending.entries, true)
+                    } else {
+                        void add(
+                            pending.modDbId,
+                            pending.releaseId,
+                            false,
+                            true
+                        )
                     }
                 }}
             />

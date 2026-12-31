@@ -11,13 +11,15 @@ import type { useModCatalog } from './useModCatalog'
 interface ExplorePanelProps {
     catalog: ReturnType<typeof useModCatalog>
     staged: StagedMod[]
-    onAdd: (modDbId: number, releaseId: number) => void
+    gameVersion: string
+    onAdd: (modDbId: number, releaseId: number, compatible: boolean) => void
     adding: boolean
 }
 
 export function ExplorePanel({
     catalog,
     staged,
+    gameVersion,
     onAdd,
     adding,
 }: ExplorePanelProps) {
@@ -190,7 +192,10 @@ export function ExplorePanel({
                                             mod.selectedRelease &&
                                             onAdd(
                                                 mod.modDbId,
-                                                mod.selectedRelease.releaseId
+                                                mod.selectedRelease.releaseId,
+                                                mod.selectedRelease.compatibleGameVersions.includes(
+                                                    gameVersion
+                                                )
                                             )
                                         }
                                     >

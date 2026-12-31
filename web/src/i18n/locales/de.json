@@ -575,6 +575,8 @@
         "releases": "Releases",
         "compatible": "Kompatibel",
         "unavailable": "Für diese Version nicht bestätigt",
+        "unconfirmedTitle": "Unbestätigte Version installieren?",
+        "unconfirmedBody": "Diese Version wurde für diese Spielversion nicht bestätigt und funktioniert möglicherweise nicht. Trotzdem installieren?",
         "openModDb": "Auf ModDB öffnen"
     }
 }

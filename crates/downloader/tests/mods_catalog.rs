@@ -123,5 +123,5 @@ async fn catalog_pages_bounded_details_and_reuses_the_listing() {
         .expect("unfiltered unsupported version");
     assert!(!unsupported.version_supported);
     assert_eq!(unsupported.items.len(), 16);
-    assert!(unsupported.items[0].selected_release.is_none());
+    assert!(unsupported.items[0].selected_release.is_some());
 }
