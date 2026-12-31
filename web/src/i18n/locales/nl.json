@@ -435,6 +435,21 @@
         "entryTruncated": "Deze regel is lang; de getoonde ruwe tekst is afgekapt."
     },
     "mods": {
+        "upload": {
+            "action": "Mod uploaden",
+            "title": "Lokale mod uploaden",
+            "description": "Elke ZIP wordt afzonderlijk gecontroleerd. Geldige bestanden worden samen toegevoegd; geweigerde bestanden worden vermeld.",
+            "file": "Mod-ZIP-bestanden",
+            "zipOnly": "Kies een ZIP-archief.",
+            "tooLarge": "De ZIP mag maximaal 64 MiB groot zijn.",
+            "tooMany": "Te veel bestanden geselecteerd. Probeer een kleinere selectie.",
+            "batchTooLarge": "De gecombineerde upload mag maximaal 128 MiB zijn.",
+            "replace": "Bestaande mod vervangen (optioneel)",
+            "local": "Lokaal",
+            "uploading": "Uploaden…",
+            "submit": "Uploaden",
+            "uploaded": "Lokale mod geüpload."
+        },
         "deployment": {
             "loadFailed": "De geplaatste mods konden niet worden gelezen.",
             "pending": "De gewenste mods verschillen van de serverbestanden.",
@@ -522,6 +537,7 @@
         "remove": "Verwijderen",
         "updated": "Bijgewerkt",
         "updatingProgress": "Mods bijwerken… {{bytes}} ontvangen",
+        "uploadingProgress": "Lokale mod uploaden… {{bytes}} ontvangen",
         "reviewReleases": "Releases bekijken",
         "missingDependency": "Ontbrekende afhankelijkheid: {{mod}}",
         "dependencyVersion": "Afhankelijkheid {{mod}} voldoet niet aan de vereiste versie",
@@ -555,6 +571,7 @@
         "add": "Toevoegen",
         "added": "Toegevoegd",
         "addingProgress": "Mod toevoegen… {{bytes}} ontvangen",
+        "uploaded": "Lokale mod geüpload.",
         "viewMyMods": "Mijn mods bekijken",
         "actionFailed": "De modactie kon niet worden voltooid. Controleer de vernieuwde lijst en probeer het opnieuw.",
         "operationErrors": {
@@ -577,6 +594,24 @@
         "unavailable": "Niet bevestigd voor deze versie",
         "unconfirmedTitle": "Onbevestigde versie installeren?",
         "unconfirmedBody": "Deze versie is niet bevestigd voor deze gameversie en werkt mogelijk niet. Toch installeren?",
-        "openModDb": "Openen op ModDB"
+        "openModDb": "Openen op ModDB",
+        "importResults": {
+            "summary": "{{imported}} geïmporteerd · {{skipped}} behouden · {{failed}} mislukt",
+            "failedFiles": "Niet-geïmporteerde bestanden",
+            "reasons": {
+                "invalid_archive": "Het ZIP-archief is ongeldig of onveilig.",
+                "client_only": "Client-only mods kunnen niet op de server worden geïnstalleerd.",
+                "missing_mod_info": "Het archief bevat geen modinfo.json in de hoofdmap.",
+                "invalid_metadata": "De modmetadata is ongeldig.",
+                "duplicate_mod_id": "Een ander geselecteerd archief heeft dezelfde mod-ID.",
+                "duplicate_file_name": "De bestandsnaam botst met een andere mod.",
+                "invalid_file_name": "De bestandsnaam is niet geldig voor een mod-ZIP.",
+                "already_present": "Deze mod is al aanwezig.",
+                "integrity_mismatch": "De integriteitscontrole van het archief is mislukt.",
+                "missing_thumbnail": "De bronminiatuur ontbreekt of is ongeldig.",
+                "unsupported_file": "Dit bestand is geen ondersteunde mod-ZIP.",
+                "too_large": "Het archief overschrijdt de maximale grootte."
+            }
+        }
     }
 }

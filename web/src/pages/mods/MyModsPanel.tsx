@@ -23,6 +23,7 @@ interface MyModsPanelProps {
     onRetry: () => void
     onExplore: () => void
     onImport: () => void
+    onUpload: () => void
     canImport: boolean
     onCheck: () => void
     onReview: (modDbId: number) => void
@@ -47,6 +48,7 @@ export function MyModsPanel({
     onRetry,
     onExplore,
     onImport,
+    onUpload,
     canImport,
     onCheck,
     onReview,
@@ -92,6 +94,16 @@ export function MyModsPanel({
             <Title id="my-mods-heading" level="h2" className="sr-only">
                 {t('mods.myMods')}
             </Title>
+            <div className="flex justify-end">
+                <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={onUpload}
+                >
+                    {t('mods.upload.action')}
+                </Button>
+            </div>
             {entries.length > 0 && (
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-3">
@@ -177,7 +189,11 @@ export function MyModsPanel({
                                 evidence={manifest?.check?.entries[mod.modId]}
                                 stale={stale}
                                 disabled={busy || checking}
-                                onReview={() => onReview(mod.modDbId)}
+                                onReview={() => {
+                                    if (mod.modDbId !== undefined) {
+                                        onReview(mod.modDbId)
+                                    }
+                                }}
                                 onUpdate={(releaseId) =>
                                     onUpdate(mod.modId, releaseId)
                                 }
@@ -278,6 +294,11 @@ function ModRow({
                     <p className="truncate font-medium">{mod.name}</p>
                     <p className="mt-0.5 truncate font-mono text-xs text-text-muted">
                         {mod.modId} · {mod.version}
+                        {mod.source === 'local' && (
+                            <span className="ml-2 font-sans">
+                                {t('mods.upload.local')}
+                            </span>
+                        )}
                     </p>
                     <p className="mt-2 text-sm">
                         {t(`mods.status.${status}`)}
@@ -300,7 +321,7 @@ function ModRow({
                 </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 pl-[52px] sm:justify-end sm:pl-0">
-                {evidence?.candidate && !stale && (
+                {mod.modDbId !== undefined && evidence?.candidate && !stale && (
                     <Button
                         variant="primary"
                         size="sm"
@@ -310,14 +331,16 @@ function ModRow({
                         {t('mods.update')}
                     </Button>
                 )}
-                <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={disabled}
-                    onClick={onReview}
-                >
-                    {t('mods.reviewReleases')}
-                </Button>
+                {mod.modDbId !== undefined && (
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={disabled}
+                        onClick={onReview}
+                    >
+                        {t('mods.reviewReleases')}
+                    </Button>
+                )}
                 <Button
                     variant="secondary"
                     size="sm"

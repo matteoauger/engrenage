@@ -8,17 +8,21 @@ import type { ModImportSources, ModOperation } from '../../api/types'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { SelectField } from '../../components/ui/form/SelectField'
+import { Alert } from '../../components/ui/Alert'
+import { ArchiveImportResult } from './ArchiveImportResult'
 
 export function ImportModsDialog({
     target,
     targetRevision,
     assigned,
+    operation,
     onClose,
     onStarted,
 }: {
     target: string
     targetRevision: number
     assigned: string | null
+    operation?: ModOperation
     onClose: () => void
     onStarted: (job: ModOperation) => void
 }) {
@@ -36,6 +40,10 @@ export function ImportModsDialog({
         options.find((source) => source.version === choice) ??
         options.find((source) => source.version === assigned) ??
         options[0]
+    const operationRunning =
+        operation?.state === 'queued' || operation?.state === 'running'
+    const finished =
+        operation?.state === 'done' || operation?.state === 'failed'
 
     async function submit() {
         if (!selected || pending) return
@@ -65,9 +73,22 @@ export function ImportModsDialog({
             title={t('mods.importTitle')}
             description={t('mods.importDescription')}
             closeLabel={t('common.close')}
-            onClose={onClose}
+            onClose={() => {
+                if (!pending && !operationRunning) onClose()
+            }}
         >
-            {sources.isPending ? (
+            {operationRunning ? (
+                <p role="status" className="flex items-center gap-3 text-sm">
+                    <span className="size-3 animate-pulse rounded-full bg-accent" />
+                    {t('mods.importing')}
+                </p>
+            ) : operation?.state === 'done' && operation.archiveResult ? (
+                <ArchiveImportResult result={operation.archiveResult} />
+            ) : operation?.state === 'failed' ? (
+                <Alert tone="danger">
+                    {t(`mods.operationErrors.${operation.error ?? 'unknown'}`)}
+                </Alert>
+            ) : sources.isPending ? (
                 <p role="status">{t('common.loading')}</p>
             ) : sources.isError ? (
                 <div role="alert" className="space-y-3">
@@ -106,18 +127,22 @@ export function ImportModsDialog({
             <div className="mt-5 flex flex-wrap justify-end gap-2">
                 <Button
                     variant="secondary"
-                    onClick={onClose}
-                    disabled={pending}
+                    onClick={() => {
+                        if (!pending && !operationRunning) onClose()
+                    }}
+                    disabled={pending || operationRunning}
                 >
-                    {t('common.cancel')}
+                    {finished ? t('common.close') : t('common.cancel')}
                 </Button>
-                <Button
-                    variant="primary"
-                    onClick={() => void submit()}
-                    disabled={!selected || pending}
-                >
-                    {pending ? t('mods.importing') : t('mods.importAction')}
-                </Button>
+                {!operation && (
+                    <Button
+                        variant="primary"
+                        onClick={() => void submit()}
+                        disabled={!selected || pending}
+                    >
+                        {pending ? t('mods.importing') : t('mods.importAction')}
+                    </Button>
+                )}
             </div>
         </Dialog>
     )

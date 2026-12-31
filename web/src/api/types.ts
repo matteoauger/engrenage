@@ -87,8 +87,8 @@ export interface StagedMod {
     modId: string
     name: string
     source: string
-    modDbId: number
-    releaseId: number
+    modDbId?: number
+    releaseId?: number
     version: string
     fileName: string
     sha256: string
@@ -139,6 +139,39 @@ export interface ModOperation {
     state: 'queued' | 'running' | 'done' | 'failed'
     bytes: number
     error: string | null
+    archiveResult?: ArchiveBatchResult
+}
+
+export type ArchiveFailureReason =
+    | 'invalid_archive'
+    | 'client_only'
+    | 'missing_mod_info'
+    | 'invalid_metadata'
+    | 'duplicate_mod_id'
+    | 'duplicate_file_name'
+    | 'invalid_file_name'
+    | 'already_present'
+    | 'integrity_mismatch'
+    | 'missing_thumbnail'
+    | 'unsupported_file'
+    | 'too_large'
+
+export interface ArchiveFailure {
+    fileName: string
+    modId: string | null
+    reason: ArchiveFailureReason
+}
+
+export interface ArchiveBatchResult {
+    processed: number
+    imported: number
+    skipped: number
+    failures: ArchiveFailure[]
+}
+
+export interface AdoptionResult {
+    manifest: ModManifest
+    archiveResult: ArchiveBatchResult
 }
 
 export interface ModImportSources {
@@ -164,7 +197,37 @@ export interface AppliedDeployment {
 export interface DeploymentStatus {
     activeVersion: string | null
     applied: AppliedDeployment | null
-    liveState: 'empty' | 'unmanaged' | 'clean' | 'drift'
+    liveState: 'empty' | 'unmanaged' | 'clean' | 'drift' | 'unsupported'
+}
+
+export interface AdoptionMod {
+    modId: string
+    name: string
+    version: string
+    fileName: string
+    sha256: string
+    sizeBytes: number
+}
+
+export interface AdoptionConflict {
+    modId: string
+    live: AdoptionMod
+    staged: StagedMod
+}
+
+export interface AdoptionPreview {
+    activeVersion: string | null
+    expectedTargetRevision: number
+    liveFingerprint: string
+    liveMods: AdoptionMod[]
+    conflicts: AdoptionConflict[]
+    unsupported: string[]
+    serverRunning: boolean
+}
+
+export interface AdoptionDecision {
+    modId: string
+    choice: 'keep_staged' | 'use_live'
 }
 
 export interface DeploymentPreview {

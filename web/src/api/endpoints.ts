@@ -31,6 +31,8 @@ export const endpoints = {
     },
     mods: {
         deployment: '/api/mods/deployment',
+        adoptionPreview: '/api/mods/deployment/adoption-preview',
+        adopt: '/api/mods/deployment/adopt',
         deploymentPreview: '/api/mods/deployment/preview',
         deploymentApply: '/api/mods/deployment/apply',
         catalog: (
@@ -53,6 +55,8 @@ export const endpoints = {
             `/api/mods/versions/${encodeURIComponent(version)}/check`,
         entries: (version: string) =>
             `/api/mods/versions/${encodeURIComponent(version)}/entries`,
+        upload: (version: string) =>
+            `/api/mods/versions/${encodeURIComponent(version)}/upload`,
         entry: (version: string, modId: string) =>
             `/api/mods/versions/${encodeURIComponent(version)}/entries/${encodeURIComponent(modId)}`,
         thumbnail: (version: string, modId: string) =>

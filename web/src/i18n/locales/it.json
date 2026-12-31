@@ -435,6 +435,21 @@
         "entryTruncated": "La voce è lunga; il testo originale visualizzato è troncato."
     },
     "mods": {
+        "upload": {
+            "action": "Carica mod",
+            "title": "Carica una mod locale",
+            "description": "Ogni ZIP viene verificato separatamente. I file validi vengono aggiunti insieme e quelli rifiutati sono elencati.",
+            "file": "File ZIP delle mod",
+            "zipOnly": "Scegli un archivio ZIP.",
+            "tooLarge": "Lo ZIP deve essere di 64 MiB o meno.",
+            "tooMany": "Sono stati selezionati troppi file. Prova con meno file.",
+            "batchTooLarge": "Il caricamento totale deve essere di 128 MiB o meno.",
+            "replace": "Sostituisci una mod esistente (facoltativo)",
+            "local": "Locale",
+            "uploading": "Caricamento…",
+            "submit": "Carica",
+            "uploaded": "Mod locale caricata."
+        },
         "deployment": {
             "loadFailed": "Impossibile leggere i mod distribuiti.",
             "pending": "I mod desiderati differiscono dai file del server.",
@@ -522,6 +537,7 @@
         "remove": "Rimuovi",
         "updated": "Aggiornate",
         "updatingProgress": "Aggiornamento delle mod… {{bytes}} ricevuti",
+        "uploadingProgress": "Caricamento mod locale… {{bytes}} ricevuti",
         "reviewReleases": "Esamina versioni",
         "missingDependency": "Dipendenza mancante: {{mod}}",
         "dependencyVersion": "La dipendenza {{mod}} non soddisfa la versione richiesta",
@@ -555,6 +571,7 @@
         "add": "Aggiungi",
         "added": "Aggiunta",
         "addingProgress": "Aggiunta mod… {{bytes}} ricevuti",
+        "uploaded": "Mod locale caricata.",
         "viewMyMods": "Visualizza le mie mod",
         "actionFailed": "Impossibile completare l’operazione. Controlla l’elenco aggiornato e riprova.",
         "operationErrors": {
@@ -577,6 +594,24 @@
         "unavailable": "Compatibilità non confermata per questa versione",
         "unconfirmedTitle": "Installare una versione non confermata?",
         "unconfirmedBody": "Questa versione non è stata confermata per questa versione del gioco e potrebbe non funzionare. Installarla comunque?",
-        "openModDb": "Apri su ModDB"
+        "openModDb": "Apri su ModDB",
+        "importResults": {
+            "summary": "{{imported}} importati · {{skipped}} mantenuti · {{failed}} non riusciti",
+            "failedFiles": "File non importati",
+            "reasons": {
+                "invalid_archive": "L’archivio ZIP non è valido o non è sicuro.",
+                "client_only": "I mod solo client non possono essere installati sul server.",
+                "missing_mod_info": "Nell’archivio manca modinfo.json nella cartella principale.",
+                "invalid_metadata": "I metadati del mod non sono validi.",
+                "duplicate_mod_id": "Un altro archivio selezionato ha lo stesso ID mod.",
+                "duplicate_file_name": "Il nome del file è in conflitto con un altro mod.",
+                "invalid_file_name": "Il nome del file non è valido per uno ZIP mod.",
+                "already_present": "Questo mod è già presente.",
+                "integrity_mismatch": "La verifica di integrità dell’archivio non è riuscita.",
+                "missing_thumbnail": "La miniatura di origine manca o non è valida.",
+                "unsupported_file": "Il file non è uno ZIP mod supportato.",
+                "too_large": "L’archivio supera il limite di dimensione."
+            }
+        }
     }
 }

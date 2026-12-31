@@ -18,6 +18,7 @@ import { ExplorePanel } from './mods/ExplorePanel'
 import { ModDetailsDialog } from './mods/ModDetailsDialog'
 import { ModsVersionSelect } from './mods/ModsVersionSelect'
 import { DeploymentPanel } from './mods/DeploymentPanel'
+import { UploadLocalModDialog } from './mods/UploadLocalModDialog'
 import { ModsConfirmation } from './mods/ModsConfirmation'
 import type { PendingConfirmation } from './mods/ModsConfirmation'
 import { useModCatalog } from './mods/useModCatalog'
@@ -52,6 +53,7 @@ export function ModsPage() {
     const [requestError, setRequestError] = useState(false)
     const [checking, setChecking] = useState(false)
     const [showImport, setShowImport] = useState(false)
+    const [showUpload, setShowUpload] = useState(false)
     const checkedImport = useRef<string | null>(null)
     const submittingRef = useRef(false)
     const [submitting, setSubmitting] = useState(false)
@@ -72,6 +74,9 @@ export function ModsPage() {
         currentOperation?.state === 'queued' ||
         currentOperation?.state === 'running'
     const busy = submitting || isJobRunning
+    const operationDialogOpen =
+        (operationKind === 'upload' && showUpload) ||
+        (operationKind === 'import' && showImport)
 
     useEffect(() => {
         if (
@@ -374,7 +379,7 @@ export function ModsPage() {
                             </div>
                         </div>
 
-                        {(requestError || failed) && (
+                        {(requestError || (failed && !operationDialogOpen)) && (
                             <Alert tone="danger">
                                 <div className="flex items-center justify-between gap-3">
                                     <span>
@@ -398,7 +403,8 @@ export function ModsPage() {
                                 </div>
                             </Alert>
                         )}
-                        {currentOperation?.gameVersion === version &&
+                        {!operationDialogOpen &&
+                            currentOperation?.gameVersion === version &&
                             (currentOperation.state === 'queued' ||
                                 currentOperation.state === 'running') && (
                                 <div
@@ -412,7 +418,9 @@ export function ModsPage() {
                                                 ? 'mods.addingProgress'
                                                 : operationKind === 'import'
                                                   ? 'mods.importingProgress'
-                                                  : 'mods.updatingProgress',
+                                                  : operationKind === 'upload'
+                                                    ? 'mods.uploadingProgress'
+                                                    : 'mods.updatingProgress',
                                             {
                                                 bytes: formatBytes(
                                                     operationBytes
@@ -422,7 +430,7 @@ export function ModsPage() {
                                     </span>
                                 </div>
                             )}
-                        {completed && (
+                        {completed && !operationDialogOpen && (
                             <Alert tone="success">
                                 <div className="flex items-center justify-between gap-3">
                                     <span>
@@ -431,7 +439,9 @@ export function ModsPage() {
                                                 ? 'mods.added'
                                                 : operationKind === 'import'
                                                   ? 'mods.imported'
-                                                  : 'mods.updated'
+                                                  : operationKind === 'upload'
+                                                    ? 'mods.uploaded'
+                                                    : 'mods.updated'
                                         )}
                                     </span>
                                     <Button
@@ -456,6 +466,7 @@ export function ModsPage() {
                                 onExplore={() => changeTab('explore')}
                                 canImport={installedVersions.length > 1}
                                 onImport={() => setShowImport(true)}
+                                onUpload={() => setShowUpload(true)}
                                 onCheck={() => void checkCompatibility()}
                                 onReview={setSelected}
                                 onUpdate={(modId, releaseId) =>
@@ -519,10 +530,38 @@ export function ModsPage() {
                     target={version}
                     targetRevision={manifestQuery.data.revision}
                     assigned={assignedQuery.data?.version ?? null}
-                    onClose={() => setShowImport(false)}
-                    onStarted={(job) => {
+                    operation={
+                        operationKind === 'import' &&
+                        currentOperation?.gameVersion === version
+                            ? currentOperation
+                            : undefined
+                    }
+                    onClose={() => {
                         setShowImport(false)
+                        if (operationKind === 'import') clearOperation()
+                    }}
+                    onStarted={(job) => {
                         startOperation(job, 'import')
+                    }}
+                />
+            )}
+            {showUpload && manifestQuery.data && (
+                <UploadLocalModDialog
+                    open
+                    version={version}
+                    revision={manifestQuery.data.revision}
+                    operation={
+                        operationKind === 'upload' &&
+                        currentOperation?.gameVersion === version
+                            ? currentOperation
+                            : undefined
+                    }
+                    onClose={() => {
+                        setShowUpload(false)
+                        if (operationKind === 'upload') clearOperation()
+                    }}
+                    onStarted={(job) => {
+                        startOperation(job, 'upload')
                     }}
                 />
             )}

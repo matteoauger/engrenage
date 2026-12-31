@@ -22,7 +22,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
             headers: {
                 // Content negotiation only makes sense for bodied requests;
                 // bodiless GETs stay headerless.
-                ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+                ...(init?.body &&
+                !(
+                    typeof FormData !== 'undefined' &&
+                    init.body instanceof FormData
+                )
+                    ? { 'Content-Type': 'application/json' }
+                    : {}),
                 ...init?.headers,
             },
         })
@@ -70,6 +76,9 @@ export const apiPost = <T>(path: string, body: unknown): Promise<T> =>
         // actions carry no parameters).
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
+
+export const apiUpload = <T>(path: string, body: FormData): Promise<T> =>
+    request<T>(path, { method: 'POST', body })
 
 export const apiPut = <T>(path: string, body: unknown): Promise<T> =>
     request<T>(path, { method: 'PUT', body: JSON.stringify(body) })

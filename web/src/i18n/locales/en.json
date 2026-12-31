@@ -395,6 +395,21 @@
         "errorToast": "Console error"
     },
     "mods": {
+        "upload": {
+            "action": "Upload mod",
+            "title": "Upload a local mod",
+            "description": "Each ZIP is checked independently. Valid files are added together; rejected files are listed.",
+            "file": "Mod ZIP files",
+            "zipOnly": "Choose a ZIP archive.",
+            "tooLarge": "The ZIP must be 64 MiB or smaller.",
+            "tooMany": "Too many files selected. Try a smaller batch.",
+            "batchTooLarge": "The combined upload must be 128 MiB or smaller.",
+            "replace": "Replace an existing mod (optional)",
+            "local": "Local",
+            "uploading": "Uploading…",
+            "submit": "Upload",
+            "uploaded": "Local mod uploaded."
+        },
         "deployment": {
             "loadFailed": "Could not read the live mod deployment.",
             "pending": "The active mod set differs from the live server files.",
@@ -481,6 +496,7 @@
         "remove": "Remove",
         "updated": "Updated",
         "updatingProgress": "Updating mods… {{bytes}} received",
+        "uploadingProgress": "Uploading local mod… {{bytes}} received",
         "reviewReleases": "Review releases",
         "missingDependency": "Missing dependency: {{mod}}",
         "dependencyVersion": "Dependency {{mod}} does not meet the required version",
@@ -515,6 +531,7 @@
         "add": "Add",
         "added": "Added",
         "addingProgress": "Adding mod… {{bytes}} received",
+        "uploaded": "Local mod uploaded.",
         "viewMyMods": "View My mods",
         "actionFailed": "Could not complete the mod action. Review the refreshed list and try again.",
         "operationErrors": {
@@ -537,7 +554,25 @@
         "unavailable": "Not confirmed for this version",
         "unconfirmedTitle": "Install unconfirmed release?",
         "unconfirmedBody": "This release has not been confirmed for this game version. It may not work. Install it anyway?",
-        "openModDb": "Open on ModDB"
+        "openModDb": "Open on ModDB",
+        "importResults": {
+            "summary": "{{imported}} imported · {{skipped}} kept staged · {{failed}} failed",
+            "failedFiles": "Files not imported",
+            "reasons": {
+                "invalid_archive": "The ZIP archive is invalid or unsafe.",
+                "client_only": "Client-only mods cannot be installed on the server.",
+                "missing_mod_info": "The archive has no root modinfo.json.",
+                "invalid_metadata": "The mod metadata is invalid.",
+                "duplicate_mod_id": "Another selected archive has the same mod ID.",
+                "duplicate_file_name": "The filename conflicts with another mod.",
+                "invalid_file_name": "The filename is not valid for a mod ZIP.",
+                "already_present": "This mod is already present.",
+                "integrity_mismatch": "The archive failed its integrity check.",
+                "missing_thumbnail": "The source thumbnail is missing or invalid.",
+                "unsupported_file": "This file is not a supported mod ZIP.",
+                "too_large": "The archive exceeds the size limit."
+            }
+        }
     },
     "logs": {
         "title": "Server logs",
