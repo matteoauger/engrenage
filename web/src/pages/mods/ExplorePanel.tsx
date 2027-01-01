@@ -125,9 +125,17 @@ export function ExplorePanel({
                     {items.map((mod) => (
                         <li
                             key={mod.modDbId}
-                            className="group flex min-h-40 flex-col rounded-xl border bg-surface p-4 transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-md"
+                            className="group relative flex min-h-40 flex-col rounded-xl border bg-surface p-4 transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-md"
                         >
-                            <div className="flex items-start gap-3">
+                            <button
+                                type="button"
+                                aria-label={t('mods.openDetailsFor', {
+                                    name: mod.name,
+                                })}
+                                onClick={() => setSelected(mod.modDbId)}
+                                className="absolute inset-0 z-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                            />
+                            <div className="pointer-events-none relative z-1 flex items-start gap-3">
                                 {mod.thumbnail ? (
                                     <img
                                         src={mod.thumbnail}
@@ -144,15 +152,9 @@ export function ExplorePanel({
                                     </div>
                                 )}
                                 <div className="min-w-0">
-                                    <Button
-                                        type="button"
-                                        variant="link"
-                                        size="sm"
-                                        className="justify-start px-0 py-0 text-left text-sm font-semibold leading-snug"
-                                        onClick={() => setSelected(mod.modDbId)}
-                                    >
+                                    <p className="text-sm font-semibold leading-snug">
                                         {mod.name}
-                                    </Button>
+                                    </p>
                                     <p className="mt-1 text-xs text-text-muted">
                                         {mod.selectedRelease
                                             ? t('mods.releaseVersion', {
@@ -164,19 +166,10 @@ export function ExplorePanel({
                                     </p>
                                 </div>
                             </div>
-                            <p className="mt-3 line-clamp-3 flex-1 text-sm leading-relaxed text-text-muted">
+                            <p className="pointer-events-none relative z-1 mt-3 line-clamp-3 flex-1 text-sm leading-relaxed text-text-muted">
                                 {mod.summary || t('mods.noSummary')}
                             </p>
-                            <div className="mt-4 flex items-center justify-between gap-3 border-t pt-3">
-                                <Button
-                                    type="button"
-                                    variant="link"
-                                    size="sm"
-                                    className="justify-start px-0 py-0 text-xs"
-                                    onClick={() => setSelected(mod.modDbId)}
-                                >
-                                    {t('mods.details')}
-                                </Button>
+                            <div className="pointer-events-none relative z-10 mt-4 flex items-center justify-end gap-3 border-t pt-3">
                                 {alreadyAdded.has(mod.modDbId) ? (
                                     <span className="rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
                                         {t('mods.added')}
@@ -185,6 +178,7 @@ export function ExplorePanel({
                                     <Button
                                         size="sm"
                                         variant="primary"
+                                        className="pointer-events-auto relative z-10"
                                         disabled={
                                             !mod.selectedRelease || adding
                                         }

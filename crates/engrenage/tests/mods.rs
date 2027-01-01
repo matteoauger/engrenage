@@ -426,6 +426,8 @@ async fn mod_add_persists_verified_archive_without_touching_live_mods() {
         serde_json::from_str(&body_string(detail).await).expect("detail JSON");
     assert_eq!(detail["modDbId"], 12);
     assert_eq!(detail["assetId"], 68592);
+    assert_eq!(detail["description"], "Safe fixture");
+    assert_eq!(detail["descriptionHtml"], "<p>Safe fixture</p>");
     let without_asset = send(
         app.router.clone(),
         "GET",

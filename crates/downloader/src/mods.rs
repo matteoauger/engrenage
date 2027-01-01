@@ -155,6 +155,7 @@ pub struct ModDetail {
     pub asset_id: Option<i64>,
     pub name: String,
     pub description: String,
+    pub description_html: String,
     pub side: String,
     pub thumbnail: Option<String>,
     pub releases: Vec<Release>,
@@ -377,6 +378,7 @@ impl ModDb {
             asset_id: mod_.assetid.filter(|asset_id| *asset_id > 0),
             name: mod_.name,
             description: strip_html(mod_.text.as_deref().unwrap_or("")),
+            description_html: mod_.text.unwrap_or_default(),
             side: mod_.side,
             thumbnail: mod_
                 .logofile
@@ -695,6 +697,7 @@ mod tests {
             strip_html(dto.text.as_deref().unwrap_or("")),
             "Safe & sound"
         );
+        assert_eq!(dto.text.as_deref(), Some("<p>Safe &amp; sound</p>"));
     }
 
     #[test]

@@ -78,6 +78,7 @@ export interface ModDetail {
     assetId: number | null
     name: string
     description: string
+    descriptionHtml?: string
     side: string
     thumbnail: string | null
     releases: ModRelease[]

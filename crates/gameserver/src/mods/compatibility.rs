@@ -297,6 +297,7 @@ mod tests {
             asset_id: None,
             name: "fixture".into(),
             description: String::new(),
+            description_html: String::new(),
             side: "universal".into(),
             thumbnail: None,
             releases: vec![
@@ -323,6 +324,7 @@ mod tests {
             asset_id: None,
             name: "fixture".into(),
             description: String::new(),
+            description_html: String::new(),
             side: "universal".into(),
             thumbnail: None,
             releases: vec![
@@ -348,6 +350,7 @@ mod tests {
             asset_id: None,
             name: "fixture".into(),
             description: String::new(),
+            description_html: String::new(),
             side: "universal".into(),
             thumbnail: None,
             releases: vec![
@@ -370,6 +373,7 @@ mod tests {
             asset_id: None,
             name: "fixture".into(),
             description: String::new(),
+            description_html: String::new(),
             side: "universal".into(),
             thumbnail: None,
             releases: vec![release(1, "1.0.0", &["1.22.7"])],
@@ -389,6 +393,7 @@ mod tests {
             asset_id: None,
             name: "fixture".into(),
             description: String::new(),
+            description_html: String::new(),
             side: "universal".into(),
             thumbnail: None,
             releases: vec![

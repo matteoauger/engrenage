@@ -15,6 +15,7 @@ export function Dialog({
     onClose,
     initialFocusRef,
     size = 'md',
+    footer,
     children,
 }: {
     open: boolean
@@ -23,7 +24,8 @@ export function Dialog({
     closeLabel: string
     onClose: () => void
     initialFocusRef?: RefObject<HTMLElement | null>
-    size?: 'sm' | 'md' | 'lg'
+    size?: 'sm' | 'md' | 'lg' | 'xl'
+    footer?: ReactNode
     children: ReactNode
 }) {
     const titleId = useId()
@@ -52,10 +54,12 @@ export function Dialog({
         <dialog
             ref={dialogRef}
             className={cn(
-                'm-auto max-h-[90svh] w-full overflow-y-auto rounded-t-2xl border bg-surface p-0 text-text shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] sm:w-[calc(100%-2.5rem)] sm:rounded-2xl',
+                'm-auto max-h-[90svh] w-full rounded-t-2xl border bg-surface p-0 text-text shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] sm:w-[calc(100%-2.5rem)] sm:rounded-2xl',
+                footer ? 'overflow-hidden' : 'overflow-y-auto',
                 size === 'sm' && 'max-w-sm',
                 size === 'md' && 'max-w-md',
-                size === 'lg' && 'max-w-2xl'
+                size === 'lg' && 'max-w-2xl',
+                size === 'xl' && 'max-w-3xl'
             )}
             aria-labelledby={titleId}
             aria-describedby={description ? descriptionId : undefined}
@@ -76,7 +80,12 @@ export function Dialog({
                 }
             }}
         >
-            <div>
+            <div
+                className={cn(
+                    footer &&
+                        'flex max-h-[90svh] min-h-0 flex-col overflow-hidden'
+                )}
+            >
                 <div className="flex items-start justify-between gap-4 border-b px-4 py-3 sm:px-5">
                     <Title
                         id={titleId}
@@ -96,7 +105,12 @@ export function Dialog({
                         <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
                     </Button>
                 </div>
-                <div className="p-4 sm:p-5">
+                <div
+                    className={cn(
+                        'dialog-scroll p-4 sm:p-5',
+                        footer && 'min-h-0 flex-1 overflow-y-auto'
+                    )}
+                >
                     {description && (
                         <p
                             id={descriptionId}
@@ -107,6 +121,11 @@ export function Dialog({
                     )}
                     {children}
                 </div>
+                {footer && (
+                    <div className="dialog-footer shrink-0 border-t bg-surface px-4 py-3 sm:px-5">
+                        {footer}
+                    </div>
+                )}
             </div>
         </dialog>
     )

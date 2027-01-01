@@ -559,11 +559,17 @@ export function ModsPage() {
             />
             <ModDetailsDialog
                 detail={catalog.detailQuery.data}
+                recommendedRelease={
+                    catalog.items.find(
+                        (mod) => mod.modDbId === catalog.selected
+                    )?.selectedRelease ?? null
+                }
                 selectedMod={manifestQuery.data?.mods.find(
                     (mod) => mod.modDbId === catalog.selected
                 )}
                 selected={catalog.selected !== null}
                 gameVersion={version}
+                assignedVersion={assignedQuery.data?.version ?? null}
                 loading={catalog.detailQuery.isPending}
                 failed={catalog.detailQuery.isError}
                 adding={busy}

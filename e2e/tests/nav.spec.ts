@@ -962,7 +962,11 @@ test('Explore blocks a second add while the first request is pending', async ({
                         name: 'Fixture Mod',
                         summary: 'Test',
                         side: 'both',
-                        selectedRelease: { releaseId: 20, version: '1.0.0' },
+                        selectedRelease: {
+                            releaseId: 20,
+                            version: '1.0.0',
+                            compatibleGameVersions: [VERSION],
+                        },
                     },
                 ],
             },
@@ -1070,7 +1074,10 @@ test('Explore marks the assigned version and pages sorted catalog without sortin
     await page.getByRole('button', { name: 'Load more mods' }).click()
     await expect(page.getByText('Catalog Mod 17')).toBeVisible()
     await expect(
-        page.getByRole('button', { name: 'Catalog Mod 1', exact: true })
+        page.getByRole('button', {
+            name: 'View details for Catalog Mod 1',
+            exact: true,
+        })
     ).toHaveCount(1)
     expect(requests.at(-1)?.searchParams.get('offset')).toBe('16')
     await expect(
@@ -1130,11 +1137,35 @@ test('release pages select older versions and add completion shows one toast', a
                 assetId,
                 name: 'Fixture Mod',
                 description: 'Test',
+                descriptionHtml: [
+                    '<p>Formatted <strong>ModDB</strong> description.</p>',
+                    ...Array.from(
+                        { length: 32 },
+                        (_, index) =>
+                            `<p>Long description paragraph ${index + 1}.</p>`
+                    ),
+                    '<script>window.modDescriptionXss = true</script>',
+                    '<a href="javascript:alert(1)">Unsafe link</a>',
+                    '<a href="#details">Local link</a>',
+                    '<img src="https://attacker.example/pixel.png">',
+                    '<img src="//content.invisioncic.com/r268468/monthly_2022_01/craftz.png">',
+                ].join(''),
                 side: 'both',
                 releases: Array.from({ length: 10 }, (_, index) => ({
                     releaseId: index + 1,
                     version: `${index + 1}.0.0`,
-                    compatibleGameVersions: [VERSION],
+                    compatibleGameVersions:
+                        index === 0
+                            ? [
+                                  VERSION,
+                                  '1.22.6',
+                                  '1.22.5',
+                                  '1.22.4',
+                                  '1.22.3',
+                                  '1.22.2',
+                                  '1.22.1',
+                              ]
+                            : [VERSION],
                 })),
             },
         })
@@ -1200,28 +1231,76 @@ test('release pages select older versions and add completion shows one toast', a
         })
     )
     await page.goto('/mods?tab=explore')
-    const modNameButton = page.getByRole('button', {
-        name: 'Fixture Mod',
-        exact: true,
+    const detailsButton = page.getByRole('button', {
+        name: 'View details for Fixture Mod',
     })
-    const detailsButton = page
-        .getByRole('listitem')
-        .filter({ hasText: 'Fixture Mod' })
-        .getByRole('button', { name: 'Details', exact: true })
-    await expect(modNameButton).toHaveCSS('cursor', 'pointer')
     await expect(detailsButton).toHaveCSS('cursor', 'pointer')
-    await expect(detailsButton).toHaveClass(/hover:underline/)
-    await modNameButton.click()
+    await detailsButton.focus()
+    await page.keyboard.press('Enter')
     const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('ModDB', { exact: true })).toBeVisible()
+    await expect(dialog.locator('script')).toHaveCount(0)
+    await expect(dialog.locator('a[href^="javascript:"]')).toHaveCount(0)
+    const localLink = dialog.getByText('Local link', { exact: true })
+    await expect(localLink).toBeVisible()
+    await expect(localLink).not.toHaveAttribute('href', /.+/)
+    await expect(dialog.locator('img[src*="attacker.example"]')).toHaveCount(0)
+    await expect(
+        dialog.locator('img[src^="https://content.invisioncic.com/"]')
+    ).toHaveAttribute('loading', 'lazy')
+    await expect(
+        dialog.getByRole('button', { name: 'Add', exact: true })
+    ).toBeEnabled()
+    await expect(
+        dialog.getByText(VERSION, { exact: true }).first()
+    ).toBeVisible()
+    await dialog.getByText('Show 1 more').click()
+    await expect(dialog.getByText('1.22.1', { exact: true })).toBeVisible()
     await expect(
         dialog.getByRole('link', { name: 'Open on ModDB' })
     ).toHaveAttribute('href', 'https://mods.vintagestory.at/show/mod/68592')
+    const scrollArea = dialog.locator('.dialog-scroll')
+    const footer = dialog.locator('.dialog-footer')
+    const modDbLink = dialog.getByRole('link', { name: 'Open on ModDB' })
+    const addButton = dialog.getByRole('button', { name: 'Add', exact: true })
+    for (const viewport of [
+        { width: 1280, height: 720 },
+        { width: 375, height: 812 },
+    ]) {
+        await page.setViewportSize(viewport)
+        await expect(footer).toBeInViewport()
+        const linkBox = await modDbLink.boundingBox()
+        const addButtonBox = await addButton.boundingBox()
+        expect(linkBox).not.toBeNull()
+        expect(addButtonBox).not.toBeNull()
+        if (linkBox && addButtonBox) {
+            expect(addButtonBox.x).toBeGreaterThan(linkBox.x + linkBox.width)
+        }
+        await expect(scrollArea).toBeVisible()
+        expect(
+            await scrollArea.evaluate(
+                (element) => element.scrollHeight > element.clientHeight
+            )
+        ).toBe(true)
+        const footerBefore = await footer.boundingBox()
+        await scrollArea.evaluate((element) => {
+            element.scrollTop = element.scrollHeight
+        })
+        await expect(footer).toBeInViewport()
+        const footerAfter = await footer.boundingBox()
+        expect(footerBefore).not.toBeNull()
+        expect(footerAfter).not.toBeNull()
+        if (footerBefore && footerAfter) {
+            expect(Math.abs(footerAfter.y - footerBefore.y)).toBeLessThan(1)
+        }
+        await scrollArea.evaluate((element) => {
+            element.scrollTop = 0
+        })
+    }
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
-    await expect(
-        page.getByRole('button', { name: 'Fixture Mod' })
-    ).toBeFocused()
-    await page.getByRole('button', { name: 'Fixture Mod' }).click()
+    await expect(detailsButton).toBeFocused()
+    await detailsButton.click()
     const reopenedDialog = page.getByRole('dialog')
     await expect(
         reopenedDialog.getByText('1.0.0', { exact: true })
@@ -1254,13 +1333,124 @@ test('release pages select older versions and add completion shows one toast', a
         page.locator('img[src*="/entries/fixture/thumbnail"]')
     ).toBeVisible()
     await page.getByRole('tab', { name: /Explore/ }).click()
-    await page.getByRole('button', { name: 'Fixture Mod' }).click()
+    await page
+        .getByRole('button', { name: 'View details for Fixture Mod' })
+        .click()
     await expect(
         page.getByRole('dialog').getByRole('link', { name: 'Open on ModDB' })
     ).toHaveCount(0)
     await expect(
         page.getByRole('dialog').getByRole('button', { name: 'Select' }).first()
     ).toBeEnabled()
+})
+
+test('details dialog Add stages the catalog-selected release', async ({
+    page,
+}) => {
+    await loginAsAdmin(page)
+    seedVersion(VERSION)
+    seedVersion('1.22.6')
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.route('**/api/server/version', (route) =>
+        route.fulfill({ json: { version: '1.22.6' } })
+    )
+    let addedReleaseId: number | undefined
+
+    await page.route('**/api/mods/catalog?**', (route) =>
+        route.fulfill({
+            json: {
+                versionSupported: true,
+                nextOffset: null,
+                items: [
+                    {
+                        modDbId: 12,
+                        name: 'Fixture Mod',
+                        summary: 'Test',
+                        side: 'both',
+                        selectedRelease: {
+                            releaseId: 44,
+                            version: '1.0.0',
+                            compatibleGameVersions: [VERSION],
+                        },
+                    },
+                ],
+            },
+        })
+    )
+    await page.route('**/api/mods/catalog/12?**', (route) =>
+        route.fulfill({
+            json: {
+                modDbId: 12,
+                assetId: null,
+                name: 'Fixture Mod',
+                description: 'Test',
+                descriptionHtml: '<p>Test</p>',
+                side: 'both',
+                thumbnail: null,
+                releases: [
+                    {
+                        releaseId: 44,
+                        modId: 'fixture',
+                        version: '1.0.0',
+                        fileName: 'fixture.zip',
+                        compatibleGameVersions: [VERSION, '1.22.6'],
+                    },
+                ],
+            },
+        })
+    )
+    await page.route('**/api/mods/versions/*/entries', async (route) => {
+        addedReleaseId = route.request().postDataJSON().releaseId
+        await route.fulfill({
+            status: 202,
+            json: {
+                id: 'dialog-add',
+                gameVersion: VERSION,
+                state: 'queued',
+                bytes: 0,
+                error: null,
+            },
+        })
+    })
+    await page.route('**/api/mods/operations/dialog-add', (route) =>
+        route.fulfill({
+            json: {
+                id: 'dialog-add',
+                gameVersion: VERSION,
+                state: 'done',
+                bytes: 42,
+                error: null,
+            },
+        })
+    )
+
+    await page.goto(`/mods?tab=explore&version=${VERSION}`)
+    await page
+        .getByRole('button', { name: 'View details for Fixture Mod' })
+        .click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('1.22.6', { exact: true })).toHaveClass(
+        /text-success/
+    )
+    await expect(dialog.getByText(VERSION, { exact: true })).toHaveClass(
+        /text-text-muted/
+    )
+    const releaseListBox = await dialog.getByRole('list').boundingBox()
+    const addButton = dialog.getByRole('button', { name: 'Add', exact: true })
+    const addButtonBox = await addButton.boundingBox()
+    expect(releaseListBox).not.toBeNull()
+    expect(addButtonBox).not.toBeNull()
+    if (releaseListBox && addButtonBox) {
+        expect(addButtonBox.y).toBeGreaterThan(
+            releaseListBox.y + releaseListBox.height - 1
+        )
+    }
+    await addButton.click()
+
+    await expect.poll(() => addedReleaseId).toBe(44)
+    await expect(
+        page.locator('[role="status"]').filter({ hasText: 'Added' })
+    ).toHaveCount(1)
 })
 
 test('failed add shows an error toast after the job finishes', async ({
